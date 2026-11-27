@@ -549,6 +549,79 @@ describe('Transloadit', () => {
     expect(plugin.client.cancelAssembly.mock.calls[0][0].assembly_id).toBe('A1')
   })
 
+  it('does not hand an Assembly being cancelled to an upload started meanwhile', async () => {
+    serveAssemblies()
+    const uppy = new Core()
+    uppy.use(Transloadit, {
+      // The test's uploader instead of Transloadit's own Tus one.
+      importFromUploadURLs: true,
+      assemblyOptions: { params: { auth: { key: 'k' }, template_id: 't' } },
+    })
+    const plugin = uppy.getPlugin('Transloadit')
+    let created = 0
+    plugin.client.createAssembly = vi.fn(async () =>
+      assemblyStatus(`A${++created}`),
+    )
+    plugin.client.reserveFile = vi.fn(async () => {})
+    const deleting = Promise.withResolvers()
+    plugin.client.cancelAssembly = vi.fn(() => deleting.promise)
+    const cancelled = vi.fn()
+    uppy.on('transloadit:assembly-cancelled', cancelled)
+    const uploading = Promise.withResolvers()
+    uppy.addUploader(() => uploading.promise)
+    uppy.addFile({ source: 'test', name: 'a.txt', data: new Blob(['a']) })
+
+    const first = uppy.upload()
+    await vi.waitFor(() =>
+      expect(plugin.assembly?.status.assembly_id).toBe('A1'),
+    )
+    const old = plugin.assembly
+    // Cancelled, and a new upload starts before the cancel request returns.
+    uppy.cancelAll()
+    uppy.addFile({ source: 'test', name: 'b.txt', data: new Blob(['b']) })
+    const second = uppy.upload()
+    await vi.waitFor(() =>
+      expect(plugin.assembly?.status.assembly_id).toBe('A2'),
+    )
+    deleting.resolve()
+    await vi.waitFor(() => expect(cancelled).toHaveBeenCalledOnce())
+
+    expect(cancelled.mock.calls[0][0].assembly_id).toBe('A1')
+    expect(plugin.assembly?.status.assembly_id).toBe('A2')
+    // The new upload still runs: nothing may be added yet.
+    expect(uppy.getState().allowNewUpload).toBe(false)
+
+    const newer = plugin.assembly
+    uppy.cancelAll()
+    uploading.resolve()
+    await Promise.allSettled([first, second])
+    old.close()
+    newer.close()
+  })
+
+  it('cancels an Assembly whose upload is cancelled as the Assembly is announced', async () => {
+    serveAssemblies()
+    const uppy = new Core()
+    uppy.use(Transloadit, {
+      assemblyOptions: { params: { auth: { key: 'k' }, template_id: 't' } },
+    })
+    const plugin = uppy.getPlugin('Transloadit')
+    plugin.client.createAssembly = vi.fn(async () => assemblyStatus('A1'))
+    plugin.client.cancelAssembly = vi.fn(async () => {})
+    const cancelled = vi.fn()
+    uppy.on('transloadit:assembly-cancelled', cancelled)
+    // An app that cancels as soon as it hears of the Assembly.
+    uppy.once('transloadit:assembly-created', () => uppy.cancelAll())
+    uppy.addFile({ source: 'test', name: 'a.txt', data: new Blob(['a']) })
+
+    await uppy.upload()
+
+    expect(plugin.client.cancelAssembly).toHaveBeenCalledOnce()
+    expect(cancelled.mock.calls[0]?.[0].assembly_id).toBe('A1')
+    expect(plugin.assembly).toBeUndefined()
+    plugin.assembly?.close()
+  })
+
   it("keeps a running retry's Assembly when an upload's options fail", async () => {
     serveAssemblies()
     const signer = deferredSignings(2)
@@ -600,6 +673,37 @@ describe('Transloadit', () => {
     uppy.cancelAll()
     uploading.resolve()
     await retry.catch(() => {})
+  })
+
+  it('allows new uploads when two retries fail to sign at once', async () => {
+    const signer = deferredSignings(2)
+    const { signings } = signer
+    const uppy = new Core()
+    uppy.use(Transloadit, { assemblyOptions: signer.assemblyOptions })
+    uppy.getPlugin('Transloadit').client.createAssembly = vi.fn()
+    const ids = ['a.txt', 'b.txt'].map((name) => {
+      const id = uppy.addFile({ source: 'test', name, data: new Blob([name]) })
+      uppy.setFileState(id, { error: 'earlier failure' })
+      return id
+    })
+    const retries = ids.map((id) => uppy.retryUpload(id))
+    await vi.waitFor(() => expect(signer.calls).toBe(2))
+    expect(uppy.getState().allowNewUpload).toBe(false)
+    // What admission is once core drops the first of them.
+    const atDrop = []
+    uppy.on('state-update', (prev, next) => {
+      const count = (state) => Object.keys(state.currentUploads).length
+      if (count(next) < count(prev)) atDrop.push(next.allowNewUpload)
+    })
+
+    // Both fail in the same turn: each sees the other still running.
+    signings[0].reject(new Error('signing unavailable'))
+    signings[1].reject(new Error('signing unavailable'))
+    await Promise.allSettled(retries)
+
+    // Open as they end, not only once core has dropped them.
+    expect(atDrop[0]).toBe(true)
+    expect(uppy.getState().allowNewUpload).toBe(true)
   })
 
   it('creates no Assembly for an upload without files cancelled while its options were fetched', async () => {
