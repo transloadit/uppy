@@ -850,14 +850,15 @@ export default class Transloadit<
     for (const assembly of assemblies) {
       this.uppy.emit('transloadit:assembly-cancel', assembly.status)
     }
+    // Every upload has ended: reopen now, not after the requests, when a
+    // newer upload may hold admission.
+    this.#allowNewUploadIfIdle()
     // Together: one request that never settles must not hold up the others.
     await Promise.all(
       [...assemblies].map((assembly) =>
         this.#cancelAssembly(assembly).catch((err) => this.uppy.log(err)),
       ),
     )
-    // Reopen admission, unless an upload started meanwhile holds it.
-    this.#allowNewUploadIfIdle()
   }
 
   #onRestored = (pluginData: Record<string, PersistentState>) => {

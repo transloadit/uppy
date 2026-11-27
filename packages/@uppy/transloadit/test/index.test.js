@@ -1570,6 +1570,40 @@ describe('Transloadit', () => {
     await Promise.all([upload, retry])
   })
 
+  it('leaves admission closed by a newer upload alone when the cancel requests return', async () => {
+    serveAssemblies()
+    const uppy = new Core()
+    uppy.use(Transloadit, {
+      // The test's uploader instead of Transloadit's own Tus one.
+      importFromUploadURLs: true,
+      assemblyOptions: { params: { auth: { key: 'k' }, template_id: 't' } },
+    })
+    const plugin = uppy.getPlugin('Transloadit')
+    plugin.client.createAssembly = vi.fn(async () => assemblyStatus('A1'))
+    plugin.client.reserveFile = vi.fn(async () => {})
+    const cancelling = Promise.withResolvers()
+    plugin.client.cancelAssembly = vi.fn(() => cancelling.promise)
+    const uploading = Promise.withResolvers()
+    uppy.addUploader(() => uploading.promise)
+    uppy.addFile({ source: 'test', name: 'a.txt', data: new Blob(['a']) })
+
+    const upload = uppy.upload().catch(() => {})
+    await vi.waitFor(() =>
+      expect(plugin.assembly?.status.assembly_id).toBe('A1'),
+    )
+    uppy.cancelAll()
+    // As core does for a newer upload with `allowMultipleUploadBatches: false`,
+    // while that upload is still in an earlier preprocessor.
+    uppy.setState({ allowNewUpload: false })
+    cancelling.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(uppy.getState().allowNewUpload).toBe(false)
+
+    uploading.resolve()
+    await upload
+  })
+
   it('closes the assembly and clears state as soon as cancel-all fires', async () => {
     const uppy = new Core()
     uppy.use(Transloadit, {
