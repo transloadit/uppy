@@ -957,7 +957,8 @@ export default class Transloadit<
         watcher: this.#createAssemblyWatcher(assemblyID),
         imports: [],
       })
-      this.#connectAssembly(assembly, ids)
+      // Its files still uploading at the reload are not in its `uploads` yet.
+      this.#connectAssembly(assembly, [...new Set([...ids, ...inIt])])
     }
 
     // Force-update Assembly to check for missed events.

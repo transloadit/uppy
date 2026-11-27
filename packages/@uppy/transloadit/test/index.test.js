@@ -1093,6 +1093,48 @@ describe('Transloadit', () => {
     plugin.assembly.close()
   })
 
+  it('reports encoding progress on restored files that were still uploading', async () => {
+    serveAssemblies()
+    const uppy = new Core()
+    uppy.use(Transloadit, {
+      waitForEncoding: true,
+      assemblyOptions: { params: { auth: { key: 'k' }, template_id: 't' } },
+    })
+    const plugin = uppy.getPlugin('Transloadit')
+    const tusUploadUrl = 'https://api2.transloadit.com/resumable/files/a'
+    const a = uppy.addFile({
+      source: 'test',
+      name: 'a.txt',
+      data: new Blob(['a']),
+    })
+    uppy.setFileState(a, { uploadURL: tusUploadUrl })
+    // In the Assembly, but not uploaded before the reload.
+    const b = uppy.addFile({
+      source: 'test',
+      name: 'b.txt',
+      data: new Blob(['b']),
+    })
+    uppy.setFileState(b, { transloadit: { assembly: 'R1' } })
+    const encoding = vi.fn()
+    uppy.on('postprocess-progress', encoding)
+    uppy.emit('restored', {
+      Transloadit: {
+        assemblyResponse: {
+          ...assemblyStatus('R1'),
+          uploads: [{ id: 'tl-a', tus_upload_url: tusUploadUrl }],
+        },
+      },
+    })
+    await plugin.restored
+
+    plugin.assembly.emit('execution-progress', { progress_combined: 50 })
+
+    expect(encoding.mock.calls.map(([file]) => file.id).sort()).toEqual(
+      [a, b].sort(),
+    )
+    plugin.assembly.close()
+  })
+
   it('restores an Assembly to the upload whose files are in it', async () => {
     serveAssemblies()
     const uppy = new Core()
