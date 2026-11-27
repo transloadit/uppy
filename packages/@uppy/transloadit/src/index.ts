@@ -688,9 +688,20 @@ export default class Transloadit<
   #onFileUploadURLAvailable = (rawFile: UppyFile<M, B> | undefined) => {
     const file = this.uppy.getFile(rawFile!.id)
     // Its Assembly, which may have been let go of meanwhile (another of its
-    // files failed, say): nothing to add the file to then.
+    // files failed, say): nothing to add the file to then, so it must not
+    // count as uploaded to Transloadit. One failed with its Assembly already
+    // is not failed twice.
     const use = this.#inUseWithId(file?.transloadit?.assembly)
     if (!use) {
+      if (file?.transloadit?.assembly && !file.error) {
+        this.uppy.emit(
+          'upload-error',
+          file,
+          new Error(
+            'Transloadit: The Assembly for this file ended before the file could be added to it.',
+          ),
+        )
+      }
       return
     }
 
@@ -1168,6 +1179,16 @@ export default class Transloadit<
         })
         this.assembly = created
         this.#connectAssembly(created, fileIDs)
+        // Uploaded already (a retry after its Assembly was let go of):
+        // uploaders skip such a file, so no `upload-success` would add it.
+        if (this.opts.importFromUploadURLs) {
+          for (const fileID of fileIDs) {
+            const file = this.uppy.getFile(fileID)
+            if (file?.progress.uploadComplete && file.uploadURL) {
+              this.#onFileUploadURLAvailable(file)
+            }
+          }
+        }
       }
     } catch (err) {
       const error = toError(err)
