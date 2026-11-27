@@ -1359,9 +1359,12 @@ describe('Transloadit', () => {
     uppy.use(Transloadit, {
       assemblyOptions: () => Promise.reject(new Error('signing unavailable')),
     })
-    // As Golden Retriever leaves it until the restore is confirmed.
+    // As Golden Retriever leaves it until the restore is confirmed. With a
+    // file of its own: core drops an upload left with none when another starts.
     uppy.setState({
-      currentUploads: { restored: { fileIDs: [], step: 0, result: {} } },
+      currentUploads: {
+        restored: { fileIDs: ['restored-file'], step: 0, result: {} },
+      },
     })
     uppy.addFile({ source: 'test', name: 'a.txt', data: new Blob(['a']) })
 
