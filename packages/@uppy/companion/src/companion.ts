@@ -1,10 +1,20 @@
+import type { Express } from 'express'
+
+import type {
+  CompanionInitOptions,
+  CredentialsFetchResponse,
+} from './schemas/companion.js'
+import type { EmitterLike } from './server/emitter/index.js'
+import type Provider from './server/provider/Provider.js'
+import type { CompanionRuntimeOptions } from './types/companion-options.js'
+import type { RequestHandler } from './types/express.js'
+
 import { randomUUID } from 'node:crypto'
-import cookieParser from 'cookie-parser'
-import type { Express, RequestHandler } from 'express'
+
 import express from 'express'
-import interceptor from 'express-interceptor'
 import grant from 'grant'
 import merge from 'lodash/merge.js'
+
 import packageJson from '../package.json' with { type: 'json' }
 import {
   defaultOptions,
@@ -12,17 +22,18 @@ import {
   validateConfig,
 } from './config/companion.js'
 import grantConfigFn from './config/grant.js'
-import type {
-  CompanionInitOptions,
-  CredentialsFetchResponse,
-} from './schemas/index.js'
+import { sendLoginFailed } from './server/controllers/callback.js'
 import googlePicker from './server/controllers/googlePicker.js'
 import * as controllers from './server/controllers/index.js'
 import s3 from './server/controllers/s3.js'
 import searchController from './server/controllers/search.js'
 import url from './server/controllers/url.js'
-import type { EmitterLike } from './server/emitter/index.js'
 import createEmitter from './server/emitter/index.js'
+import {
+  guardGrantInput,
+  requireOAuthNavigation,
+} from './server/helpers/oauth-boundaries.js'
+import { asRecord } from './server/helpers/type-guards.js'
 import { getURLBuilder } from './server/helpers/utils.js'
 import * as jobs from './server/jobs.js'
 import logger from './server/logger.js'
@@ -34,15 +45,13 @@ import {
   ProviderUserError,
 } from './server/provider/error.js'
 import * as providerManager from './server/provider/index.js'
-import type Provider from './server/provider/Provider.js'
 import { isOAuthProvider } from './server/provider/Provider.js'
 import * as redis from './server/redis.js'
 import socket from './server/socket.js'
-import type { CompanionRuntimeOptions } from './types/companion-options.js'
 
 export type { ProviderListResponse } from './server/provider/Provider.js'
-export type { CompanionInitOptions }
 
+export type { CompanionInitOptions }
 export { socket }
 
 const grantConfig = grantConfigFn()
@@ -55,45 +64,15 @@ export function setLoggerProcessName({
   }
 }
 
-// Only grant's OAuth callback response needs the error-body rewrite below.
-// express-interceptor replaces res.write on every response it is mounted on
-// with one that returns undefined, which strips backpressure from streamed
-// responses (e.g. thumbnails), so it must run on this path alone.
+/**
+ * Whether `path` is grant's OAuth callback URL.
+ *
+ * @deprecated Companion no longer rewrites grant's responses: grant 5 only
+ * redirects or calls `next()`, so the error body this matched for is never
+ * sent. Kept until the next major because it is exported.
+ */
 export const shouldInterceptGrantError = (path: string): boolean =>
   /^\/connect\/\w+\/callback/.test(path)
-
-// intercepts grantJS' default response error when something goes
-// wrong during oauth process.
-const interceptGrantErrorResponse = interceptor((req, res) => {
-  return {
-    isInterceptable: () => {
-      // match grant.js' callback url
-      return shouldInterceptGrantError(req.path)
-    },
-    intercept: (body, send) => {
-      const unwantedBody =
-        'error=Grant%3A%20missing%20session%20or%20misconfigured%20provider'
-      if (body === unwantedBody) {
-        logger.error(
-          `grant.js responded with error: ${body}`,
-          'grant.oauth.error',
-          req.id,
-        )
-        res.set('Content-Type', 'text/plain')
-        const reqHint = req.id ? `Request ID: ${req.id}` : ''
-        send(
-          [
-            'Companion was unable to complete the OAuth process :(',
-            'Error: User session is missing or the Provider was misconfigured',
-            reqHint,
-          ].join('\n'),
-        )
-      } else {
-        send(body)
-      }
-    },
-  }
-})
 
 // make the errors available publicly for custom providers
 export const errors = {
@@ -149,13 +128,7 @@ export function app(optionsArg: CompanionInitOptions): {
 
   app.get('/health', (_req, res) => res.end())
 
-  app.use(cookieParser()) // server tokens are added to cookies
-
-  app.use((req, res, next) =>
-    shouldInterceptGrantError(req.path)
-      ? interceptGrantErrorResponse(req, res, next)
-      : next(),
-  )
+  app.use(middlewares.cookies) // server tokens are added to cookies
 
   // Grant stores an OAuth2 callback without `code` as the provider's response
   // unchecked, and compares `state` only when the session has one. Let through
@@ -166,14 +139,25 @@ export function app(optionsArg: CompanionInitOptions): {
   }> = (req, res, next) => {
     const { oauthProvider, override } = req.params
     // override === 'callback' is Grant's own callback URL, matched the way Grant matches it
-    if (override !== 'callback' || grantConfig[oauthProvider]?.oauth === 1) {
+    if (override !== 'callback') {
+      next()
+      return
+    }
+    const pendingProvider = req.session?.grant?.provider
+    if (pendingProvider && pendingProvider !== oauthProvider) {
+      if (sendLoginFailed(req, res, options.secret)) return
+      res.sendStatus(400)
+      return
+    }
+    if (pendingProvider && grantConfig[pendingProvider]?.oauth === 1) {
       next()
       return
     }
     // same input object Grant reads
     const input: Record<string, unknown> =
-      Object.keys(req.query).length > 0 ? req.query : (req.body ?? {})
+      Object.keys(req.query).length > 0 ? req.query : asRecord(req.body)
     if (input['code'] ? !req.session?.grant?.state : !input['error']) {
+      if (sendLoginFailed(req, res, options.secret)) return
       // Also what an expired session looks like: tell the user to retry.
       res
         .status(400)
@@ -188,7 +172,29 @@ export function app(optionsArg: CompanionInitOptions): {
   // See https://github.com/simov/grant#dynamic-http
   app.use(
     '/connect/:oauthProvider{/:override}',
-    express.urlencoded({ extended: false, inflate: false }),
+    // Our parsers don't inflate (`inflate: false`), but a host app's parser
+    // may already have, and Grant reads that body too.
+    (req, res, next) => {
+      const encoding = req.get('content-encoding')
+      if (encoding && encoding.trim().toLowerCase() !== 'identity') {
+        res.sendStatus(415)
+        return
+      }
+      next()
+    },
+    express.urlencoded({
+      extended: false,
+      inflate: false,
+      limit: '8kb',
+      parameterLimit: 32,
+    }),
+    guardGrantInput(
+      (provider) =>
+        Object.hasOwn(grantConfig, provider) && provider !== 'defaults'
+          ? (grantConfig[provider]?.dynamic ?? [])
+          : undefined,
+      (req, res, status) => sendLoginFailed(req, res, options.secret, status),
+    ),
     // before the credentials middleware, which fetches provider keys
     rejectUnstartedOAuthCallback,
     getCredentialsOverrideMiddleware(
@@ -238,6 +244,7 @@ export function app(optionsArg: CompanionInitOptions): {
   )
   app.get(
     '/:providerName/callback',
+    requireOAuthNavigation,
     middlewares.hasSessionAndProvider,
     middlewares.hasOAuthProvider,
     controllers.callback,
@@ -266,6 +273,7 @@ export function app(optionsArg: CompanionInitOptions): {
   )
   app.get(
     '/:providerName/send-token',
+    requireOAuthNavigation,
     middlewares.hasSessionAndProvider,
     middlewares.hasOAuthProvider,
     middlewares.verifyToken,
