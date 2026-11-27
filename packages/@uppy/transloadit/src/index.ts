@@ -1184,7 +1184,7 @@ export default class Transloadit<
         if (this.opts.importFromUploadURLs) {
           for (const fileID of fileIDs) {
             const file = this.uppy.getFile(fileID)
-            if (file?.progress.uploadComplete && file.uploadURL) {
+            if (file?.progress.uploadComplete) {
               this.#onFileUploadURLAvailable(file)
             }
           }
