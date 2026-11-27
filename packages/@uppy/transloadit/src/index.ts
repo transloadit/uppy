@@ -1219,6 +1219,13 @@ export default class Transloadit<
         this.uppy.emit('preprocess-complete', file)
         this.uppy.emit('upload-error', file, error)
       }
+      // Made for this attempt and of no use to it now: not left open on the
+      // server. Not awaited, so the error is not held up (offline, say).
+      if (created) {
+        this.#cancelAssembly(created).catch((cancelError) =>
+          this.uppy.log(cancelError),
+        )
+      }
       // Reopen admission, unless another upload still holds it closed.
       this.#allowNewUploadIfIdle(uploadID)
       throw error

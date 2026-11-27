@@ -527,6 +527,28 @@ describe('Transloadit', () => {
     expect(plugin.assembly).toBeUndefined()
   })
 
+  it('cancels the Assembly of an upload whose reservation fails', async () => {
+    const uppy = new Core()
+    uppy.use(Transloadit, {
+      importFromUploadURLs: true,
+      assemblyOptions: { params: { auth: { key: 'k' }, template_id: 't' } },
+    })
+    const plugin = uppy.getPlugin('Transloadit')
+    plugin.client.createAssembly = vi.fn(async () => assemblyStatus('A1'))
+    plugin.client.reserveFile = vi.fn(() =>
+      Promise.reject(new Error('reservation failed')),
+    )
+    plugin.client.cancelAssembly = vi.fn(async () => {})
+    // The failure is reported to Transloadit; not under test here.
+    plugin.client.submitError = vi.fn(async () => {})
+    uppy.addFile({ source: 'test', name: 'a.txt', data: new Blob(['a']) })
+
+    await expect(uppy.upload()).rejects.toThrow('reservation failed')
+
+    expect(plugin.client.cancelAssembly).toHaveBeenCalledOnce()
+    expect(plugin.client.cancelAssembly.mock.calls[0][0].assembly_id).toBe('A1')
+  })
+
   it("keeps a running retry's Assembly when an upload's options fail", async () => {
     serveAssemblies()
     const signer = deferredSignings(2)
