@@ -1049,11 +1049,6 @@ export default class Transloadit<
   }
 
   #prepareUpload = async (fileIDs: string[], uploadID: string) => {
-    // Prevent adding/dropping files during upload to avoid creating multiple assemblies
-    // TODO we should rewrite to instead infer allowNewUpload based on upload state
-    this.uppy.setState({ allowNewUpload: false })
-    this.#closedAdmission = true
-    this.#preparedUploads.add(uploadID)
     // Cancelled while waiting below. Core does not stop a running preprocessor,
     // and a file added again meanwhile has the id of the removed one, so the
     // files alone cannot tell: an Assembly created now would attach to that
@@ -1071,13 +1066,34 @@ export default class Transloadit<
       // Removed (or its Uppy destroyed) while waiting: core keeps running a
       // preprocessor that has started.
       this.uppy.getPlugin(this.id) !== this || dropped()
-    // Ends a cancelled attempt. Removed with the upload still going, it has
-    // nothing to upload to: it fails, rather than go on to the uploader and
-    // end as if its files had reached Transloadit.
+    // Removed with the upload still going, it has nothing to upload to: it
+    // fails, rather than go on to the uploader and end as if its files had
+    // reached Transloadit. Its files get the error, so they can be retried.
+    const failRemoved = (): never => {
+      const error = new PluginRemovedError()
+      for (const fileID of fileIDs) {
+        const file = this.uppy.getFile(fileID)
+        this.uppy.emit('preprocess-complete', file)
+        this.uppy.emit('upload-error', file, error)
+      }
+      throw error
+    }
+    // Cancelled, or the plugin removed, before this step started (an earlier
+    // preprocessor was pending): nothing is signed, closed or counted for it.
+    if (cancelled()) {
+      if (!dropped()) failRemoved()
+      return
+    }
+    // Prevent adding/dropping files during upload to avoid creating multiple assemblies
+    // TODO we should rewrite to instead infer allowNewUpload based on upload state
+    this.uppy.setState({ allowNewUpload: false })
+    this.#closedAdmission = true
+    this.#preparedUploads.add(uploadID)
+    // Ends a cancelled attempt.
     const endCancelled = () => {
       const stranded = !dropped()
       this.#allowNewUploadIfIdle(uploadID)
-      if (stranded) throw new PluginRemovedError()
+      if (stranded) failRemoved()
     }
     // This attempt's Assembly: a restored one it claims, or one it creates.
     // The latter is `created` as well: it is cancelled on the server if the
@@ -1195,6 +1211,9 @@ export default class Transloadit<
    * each still see the other).
    */
   #allowNewUploadIfIdle(endedUploadID?: string) {
+    // Removed: admission is no longer this plugin's to open (a replacement's
+    // upload may hold it).
+    if (this.uppy.getPlugin(this.id) !== this) return
     if (endedUploadID) this.#endedUploads.add(endedUploadID)
     const { currentUploads } = this.uppy.getState()
     // Dropped by core by now: nothing left to count or discount.
@@ -1427,6 +1446,12 @@ export default class Transloadit<
     // Nothing reports on its Assemblies any more: they stop updating, and an
     // upload waiting for one ends.
     this.#releaseAll()
+    // What this plugin held closed is open again: nothing of it is left to
+    // reopen it later (an uploader that rejects, say).
+    if (this.#closedAdmission) {
+      this.#closedAdmission = false
+      this.uppy.setState({ allowNewUpload: true })
+    }
 
     const { capabilities } = this.uppy.getState()
     this.uppy.setState({
