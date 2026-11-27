@@ -1168,50 +1168,50 @@ describe('Transloadit', () => {
     uppy.cancelAll()
   })
 
-  it.each([
-    'fails',
-    'is cancelled',
-  ])('ends an upload whose import into the Assembly %s after its upload', async (outcome) => {
-    serveAssemblies()
-    const uppy = new Core()
-    uppy.use(Transloadit, {
-      // Not waiting for encoding: the upload is done once its files are in.
-      importFromUploadURLs: true,
-      assemblyOptions: { params: { auth: { key: 'k' }, template_id: 't' } },
-    })
-    const plugin = uppy.getPlugin('Transloadit')
-    plugin.client.createAssembly = vi.fn(async () => assemblyStatus('A1'))
-    plugin.client.reserveFile = vi.fn(async () => {})
-    plugin.client.cancelAssembly = vi.fn(async () => {})
-    const importing = Promise.withResolvers()
-    plugin.client.addFile = vi.fn(() => importing.promise)
-    // The failure is reported to Transloadit; not under test here.
-    plugin.client.submitError = vi.fn(async () => {})
-    uppy.addUploader(([id]) => {
-      uppy.emit('upload-success', uppy.getFile(id), {
-        uploadURL: 'https://example.com/a',
+  it.each(['fails', 'is cancelled'])(
+    'ends an upload whose import into the Assembly %s after its upload',
+    async (outcome) => {
+      serveAssemblies()
+      const uppy = new Core()
+      uppy.use(Transloadit, {
+        // Not waiting for encoding: the upload is done once its files are in.
+        importFromUploadURLs: true,
+        assemblyOptions: { params: { auth: { key: 'k' }, template_id: 't' } },
       })
-    })
-    const id = uppy.addFile({
-      source: 'test',
-      name: 'a.txt',
-      data: new Blob(['a']),
-    })
+      const plugin = uppy.getPlugin('Transloadit')
+      plugin.client.createAssembly = vi.fn(async () => assemblyStatus('A1'))
+      plugin.client.reserveFile = vi.fn(async () => {})
+      plugin.client.cancelAssembly = vi.fn(async () => {})
+      const importing = Promise.withResolvers()
+      plugin.client.addFile = vi.fn(() => importing.promise)
+      // The failure is reported to Transloadit; not under test here.
+      plugin.client.submitError = vi.fn(async () => {})
+      uppy.addUploader(([id]) => {
+        uppy.emit('upload-success', uppy.getFile(id), {
+          uploadURL: 'https://example.com/a',
+        })
+      })
+      const id = uppy.addFile({
+        source: 'test',
+        name: 'a.txt',
+        data: new Blob(['a']),
+      })
 
-    const upload = uppy.upload()
-    await vi.waitFor(() => expect(plugin.client.addFile).toHaveBeenCalled())
-    // The uploader is done; the file is not in the Assembly yet.
-    await new Promise((resolve) => setTimeout(resolve))
-    if (outcome === 'fails') {
-      importing.reject(new Error('import failed'))
-      const result = await upload
-      expect(result.failed.map((file) => file.id)).toEqual([id])
-    } else {
-      // Its import never returns: the cancel still ends the upload.
-      uppy.cancelAll()
-      await upload
-    }
-  })
+      const upload = uppy.upload()
+      await vi.waitFor(() => expect(plugin.client.addFile).toHaveBeenCalled())
+      // The uploader is done; the file is not in the Assembly yet.
+      await new Promise((resolve) => setTimeout(resolve))
+      if (outcome === 'fails') {
+        importing.reject(new Error('import failed'))
+        const result = await upload
+        expect(result.failed.map((file) => file.id)).toEqual([id])
+      } else {
+        // Its import never returns: the cancel still ends the upload.
+        uppy.cancelAll()
+        await upload
+      }
+    },
+  )
 
   it('stops listening once uninstalled', () => {
     const uppy = new Core()
@@ -1307,32 +1307,32 @@ describe('Transloadit', () => {
     expect(plugin.assembly).toBeUndefined()
   })
 
-  it.each([
-    'cancelAll',
-    'destroy',
-  ])('creates no Assembly for an upload without files when %s() runs before its preparation starts', async (method) => {
-    const earlier = Promise.withResolvers()
-    const uppy = new Core()
-    // Still pending when the upload is cancelled: Transloadit's own
-    // preprocessor only starts afterwards.
-    uppy.addPreProcessor(() => earlier.promise)
-    uppy.use(Transloadit, {
-      assemblyOptions: { params: { auth: { key: 'k' }, template_id: 't' } },
-    })
-    const plugin = uppy.getPlugin('Transloadit')
-    plugin.client.createAssembly = vi.fn(async () => assemblyStatus('A1'))
+  it.each(['cancelAll', 'destroy'])(
+    'creates no Assembly for an upload without files when %s() runs before its preparation starts',
+    async (method) => {
+      const earlier = Promise.withResolvers()
+      const uppy = new Core()
+      // Still pending when the upload is cancelled: Transloadit's own
+      // preprocessor only starts afterwards.
+      uppy.addPreProcessor(() => earlier.promise)
+      uppy.use(Transloadit, {
+        assemblyOptions: { params: { auth: { key: 'k' }, template_id: 't' } },
+      })
+      const plugin = uppy.getPlugin('Transloadit')
+      plugin.client.createAssembly = vi.fn(async () => assemblyStatus('A1'))
 
-    const upload = uppy.upload().catch(() => {})
-    await vi.waitFor(() =>
-      expect(Object.keys(uppy.getState().currentUploads)).toHaveLength(1),
-    )
-    uppy[method]()
-    earlier.resolve()
-    await upload
+      const upload = uppy.upload().catch(() => {})
+      await vi.waitFor(() =>
+        expect(Object.keys(uppy.getState().currentUploads)).toHaveLength(1),
+      )
+      uppy[method]()
+      earlier.resolve()
+      await upload
 
-    expect(plugin.client.createAssembly).not.toHaveBeenCalled()
-    expect(plugin.assembly).toBeUndefined()
-  })
+      expect(plugin.client.createAssembly).not.toHaveBeenCalled()
+      expect(plugin.assembly).toBeUndefined()
+    },
+  )
 
   it('closes a restored Assembly when the plugin is removed', async () => {
     serveAssemblies()
