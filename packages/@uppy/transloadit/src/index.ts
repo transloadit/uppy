@@ -1287,7 +1287,9 @@ export default class Transloadit<
           ])
         }
         const status = assembly?.status
-        if (status != null) {
+        // Let go of early (failed, cancelled): its status is stale, not the
+        // upload's outcome.
+        if (status != null && use && this.#inUse.has(use)) {
           this.uppy.addResultData(uploadID, {
             transloadit: [status],
           })
@@ -1319,7 +1321,7 @@ export default class Transloadit<
       // assembly is now done processing!
       closeSocketConnections()
       const status = assembly?.status
-      if (status != null) {
+      if (status != null && this.#inUse.has(use)) {
         this.uppy.addResultData(uploadID, {
           transloadit: [status],
         })

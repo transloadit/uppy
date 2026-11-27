@@ -1022,6 +1022,39 @@ describe('Transloadit', () => {
     expect(uppy.getState().allowNewUpload).toBe(true)
   })
 
+  it('leaves the status out of the result of an upload whose Assembly fails while encoding', async () => {
+    serveAssemblies()
+    const uppy = new Core()
+    uppy.use(Transloadit, {
+      // The test's uploader instead of Transloadit's own Tus one.
+      importFromUploadURLs: true,
+      waitForEncoding: true,
+      assemblyOptions: { params: { auth: { key: 'k' }, template_id: 't' } },
+    })
+    const plugin = uppy.getPlugin('Transloadit')
+    plugin.client.createAssembly = vi.fn(async () => assemblyStatus('A1'))
+    plugin.client.reserveFile = vi.fn(async () => {})
+    // The failure is reported to Transloadit; not under test here.
+    plugin.client.submitError = vi.fn(async () => {})
+    uppy.addUploader(async () => {})
+    const encoding = vi.fn()
+    uppy.on('postprocess-progress', encoding)
+    const id = uppy.addFile({
+      source: 'test',
+      name: 'a.txt',
+      data: new Blob(['a']),
+    })
+    const upload = uppy.upload()
+    // Uploaded, and waiting for its Assembly.
+    await vi.waitFor(() => expect(encoding).toHaveBeenCalled())
+
+    plugin.assembly.emit('error', new Error('boom'))
+    const result = await upload
+
+    expect(result.failed.map((file) => file.id)).toEqual([id])
+    expect(result.transloadit).toBeUndefined()
+  })
+
   it('reports encoding progress on restored files', async () => {
     serveAssemblies()
     const uppy = new Core()
@@ -1205,6 +1238,7 @@ describe('Transloadit', () => {
         importing.reject(new Error('import failed'))
         const result = await upload
         expect(result.failed.map((file) => file.id)).toEqual([id])
+        expect(result.transloadit).toBeUndefined()
       } else {
         // Its import never returns: the cancel still ends the upload.
         uppy.cancelAll()
