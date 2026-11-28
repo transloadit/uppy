@@ -541,12 +541,30 @@ describe('Transloadit', () => {
     plugin.client.cancelAssembly = vi.fn(async () => {})
     // The failure is reported to Transloadit; not under test here.
     plugin.client.submitError = vi.fn(async () => {})
-    uppy.addFile({ source: 'test', name: 'a.txt', data: new Blob(['a']) })
+    const failures = vi.fn()
+    uppy.on('upload-error', failures)
+    const a = uppy.addFile({
+      source: 'test',
+      name: 'a.txt',
+      data: new Blob(['a']),
+    })
+    const b = uppy.addFile({
+      source: 'test',
+      name: 'b.txt',
+      data: new Blob(['b']),
+    })
 
     await expect(uppy.upload()).rejects.toThrow('reservation failed')
 
     expect(plugin.client.cancelAssembly).toHaveBeenCalledOnce()
     expect(plugin.client.cancelAssembly.mock.calls[0][0].assembly_id).toBe('A1')
+    // Each file fails once, with the error it failed with.
+    expect(
+      failures.mock.calls.map(([file, error]) => [file.id, error.message]),
+    ).toEqual([
+      [a, 'reservation failed'],
+      [b, 'reservation failed'],
+    ])
   })
 
   it('does not hand an Assembly being cancelled to an upload started meanwhile', async () => {
@@ -968,6 +986,55 @@ describe('Transloadit', () => {
     expect(uppy.getFile(id).error).toBeFalsy()
   })
 
+  it('fails each file of a restored Assembly that rejects their reservation once, cancelling nothing', async () => {
+    serveAssemblies()
+    const uppy = new Core()
+    uppy.use(Transloadit, {
+      importFromUploadURLs: true,
+      assemblyOptions: { params: { auth: { key: 'k' }, template_id: 't' } },
+    })
+    const plugin = uppy.getPlugin('Transloadit')
+    plugin.client.reserveFile = vi.fn(() =>
+      Promise.reject(new Error('reservation rejected')),
+    )
+    plugin.client.cancelAssembly = vi.fn(async () => {})
+    // The failure is reported to Transloadit; not under test here.
+    plugin.client.submitError = vi.fn(async () => {})
+    uppy.addUploader(async () => {})
+    const failures = vi.fn()
+    uppy.on('upload-error', failures)
+    const a = uppy.addFile({
+      source: 'test',
+      name: 'a.txt',
+      data: new Blob(['a']),
+    })
+    const b = uppy.addFile({
+      source: 'test',
+      name: 'b.txt',
+      data: new Blob(['b']),
+    })
+    // Its files, as Golden Retriever restores them.
+    uppy.setFileState(a, { transloadit: { assembly: 'R1' } })
+    uppy.setFileState(b, { transloadit: { assembly: 'R1' } })
+    uppy.emit('restored', {
+      Transloadit: { assemblyResponse: assemblyStatus('R1') },
+    })
+    await plugin.restored
+    const restored = plugin.assembly
+
+    await expect(uppy.upload()).rejects.toThrow('reservation rejected')
+
+    expect(
+      failures.mock.calls.map(([file, error]) => [file.id, error.message]),
+    ).toEqual([
+      [a, 'reservation rejected'],
+      [b, 'reservation rejected'],
+    ])
+    // Let go of, but not this attempt's to cancel.
+    expect(restored.closed).toBe(true)
+    expect(plugin.client.cancelAssembly).not.toHaveBeenCalled()
+  })
+
   it("keeps a waiting batch's Assembly when another upload() is refused meanwhile", async () => {
     serveAssemblies()
     const uppy = new Core()
@@ -1070,7 +1137,7 @@ describe('Transloadit', () => {
     expect(uppy.getState().allowNewUpload).toBe(true)
   })
 
-  it("fails a file whose upload URL arrives after a sibling's failure let go of the Assembly", async () => {
+  it('fails a file still uploading when a sibling fails, once, also when its upload URL arrives afterwards', async () => {
     serveAssemblies()
     const uppy = new Core()
     uppy.use(Transloadit, {
@@ -1081,8 +1148,11 @@ describe('Transloadit', () => {
     plugin.client.createAssembly = vi.fn(async () => assemblyStatus('A1'))
     plugin.client.reserveFile = vi.fn(async () => {})
     plugin.client.addFile = vi.fn(async () => {})
+    plugin.client.cancelAssembly = vi.fn(async () => {})
     // The failure is reported to Transloadit; not under test here.
     plugin.client.submitError = vi.fn(async () => {})
+    const failures = vi.fn()
+    uppy.on('upload-error', failures)
     // One file fails, then the other is uploaded, as with XHRUpload.
     uppy.addUploader(([a, b]) => {
       uppy.emit('upload-error', uppy.getFile(a), new Error('upload failed'))
@@ -1090,16 +1160,210 @@ describe('Transloadit', () => {
         uploadURL: 'https://example.com/b',
       })
     })
-    uppy.addFile({ source: 'test', name: 'a.txt', data: new Blob(['a']) })
-    uppy.addFile({ source: 'test', name: 'b.txt', data: new Blob(['b']) })
+    const a = uppy.addFile({
+      source: 'test',
+      name: 'a.txt',
+      data: new Blob(['a']),
+    })
+    const b = uppy.addFile({
+      source: 'test',
+      name: 'b.txt',
+      data: new Blob(['b']),
+    })
 
     const result = await uppy.upload()
 
-    // Nothing to add it to: the Assembly cannot complete without its sibling,
-    // and the file never reached Transloadit.
-    expect(result.failed).toHaveLength(2)
+    // Failed with its sibling, as the Assembly cannot complete without it;
+    // not added to it nor failed again once uploaded.
+    expect(result.failed.map((file) => file.id).sort()).toEqual([a, b].sort())
     expect(result.successful).toHaveLength(0)
+    // Once each (a sibling's failure reaches later listeners first).
+    expect(failures.mock.calls.map(([file]) => file.id).sort()).toEqual(
+      [a, b].sort(),
+    )
+    expect(uppy.getFile(b).error).toBe(
+      'Transloadit: Another file of this upload failed, so the Assembly for this file cannot complete.',
+    )
     expect(plugin.client.addFile).not.toHaveBeenCalled()
+    expect(plugin.client.cancelAssembly).toHaveBeenCalledOnce()
+    expect(plugin.client.cancelAssembly.mock.calls[0][0].assembly_id).toBe('A1')
+  })
+
+  it('fails the files a failed sibling leaves in its Assembly and cancels it, so a retry adds them to its own', async () => {
+    serveAssemblies()
+    const uppy = new Core()
+    uppy.use(Transloadit, {
+      importFromUploadURLs: true,
+      assemblyOptions: { params: { auth: { key: 'k' }, template_id: 't' } },
+    })
+    const plugin = uppy.getPlugin('Transloadit')
+    let created = 0
+    plugin.client.createAssembly = vi.fn(async () =>
+      assemblyStatus(`A${++created}`),
+    )
+    plugin.client.reserveFile = vi.fn(async () => {})
+    plugin.client.addFile = vi.fn(async () => {})
+    plugin.client.cancelAssembly = vi.fn(async () => {})
+    // The failure is reported to Transloadit; not under test here.
+    plugin.client.submitError = vi.fn(async () => {})
+    const failures = vi.fn()
+    uppy.on('upload-error', failures)
+    let attempts = 0
+    uppy.addUploader((fileIDs) => {
+      const [a, b] = fileIDs
+      if (attempts++ === 0) {
+        // One file is uploaded (and added to the Assembly), then the other
+        // fails.
+        uppy.emit('upload-success', uppy.getFile(b), {
+          uploadURL: 'https://example.com/b',
+        })
+        uppy.emit('upload-error', uppy.getFile(a), new Error('upload failed'))
+        return
+      }
+      // As real uploaders do, the retry skips a file uploaded already.
+      for (const id of fileIDs) {
+        const file = uppy.getFile(id)
+        if (file.progress.uploadComplete || file.error) continue
+        uppy.emit('upload-success', file, {
+          uploadURL: `https://example.com/${file.name}`,
+        })
+      }
+    })
+    const a = uppy.addFile({
+      source: 'test',
+      name: 'a.txt',
+      data: new Blob(['a']),
+    })
+    const b = uppy.addFile({
+      source: 'test',
+      name: 'b.txt',
+      data: new Blob(['b']),
+    })
+
+    const result = await uppy.upload()
+
+    // Its Assembly cannot complete without the failed file.
+    expect(result.failed.map((file) => file.id).sort()).toEqual([a, b].sort())
+    expect(result.successful).toHaveLength(0)
+    // Once each (a sibling's failure reaches later listeners first).
+    expect(failures.mock.calls.map(([file]) => file.id).sort()).toEqual(
+      [a, b].sort(),
+    )
+    expect(plugin.client.cancelAssembly).toHaveBeenCalledOnce()
+    expect(plugin.client.cancelAssembly.mock.calls[0][0].assembly_id).toBe('A1')
+
+    const retry = await uppy.retryAll()
+
+    expect(
+      plugin.client.addFile.mock.calls.map(([status, file]) => [
+        status.assembly_id,
+        file.id,
+      ]),
+    ).toEqual([
+      ['A1', b],
+      ['A2', b],
+      ['A2', a],
+    ])
+    expect(retry.successful.map((file) => file.id).sort()).toEqual(
+      [a, b].sort(),
+    )
+    expect(retry.transloadit?.map((status) => status.assembly_id)).toEqual([
+      'A2',
+    ])
+  })
+
+  it('leaves the other files and the Assembly alone when a file fails in Tus mode', async () => {
+    serveAssemblies()
+    const uppy = new Core()
+    uppy.use(Transloadit, {
+      assemblyOptions: { params: { auth: { key: 'k' }, template_id: 't' } },
+    })
+    const plugin = uppy.getPlugin('Transloadit')
+    plugin.client.cancelAssembly = vi.fn(async () => {})
+    // The failure is reported to Transloadit; not under test here.
+    plugin.client.submitError = vi.fn(async () => {})
+    const a = uppy.addFile({
+      source: 'test',
+      name: 'a.txt',
+      data: new Blob(['a']),
+    })
+    const b = uppy.addFile({
+      source: 'test',
+      name: 'b.txt',
+      data: new Blob(['b']),
+    })
+    // In an Assembly in use: restored, so no tus server is needed.
+    uppy.setFileState(a, { transloadit: { assembly: 'R1' } })
+    uppy.setFileState(b, { transloadit: { assembly: 'R1' } })
+    uppy.emit('restored', {
+      Transloadit: { assemblyResponse: assemblyStatus('R1') },
+    })
+    await plugin.restored
+    const restored = plugin.assembly
+    const failures = vi.fn()
+    uppy.on('upload-error', failures)
+
+    uppy.emit('upload-error', uppy.getFile(a), new Error('upload failed'))
+
+    // Let go of, but neither its other file nor the server is touched.
+    expect(restored.closed).toBe(true)
+    expect(failures.mock.calls.map(([file]) => file.id)).toEqual([a])
+    expect(uppy.getFile(b).error).toBeFalsy()
+    expect(plugin.client.cancelAssembly).not.toHaveBeenCalled()
+  })
+
+  it('fails a file whose upload URL arrives after its Assembly was let go of, as after a reload with two uploads', async () => {
+    serveAssemblies()
+    const uppy = new Core()
+    uppy.use(Transloadit, {
+      importFromUploadURLs: true,
+      assemblyOptions: { params: { auth: { key: 'k' }, template_id: 't' } },
+    })
+    const plugin = uppy.getPlugin('Transloadit')
+    plugin.client.addFile = vi.fn(async () => {})
+    plugin.client.cancelAssembly = vi.fn(async () => {})
+    // The failure is reported to Transloadit; not under test here.
+    plugin.client.submitError = vi.fn(async () => {})
+    const a = uppy.addFile({
+      source: 'test',
+      name: 'a.txt',
+      data: new Blob(['a']),
+    })
+    const b = uppy.addFile({
+      source: 'test',
+      name: 'b.txt',
+      data: new Blob(['b']),
+    })
+    // As Golden Retriever restores two uploads: only B's Assembly (the live
+    // one) was saved, so A's is in use no more.
+    uppy.setFileState(a, { transloadit: { assembly: 'OLD' } })
+    uppy.setFileState(b, { transloadit: { assembly: 'R1' } })
+    uppy.setState({
+      currentUploads: {
+        A: { fileIDs: [a], step: 1, result: {} },
+        B: { fileIDs: [b], step: 1, result: {} },
+      },
+    })
+    uppy.emit('restored', {
+      Transloadit: { assemblyResponse: assemblyStatus('R1') },
+    })
+    await plugin.restored
+    const restored = plugin.assembly
+
+    // A's uploader finishes its file.
+    uppy.emit('upload-success', uppy.getFile(a), {
+      uploadURL: 'https://example.com/a',
+    })
+
+    expect(uppy.getFile(a).error).toBe(
+      'Transloadit: The Assembly for this file ended before the file could be added to it.',
+    )
+    expect(plugin.client.addFile).not.toHaveBeenCalled()
+    // B and its Assembly are another upload's.
+    expect(uppy.getFile(b).error).toBeFalsy()
+    expect(restored.closed).toBe(false)
+    expect(plugin.client.cancelAssembly).not.toHaveBeenCalled()
+    restored.close()
   })
 
   it('fails a file only once when its upload URL arrives after its Assembly failed', async () => {
@@ -1171,7 +1435,7 @@ describe('Transloadit', () => {
     expect(plugin.client.addFile).not.toHaveBeenCalled()
   })
 
-  it('adds a file uploaded before its Assembly was let go of to the Assembly of its retry', async () => {
+  it('adds a file that finished uploading after its sibling failed to the Assembly of its retry, without uploading it again', async () => {
     serveAssemblies()
     const uppy = new Core()
     uppy.use(Transloadit, {
@@ -1185,8 +1449,11 @@ describe('Transloadit', () => {
     )
     plugin.client.reserveFile = vi.fn(async () => {})
     plugin.client.addFile = vi.fn(async () => {})
+    plugin.client.cancelAssembly = vi.fn(async () => {})
     // The failure is reported to Transloadit; not under test here.
     plugin.client.submitError = vi.fn(async () => {})
+    const uploaded = vi.fn()
+    uppy.on('upload-success', uploaded)
     let attempts = 0
     uppy.addUploader((fileIDs) => {
       const [a, b] = fileIDs
@@ -1217,7 +1484,9 @@ describe('Transloadit', () => {
       name: 'b.txt',
       data: new Blob(['b']),
     })
-    await uppy.upload()
+    const first = await uppy.upload()
+    expect(first.failed.map((file) => file.id).sort()).toEqual([a, b].sort())
+    uploaded.mockClear()
 
     const result = await uppy.retryAll()
 
@@ -1230,6 +1499,7 @@ describe('Transloadit', () => {
       ['A2', b],
       ['A2', a],
     ])
+    expect(uploaded.mock.calls.map(([file]) => file.id)).toEqual([a])
     expect(result.successful.map((file) => file.id).sort()).toEqual(
       [a, b].sort(),
     )

@@ -1210,8 +1210,10 @@ export default class Transloadit<
         return
       }
       // The Assembly it failed with (a restored one whose reservation was
-      // rejected, say) goes as core drops the upload (`#onStateUpdate`), so
-      // a retry does not fail with it again.
+      // rejected, say) is let go of, so a retry does not fail with it again.
+      // Before its files fail: their failure must not fail or cancel it again.
+      const use = this.#inUseBy(uploadID)
+      if (use) this.#release(use)
       for (const fileID of fileIDs) {
         const file = this.uppy.getFile(fileID)
         // Clear preprocessing state when the Assembly could not be created,
@@ -1388,7 +1390,28 @@ export default class Transloadit<
     // that. Another upload's Assembly is not touched; a file that failed
     // before it got one (a failed preparation) has none.
     const use = this.#inUseWithId(file?.transloadit?.assembly)
-    if (use) this.#release(use)
+    if (use) {
+      this.#release(use)
+      if (this.opts.importFromUploadURLs) {
+        // Its other files, uploaded or not, cannot go through it either: they
+        // fail, so a retry adds them to its own Assembly. The Assembly is of
+        // no use now, and must not process the files it already has.
+        const id = ensureAssemblyId(use.assembly.status)
+        for (const sibling of this.getAssemblyFiles(id)) {
+          if (sibling.error) continue
+          this.uppy.emit(
+            'upload-error',
+            sibling,
+            new Error(
+              'Transloadit: Another file of this upload failed, so the Assembly for this file cannot complete.',
+            ),
+          )
+        }
+        this.#cancelAssembly(use.assembly).catch((cancelError) =>
+          this.uppy.log(cancelError),
+        )
+      }
+    }
     if (err?.message?.startsWith('tus: ')) {
       const endpoint = (
         err as TusDetailedError
