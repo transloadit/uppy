@@ -178,7 +178,9 @@ export function createWebcamController(
   const getSubmitButtonProps = () => ({
     type: 'button' as const,
     onClick: () => {
-      if (!plugin.submit()) return
+      // `=== false`: an older @uppy/webcam returns undefined, also when the
+      // file was added.
+      if (plugin.submit() === false) return
       plugin.stop()
       onSubmit?.()
     },
