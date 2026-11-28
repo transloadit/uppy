@@ -1393,23 +1393,29 @@ export default class Transloadit<
     if (use) {
       this.#release(use)
       if (this.opts.importFromUploadURLs) {
-        // Its other files, uploaded or not, cannot go through it either: they
-        // fail, so a retry adds them to its own Assembly. The Assembly is of
-        // no use now, and must not process the files it already has.
+        // The Assembly is of no use now, and must not process the files it
+        // already has. Cancelled first, so a throwing `upload-error` listener
+        // below cannot leave it open.
+        this.#cancelAssembly(use.assembly).catch((cancelError) =>
+          this.uppy.log(cancelError),
+        )
+        // Its other files that finished uploading cannot go through it either:
+        // they fail, so a retry adds them to its own Assembly. One still
+        // uploading is left to its uploader, which goes on with it: failing it
+        // now would let a retry upload it a second time. It fails once its
+        // upload ends, by itself or as its Assembly is gone
+        // (`#onFileUploadURLAvailable`).
         const id = ensureAssemblyId(use.assembly.status)
         for (const sibling of this.getAssemblyFiles(id)) {
-          if (sibling.error) continue
+          if (sibling.error || !sibling.progress.uploadComplete) continue
           this.uppy.emit(
             'upload-error',
             sibling,
             new Error(
-              'Transloadit: Another file of this upload failed, so the Assembly for this file cannot complete.',
+              `Transloadit: The Assembly for this file cannot complete, because another of its files failed to upload${err?.message ? `: ${err.message}` : '.'}`,
             ),
           )
         }
-        this.#cancelAssembly(use.assembly).catch((cancelError) =>
-          this.uppy.log(cancelError),
-        )
       }
     }
     if (err?.message?.startsWith('tus: ')) {
