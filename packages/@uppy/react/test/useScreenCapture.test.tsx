@@ -177,6 +177,28 @@ describe('useScreenCapture', () => {
     await waitForReady()
   })
 
+  it('still submits with an older @uppy/screen-capture whose submit() returns nothing', async () => {
+    const onSubmit = vi.fn()
+    using rendered = setup(<Capture onSubmit={onSubmit} />)
+    const { uppy } = rendered
+    const plugin = uppy.getPlugin<ScreenCapture<any, any>>('ScreenCapture')!
+    const submit = plugin.submit.bind(plugin)
+    vi.spyOn(plugin, 'submit').mockImplementation(() => {
+      submit()
+      return undefined as never
+    })
+    await waitForReady()
+
+    await click('screenshot')
+    await waitFor(() => expect(button('submit').disabled).toBe(false))
+    await click('submit')
+
+    expect(plugin.submit).toHaveBeenCalledOnce()
+    expect(uppy.getFiles()).toHaveLength(1)
+    expect(onSubmit).toHaveBeenCalledOnce()
+    await waitFor(() => expect(isLive(display.streams[0]!)).toBe(false))
+  })
+
   it('stops the stream of a superseded start in StrictMode', async () => {
     using uppy = new Uppy().use(ScreenCapture)
     render(

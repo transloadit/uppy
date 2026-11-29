@@ -163,6 +163,27 @@ describe('useWebcam', () => {
     await waitForReady()
   })
 
+  it('still submits with an older @uppy/webcam whose submit() returns nothing', async () => {
+    const onSubmit = vi.fn()
+    const { uppy } = setup(<Camera onSubmit={onSubmit} />)
+    const plugin = uppy.getPlugin<Webcam<any, any>>('Webcam')!
+    const submit = plugin.submit.bind(plugin)
+    vi.spyOn(plugin, 'submit').mockImplementation(() => {
+      submit()
+      return undefined as never
+    })
+    await waitForReady()
+
+    await click('snapshot')
+    await waitFor(() => expect(button('submit').disabled).toBe(false))
+    await click('submit')
+
+    expect(plugin.submit).toHaveBeenCalledOnce()
+    expect(uppy.getFiles()).toHaveLength(1)
+    expect(onSubmit).toHaveBeenCalledOnce()
+    await waitFor(() => expect(isLive(camera.streams[0]!)).toBe(false))
+  })
+
   it('disables record when only pictures are allowed', async () => {
     setup(<Camera />, { webcamOpts: { modes: ['picture'] } })
     await waitForReady()
