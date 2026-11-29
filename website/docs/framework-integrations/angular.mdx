@@ -50,15 +50,16 @@ includes the required server-side signing boundary.
 ## Use
 
 Instead of adding a UI plugin to an Uppy instance with `.use()`, the Uppy
-instance can be passed into components as a `props` prop.
+instance can be passed into components with the `uppy` input.
 
-The following plugins are available as Angular component wrappers:
+The following plugins are available as standalone Angular components. Add them
+to the `imports` of your component (or of your `NgModule`):
 
-- Import `UppyAngularDashboardModule` used as `<uppy-dashboard>` renders
+- `DashboardComponent`, used as `<uppy-dashboard>`, renders
   [`@uppy/dashboard`](/docs/dashboard)
-- Import `UppyAngularDashboardModalModule` used as `<uppy-dashboard-modal>`
-  renders [`@uppy/dashboard`](/docs/dashboard) as a modal
-- Import `UppyAngularStatusBarModule` used as `<uppy-status-bar>` renders
+- `DashboardModalComponent`, used as `<uppy-dashboard-modal>`, renders
+  [`@uppy/dashboard`](/docs/dashboard) as a modal
+- `StatusBarComponent`, used as `<uppy-status-bar>`, renders
   [`@uppy/status-bar`](/docs/status-bar)
 
 :::note
@@ -69,39 +70,50 @@ can be used directly with `uppy.use(DragDrop, { target })`.
 
 :::
 
-Each component takes a `props` prop that will be passed to the UI Plugin.
-
-```typescript title="app.module.ts" showLineNumbers
-import { NgModule } from '@angular/core';
-import { UppyAngularDashboardModule } from '@uppy/angular';
-
-import { BrowserModule } from '@angular/platform-browser';
-import { AppComponent } from './app.component';
-
-@NgModule({
-  declarations: [AppComponent],
-  imports: [BrowserModule, UppyAngularDashboardModule],
-  providers: [],
-  bootstrap: [AppComponent],
-})
-class {}
-```
-
-```html title="app.component.html" showLineNumbers
-<uppy-dashboard [uppy]="uppy"> </uppy-dashboard>
-```
-
-You should initialize Uppy as a property of your component.
+Each component takes a `props` prop that will be passed to the UI Plugin. You
+should initialize Uppy as a property of your component.
 
 ```typescript title="app.component.ts" showLineNumbers
 import { Component } from '@angular/core'
+import { DashboardComponent } from '@uppy/angular'
 import { Uppy } from '@uppy/core'
 
 @Component({
   selector: 'app-root',
+  standalone: true,
+  imports: [DashboardComponent],
+  template: `<uppy-dashboard [uppy]="uppy" />`,
 })
 export class AppComponent {
-  uppy: Uppy = new Uppy({ debug: true, autoProceed: true })
+  uppy = new Uppy({ debug: true, autoProceed: true })
+}
+```
+
+`<uppy-dashboard-modal>` also takes an `open` input (`false` by default) that
+opens and closes the modal. To keep `open` in sync when the modal is closed from
+its own UI, pass an `onRequestCloseModal` prop that sets it to `false`. The
+modal then closes through `open`:
+
+```typescript title="app.component.ts" showLineNumbers
+import { Component, signal } from '@angular/core'
+import { DashboardModalComponent } from '@uppy/angular'
+import { Uppy } from '@uppy/core'
+
+@Component({
+  selector: 'app-root',
+  standalone: true,
+  imports: [DashboardModalComponent],
+  template: `
+    <button type="button" (click)="open.set(true)">Upload files</button>
+    <uppy-dashboard-modal [uppy]="uppy" [open]="open()" [props]="props" />
+  `,
+})
+export class AppComponent {
+  uppy = new Uppy()
+  open = signal(false)
+  props = {
+    onRequestCloseModal: () => this.open.set(false),
+  }
 }
 ```
 
