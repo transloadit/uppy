@@ -9,6 +9,7 @@ import type { S3Options } from '@uppy/s3'
 import type { StoreUploadsOptions } from './storeAssemblyOptions.js'
 
 import { UserFacingApiError } from '@uppy/core'
+import { getDroppedFiles } from '@uppy/core/utils'
 import S3, { StorageIcon } from '@uppy/s3'
 
 import packageJson from '../package.json' with { type: 'json' }
@@ -154,35 +155,24 @@ export default class TransloaditStorage<
   override get acceptsFileDrops(): boolean {
     return (
       this.opts.mode !== 'manager' &&
-      (!this.#storesUploads || (this.canWrite && this.#storesInOpenFolder()))
+      (!this.#storesUploads || (this.canWrite && !this.#refusal()))
     )
   }
 
-  /** The folder the queued files were added in; see `uploadFolderKey`. */
+  /**
+   * The folder the queued files were added in; see `uploadFolderKey`.
+   * `undefined` for a queue added while the panel had no folder settled (not
+   * connected yet, or listing one): the upload decides then.
+   */
   #addedIn: string | undefined
 
-  #bindAfterLoading = false
-
-  #pendingFileAdds = 0
-
-  #destinationGeneration = 0
+  /** While this panel adds files: the folder that was open when the user asked. */
+  #addingTo: string | undefined
 
   protected override onSessionChanged(): void {
     super.onSessionChanged()
-    this.#destinationGeneration += 1
     this.#addedIn = undefined
-    this.#bindAfterLoading = false
-    this.#pendingFileAdds = 0
-    this.#addReservation = undefined
   }
-
-  #addReservation:
-    | {
-        addedIn: string | undefined
-        bindAfterLoading: boolean
-        committed: boolean
-      }
-    | undefined
 
   get #storesUploads(): boolean {
     return (
@@ -201,52 +191,6 @@ export default class TransloaditStorage<
     return open.startsWith(this.#uploadRoot) ? open : this.#uploadRoot
   }
 
-  #canAddHere(): boolean {
-    if (this.isNavigating) {
-      this.uppy.info(this.i18n('uploadFolderLoading'), 'info', 5000)
-      return false
-    }
-    if (this.#storesUploads && this.uploadFolderKey !== openFolderKey(this)) {
-      this.uppy.info(this.i18n('uploadQueuedElsewhere'), 'info', 5000)
-      return false
-    }
-    return true
-  }
-
-  /** Reserves the destination before Dashboard can close and reset this panel. */
-  override beginAddingFiles = (): (() => void) | false | undefined => {
-    if (!this.#storesUploads) return
-    if (!this.#canAddHere()) return false
-    if (this.#pendingFileAdds === 0) {
-      this.#addReservation = {
-        addedIn: this.#addedIn,
-        bindAfterLoading: this.#bindAfterLoading,
-        committed: false,
-      }
-    }
-    if (this.#addedIn === undefined || !this.#hasQueuedFiles()) {
-      this.#addedIn = this.#openUploadFolder
-      this.#bindAfterLoading = false
-    }
-    this.#pendingFileAdds += 1
-    const generation = this.#destinationGeneration
-    let finished = false
-    return () => {
-      if (finished) return
-      finished = true
-      if (generation !== this.#destinationGeneration) return
-      this.#pendingFileAdds -= 1
-      const reservation = this.#addReservation
-      if (this.#pendingFileAdds !== 0 || !reservation) return
-      this.#addReservation = undefined
-      if (!reservation.committed) {
-        this.#addedIn = reservation.addedIn
-        this.#bindAfterLoading = reservation.bindAfterLoading
-        this.#settleQueuedFolder()
-      }
-    }
-  }
-
   /**
    * The storage key prefix uploads are stored under: the folder that was open
    * when the first of the queued files was added, so navigating meanwhile (or
@@ -258,56 +202,30 @@ export default class TransloaditStorage<
    * minor releases.
    */
   get uploadFolderKey(): string {
-    const queued = this.#hasQueuedFiles()
-    return queued &&
-      this.#addedIn !== undefined &&
-      this.#addedIn.startsWith(this.#uploadRoot)
-      ? this.#addedIn
+    const addedIn = this.#addedIn
+    return addedIn !== undefined && this.#hasQueuedFiles()
+      ? addedIn
       : this.#openUploadFolder
   }
 
-  /** Commits an unbound queue's destination before its Assembly is signed. */
+  /** The folder to sign the queue's Assembly for; a queue without one takes the open folder. */
   reserveUploadFolder(): string {
-    if (
-      this.#addedIn !== undefined &&
-      !this.#addedIn.startsWith(this.#uploadRoot)
-    ) {
-      this.onSessionChanged()
-    }
-    this.#settleQueuedFolder()
-    if (
-      this.#hasQueuedFiles() &&
-      this.#addedIn === undefined &&
-      (this.getPluginState().loading || this.isNavigating)
-    ) {
-      this.#bindAfterLoading = true
-    }
-    if (this.#bindAfterLoading) {
-      throw new UserFacingApiError(this.i18n('uploadFolderLoading'))
-    }
-    if (this.#hasQueuedFiles() && this.#addedIn === undefined) {
+    if (!this.#isBound()) {
+      if (this.getPluginState().loading) {
+        throw new UserFacingApiError(this.i18n('uploadFolderLoading'))
+      }
       this.#addedIn = this.#openUploadFolder
     }
-    if (this.#addReservation) this.#addReservation.committed = true
     return this.uploadFolderKey
   }
 
-  #settleQueuedFolder = (): void => {
-    if (
-      !this.#bindAfterLoading ||
-      this.getPluginState().loading ||
-      this.isNavigating
-    )
-      return
-    this.#bindAfterLoading = false
-    if (this.getPluginState().authenticated && this.#hasQueuedFiles()) {
-      this.#addedIn = this.#openUploadFolder
-    }
+  /** Whether the queue (but the `excluded` files) has a folder, which files added now join. */
+  #isBound(excluded?: ReadonlySet<string>): boolean {
+    return this.#addedIn !== undefined && this.#hasQueuedFiles(excluded)
   }
 
   /** Failed processing and active retries still own their destination after transport completes. */
   #hasQueuedFiles(excludedIds?: ReadonlySet<string>): boolean {
-    if (this.#pendingFileAdds > 0) return true
     const activeFiles = new Set(
       Object.values(this.uppy.getState().currentUploads).flatMap(
         ({ fileIDs }) => fileIDs,
@@ -325,35 +243,96 @@ export default class TransloaditStorage<
   }
 
   /**
-   * Whether files added now would be stored in the folder the panel shows:
-   * not while the next folder is still listing (`currentFolderId` is still
-   * the previous one), nor while files queued in another folder wait.
+   * Why files added now would not be stored in the folder the panel shows:
+   * the next folder is still listing (`currentFolderId` is still the
+   * previous one), or files queued for another folder wait.
    */
-  #storesInOpenFolder(): boolean {
-    return (
-      !this.getPluginState().loading &&
-      !this.isNavigating &&
-      this.uploadFolderKey === openFolderKey(this)
-    )
+  #refusal(): 'uploadFolderLoading' | 'uploadQueuedElsewhere' | undefined {
+    if (this.getPluginState().loading) return 'uploadFolderLoading'
+    if (this.uploadFolderKey !== openFolderKey(this))
+      return 'uploadQueuedElsewhere'
+    return undefined
+  }
+
+  /** For a user adding files to this panel: whether they may, telling them why not. */
+  #canAddHere(): boolean {
+    const refusal = this.#storesUploads ? this.#refusal() : undefined
+    if (refusal) this.uppy.info(this.i18n(refusal), 'info', 5000)
+    return refusal === undefined
+  }
+
+  /**
+   * Runs `add`, which adds files from this panel: stored in `folder`, the one
+   * open when the user asked, unless they join a queue that has a folder.
+   */
+  async #addFromPanel<T>(folder: string, add: () => T): Promise<Awaited<T>> {
+    const previous = this.#addingTo
+    this.#addingTo = folder
+    try {
+      return await add()
+    } finally {
+      this.#addingTo = previous
+    }
+  }
+
+  #addLocalFiles(files: File[], folder: string): void {
+    void this.#addFromPanel(folder, () => {
+      try {
+        this.uppy.addFiles(
+          files.map((file) => ({
+            name: file.name,
+            type: file.type,
+            data: file,
+            source: this.id,
+            isRemote: false,
+            // Tells apart same-named files from different dropped folders.
+            meta: {
+              relativePath:
+                (file as File & { relativePath?: string }).relativePath ||
+                file.webkitRelativePath ||
+                null,
+            } as unknown as M,
+          })),
+        )
+      } catch (err) {
+        // Uppy already told the user.
+        this.uppy.log(err as Error)
+      }
+    })
   }
 
   /** A new queue is stored in the folder open when its first files arrive. */
   #onFilesAdded = (files: UppyFile<M, B>[]): void => {
     if (files.length === 0) return
-    if (this.#addReservation) {
-      this.#addReservation.committed = true
-    }
-    const added = new Set(files.map((file) => file.id))
-    if (this.#hasQueuedFiles(added) && this.#addedIn !== undefined) return
-    // Widget additions reserve their folder before emitting files-added;
-    // external additions must wait for navigation to settle.
+    if (this.#isBound(new Set(files.map((file) => file.id)))) return
     const { authenticated, loading } = this.getPluginState()
-    this.#bindAfterLoading = this.isNavigating || Boolean(loading)
-    // Before connecting, the first Assembly reserves the now-known root.
     this.#addedIn =
-      authenticated && !this.#bindAfterLoading
-        ? this.#openUploadFolder
-        : undefined
+      this.#addingTo ??
+      (authenticated && !loading ? this.#openUploadFolder : undefined)
+  }
+
+  /**
+   * Files dropped on this panel (Dashboard hands them over): stored in the
+   * folder open at the drop, even if the panel shows another one by the time
+   * they are read.
+   *
+   * @experimental `@uppy/transloadit-storage` is experimental: its options,
+   * behaviour and Companion endpoints will change incompatibly, also in
+   * minor releases.
+   */
+  async handlePanelDrop(event: DragEvent): Promise<void> {
+    if (!event.dataTransfer || !this.#canAddHere()) return
+    const folder = this.#openUploadFolder
+    let reported = false
+    const files = await getDroppedFiles(event.dataTransfer, {
+      logDropError: (error: Error) => {
+        this.uppy.log(error, 'error')
+        // Likely all the same: show one.
+        if (!reported) this.uppy.info(error.message, 'error')
+        reported = true
+      },
+    })
+    if (files.length > 0) this.#addLocalFiles(files, folder)
   }
 
   override builtInActions(): ProviderAction<M, B>[] {
@@ -415,15 +394,9 @@ export default class TransloaditStorage<
         // way files go into the folder that is open (storeUploads builds the
         // Assembly params). The view does not run it while a folder lists.
         run: () => {
-          if (this.isNavigating || this.getPluginState().loading) {
-            this.uppy.info(this.i18n('uploadFolderLoading'), 'info', 5000)
-          } else if (this.#storesUploads && !this.#storesInOpenFolder()) {
-            this.uppy.info(this.i18n('uploadQueuedElsewhere'), 'info', 5000)
-          } else if (onUploadRequest) {
-            onUploadRequest({ prefix: openFolderKey(this) })
-          } else {
-            this.#pickFiles()
-          }
+          if (!this.#canAddHere()) return
+          if (onUploadRequest) onUploadRequest({ prefix: openFolderKey(this) })
+          else this.#pickFiles()
         },
       },
       ...actions,
@@ -432,30 +405,17 @@ export default class TransloaditStorage<
 
   /** Lets the user pick local files and adds them to Uppy. */
   #pickFiles(): void {
-    if (!this.#canAddHere()) return
     const input = document.createElement('input')
     input.type = 'file'
     input.multiple = true
     input.style.display = 'none'
     input.addEventListener('change', () => {
-      const finishSelection = this.beginAddingFiles()
-      if (finishSelection === false) {
-        input.remove()
-        return
-      }
-      try {
-        this.uppy.addFiles(
-          Array.from(input.files ?? [], (file) => ({
-            name: file.name,
-            type: file.type,
-            data: file,
-            source: this.id,
-            isRemote: false,
-          })),
+      input.remove()
+      if (this.#canAddHere()) {
+        this.#addLocalFiles(
+          Array.from(input.files ?? []),
+          this.#openUploadFolder,
         )
-      } finally {
-        finishSelection?.()
-        input.remove()
       }
     })
     input.addEventListener('cancel', () => {
@@ -485,15 +445,18 @@ export default class TransloaditStorage<
       })
     }
     super.install()
+    // Done adds the picked files, like the toolbar and drops: in the open folder.
+    const { donePicking } = this.view
+    this.view.donePicking = async () =>
+      this.#canAddHere() &&
+      this.#addFromPanel(this.#openUploadFolder, donePicking)
     this.uppy.on('files-added', this.#onFilesAdded)
-    this.uppy.on('state-update', this.#settleQueuedFolder)
     if (reopenAfterUpload) this.uppy.on('complete', this.#reopenAfterUpload)
   }
 
   override uninstall(): void {
     this.uppy.off('complete', this.#reopenAfterUpload)
     this.uppy.off('files-added', this.#onFilesAdded)
-    this.uppy.off('state-update', this.#settleQueuedFolder)
     super.uninstall()
   }
 

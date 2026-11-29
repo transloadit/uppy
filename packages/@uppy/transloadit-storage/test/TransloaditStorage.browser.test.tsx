@@ -549,7 +549,7 @@ describe('Transloadit Storage in the browser', () => {
     expect(signAssembly.mock.calls[1]?.[0].steps.stored.path).toBe(FILE_NAME)
   })
 
-  it('binds files added outside the panel after its folder listing settles', async () => {
+  it('stores files added outside the panel during a listing in the folder open at upload', async () => {
     const signAssembly = vi.fn(async (params: StoreAssemblyParameters) => ({
       params,
       signature: 'test',
@@ -594,9 +594,7 @@ describe('Transloadit Storage in the browser', () => {
     expect(storage.getPluginState().currentFolderId).toBe('docs%2F')
     await storage.view.openFolder(storage.rootFolderId)
     await createStoreAssemblyOptions(app, { signAssembly })()
-    expect(signAssembly.mock.calls[0]?.[0].steps.stored.path).toBe(
-      `docs/${FILE_NAME}`,
-    )
+    expect(signAssembly.mock.calls[0]?.[0].steps.stored.path).toBe(FILE_NAME)
   })
 
   it('keeps the previous folder when navigation is aborted after an external addition', async () => {
@@ -935,7 +933,8 @@ describe('Transloadit Storage in the browser', () => {
       })
     const walking = storage.openFolderPath('docs/')
     await vi.waitFor(() => expect(paging).toHaveBeenCalled())
-    expect(storage.getPluginState().loading).toBeFalsy()
+    // Busy between the walk's listings too.
+    expect(storage.getPluginState().loading).toBe(true)
     const upload = storage.view.opts.toolbarActions!.find(
       (action) => action.id === 'transloadit:uploadFiles',
     )!
@@ -1366,8 +1365,6 @@ describe('Transloadit Storage in the browser', () => {
           'TransloaditStorage',
         )!
       expect(await storage.openFolderPath(`${fromPrefix}docs/`)).toBe(true)
-      const finish = storage.beginAddingFiles()
-      if (finish === false) throw new Error('Reservation refused')
       app.addFile({
         name: 'queued.txt',
         data: new File(['queued'], 'queued.txt'),
@@ -1378,7 +1375,6 @@ describe('Transloadit Storage in the browser', () => {
         expect(storage.getPluginState().loading).toBe(false),
       )
       await storage.openFolderPath(null)
-      finish?.()
       await createStoreAssemblyOptions(app, { signAssembly })()
       expect(signAssembly.mock.calls[0]?.[0].steps.stored.path).toBe(expected)
       expect(companion.session?.bucket).toBe(toBucket)
