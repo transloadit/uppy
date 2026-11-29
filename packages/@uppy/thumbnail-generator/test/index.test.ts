@@ -85,6 +85,16 @@ describe('uploader/ThumbnailGeneratorPlugin', () => {
       expect(plugin.processQueue).toHaveBeenCalledTimes(1)
     })
 
+    it('does not queue a file that is already waiting', () => {
+      using uppy = new Uppy()
+      const plugin = new ThumbnailGeneratorPlugin(uppy)
+      plugin.processQueue = vi.fn()
+
+      plugin.addToQueue('bar')
+      plugin.addToQueue('bar')
+      expect(plugin.queue).toEqual(['bar'])
+    })
+
     it('should process items in the queue one by one', async () => {
       const core = new Uppy()
       const plugin = new ThumbnailGeneratorPlugin(core)
