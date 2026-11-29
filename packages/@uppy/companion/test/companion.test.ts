@@ -614,3 +614,19 @@ describe('provider mutations', () => {
       .expect(404)
   })
 })
+
+describe('webdav simple-auth', () => {
+  test.each([
+    { body: {}, message: 'Invalid request body' },
+    { body: { form: 'x' }, message: 'Invalid request body' },
+    { body: { form: {} }, message: 'Missing webdavUrl' },
+    { body: { form: { webdavUrl: '' } }, message: 'Missing webdavUrl' },
+  ])('a body of $body is a 400', async ({ body, message }) => {
+    const res = await request(await getServerWithEnv())
+      .post('/webdav/simple-auth')
+      .set('Content-Type', 'application/json')
+      .send(body)
+      .expect(400)
+    expect(res.body).toEqual({ message })
+  })
+})

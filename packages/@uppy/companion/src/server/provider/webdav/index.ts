@@ -19,7 +19,11 @@ import { AuthType, createClient, getPatcher } from 'webdav'
 import { getProtectedHttpAgent, validateURL } from '../../helpers/request.js'
 import { isRecord } from '../../helpers/type-guards.js'
 import logger from '../../logger.js'
-import { ProviderApiError, ProviderAuthError } from '../error.js'
+import {
+  ProviderApiError,
+  ProviderAuthError,
+  ProviderUserError,
+} from '../error.js'
 import { userError } from '../errorCodes.js'
 import Provider from '../Provider.js'
 import { validateResponseXml } from './validateResponseXml.js'
@@ -194,15 +198,15 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
   override async simpleAuth({
     requestBody,
   }: ProviderSimpleAuthOptions): Promise<WebdavUserSession> {
-    try {
-      if (!isRecord(requestBody) || !isRecord(requestBody['form'])) {
-        throw new Error('Invalid request body')
-      }
-      const webdavUrl = requestBody['form']['webdavUrl']
-      if (typeof webdavUrl !== 'string' || webdavUrl.length === 0) {
-        throw new Error('Missing webdavUrl')
-      }
+    if (!isRecord(requestBody) || !isRecord(requestBody['form'])) {
+      throw new ProviderUserError({ message: 'Invalid request body' })
+    }
+    const webdavUrl = requestBody['form']['webdavUrl']
+    if (typeof webdavUrl !== 'string' || webdavUrl.length === 0) {
+      throw new ProviderUserError({ message: 'Missing webdavUrl' })
+    }
 
+    try {
       // One deadline for every attempt, so a fallback can't extend it.
       const signal = AbortSignal.timeout(this.requestTimeoutMs)
       // call the list operation as a way to validate the url
