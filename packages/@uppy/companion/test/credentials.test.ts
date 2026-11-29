@@ -1,5 +1,6 @@
 import express from 'express'
 import session from 'express-session'
+import got from 'got'
 import nock from 'nock'
 import request from 'supertest'
 import {
@@ -47,6 +48,7 @@ describe('providers requests with remote oauth keys', () => {
     // mocking request module used to fetch custom oauth credentials
     nock('http://localhost:2111')
       .post('/zoom-keys')
+      .matchHeader('accept', 'application/json')
       // @ts-expect-error
       .reply((_uri, { provider, parameters }) => {
         if (provider !== 'zoom' || parameters !== 'ZOOM-CREDENTIALS-PARAMS')
@@ -99,39 +101,6 @@ describe('providers requests with remote oauth keys', () => {
       .set('uppy-credentials-params', encodedParams)
       .expect(424)
   })
-})
-
-test('does not follow a redirecting credentials endpoint', async () => {
-  const elsewhere = nock('http://localhost:2111')
-    .post('/zoom-keys')
-    .reply(302, '', { location: 'http://localhost:2111/elsewhere' })
-    .post('/elsewhere')
-    .reply(200, {
-      credentials: { key: remoteZoomKey, secret: remoteZoomSecret },
-    })
-  const encodedParams = Buffer.from(
-    JSON.stringify({ params: 'ZOOM-CREDENTIALS-PARAMS' }),
-  ).toString('base64')
-  const logError = vi.spyOn(logger, 'error').mockImplementation(() => {})
-  onTestFinished(() => logError.mockRestore())
-  const res = await request(await getZoomServer())
-    .get('/zoom/logout/')
-    .set('uppy-auth-token', token)
-    .set('uppy-credentials-params', encodedParams)
-  expect(res.status).toBe(500)
-  // The redirect target is for the operator's log only, like the endpoint's
-  // other errors: the client gets the generic message.
-  expect(res.body.message).toBe('Something went wrong')
-  expect(logError).toHaveBeenCalledWith(
-    expect.objectContaining({
-      message:
-        'Credentials endpoint responded with a 302 redirect to http://localhost:2111/elsewhere; configure its final URL',
-    }),
-    'credentials.fetch.fail',
-  )
-  expect(elsewhere.pendingMocks()).toEqual([
-    'POST http://localhost:2111/elsewhere',
-  ])
 })
 
 describe('remote credentials with transloadit_gateway', () => {
@@ -271,6 +240,52 @@ describe('credentials endpoint failures', () => {
       .send({ event: 'app_deauthorized', payload: {} })
     expect(res.status).toBe(500)
     expect(res.text).not.toContain('localhost:2111')
+  })
+
+  test('does not follow a redirecting credentials endpoint', async () => {
+    const elsewhere = nock('http://localhost:2111')
+      .post('/zoom-keys')
+      .reply(302, '', { location: 'http://localhost:2111/elsewhere' })
+      .post('/elsewhere')
+      .reply(200, {
+        credentials: { key: remoteZoomKey, secret: remoteZoomSecret },
+      })
+    const logError = vi.spyOn(logger, 'error').mockImplementation(() => {})
+    onTestFinished(() => logError.mockRestore())
+    const res = await request(await getZoomServer())
+      .get('/zoom/logout/')
+      .set('uppy-auth-token', token)
+      .set('uppy-credentials-params', zoomCredentialsParams)
+    expect(res.status).toBe(500)
+    // The redirect target is for the operator's log only, like the endpoint's
+    // other errors: the client gets the generic message.
+    expect(res.body.message).toBe('Something went wrong')
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message:
+          'Credentials endpoint responded with a 302 redirect to http://localhost:2111/elsewhere; configure its final URL',
+      }),
+      'credentials.fetch.fail',
+    )
+    expect(elsewhere.pendingMocks()).toEqual([
+      'POST http://localhost:2111/elsewhere',
+    ])
+  })
+
+  test('a slow endpoint is given up on after 10 seconds', async () => {
+    nock('http://localhost:2111').post('/zoom-keys').reply(500)
+    const post = vi.spyOn(got, 'post')
+    onTestFinished(() => post.mockRestore())
+    await request(await getZoomServer())
+      .post('/zoom/deauthorization/callback')
+      .set('Content-Type', 'application/json')
+      .set('Authorization', 'any')
+      .set('uppy-credentials-params', zoomCredentialsParams)
+      .send({ event: 'app_deauthorized', payload: {} })
+    expect(post).toHaveBeenCalledWith(
+      'http://localhost:2111/zoom-keys',
+      expect.objectContaining({ timeout: { request: 10_000 } }),
+    )
   })
 })
 

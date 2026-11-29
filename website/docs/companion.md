@@ -624,6 +624,15 @@ needs: for Google, `prompt` must include `consent` to get refresh tokens, so use
 `scope`, this option has no environment variable; set it in the JSON
 configuration file with standalone Companion.
 
+##### `providerOptions[provider].credentialsURL`
+
+An endpoint Companion asks for the provider’s OAuth credentials at request time
+(optional; needs `preAuthSecret`). Companion sends it a `POST` with the JSON
+body `{ provider, parameters }` and expects `{ credentials: { key, secret } }`
+back. The endpoint must answer directly within 10 seconds: Companion does not
+follow redirects, so configure its final URL. With standalone Companion, set
+`COMPANION_<SERVICE>_KEYS_ENDPOINT`, such as `COMPANION_DROPBOX_KEYS_ENDPOINT`.
+
 #### `s3`
 
 Companion comes with signature endpoints for AWS S3. These can be used by the
