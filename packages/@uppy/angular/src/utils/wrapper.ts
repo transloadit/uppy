@@ -12,7 +12,7 @@ export abstract class UppyAngularWrapper<
 > {
   abstract props: DashboardOptions<M, B>
   abstract el: ElementRef
-  abstract uppy: Uppy<M, B>
+  abstract uppy: Uppy<M, B> | undefined | null
   private options: any
   plugin: PluginType | undefined
 
@@ -48,8 +48,10 @@ export abstract class UppyAngularWrapper<
       this.ownUppy ??= new Uppy<M, B>()
       this.uppy = this.ownUppy
     }
-    this.uppy.use(plugin, this.options)
+    // Set before `use()`, which throws if the instance already has a plugin with our id,
+    // so that the next `uppy` change still moves us off this instance.
     this.mountedUppy = this.uppy
+    this.uppy.use(plugin, this.options)
     this.plugin = this.uppy.getPlugin(this.options.id) as PluginType
   }
 
@@ -59,6 +61,7 @@ export abstract class UppyAngularWrapper<
     // `onMount` has installed the plugin.
     if (mountedUppy === undefined) return
 
+    this.options = { ...this.options, ...this.props }
     if (changes['uppy']) {
       // `ownUppy` only exists while we're mounted on it, so if the binding goes from one
       // empty value to another we simply stay where we are.
@@ -68,8 +71,9 @@ export abstract class UppyAngularWrapper<
         this.install(plugin)
       }
     }
-    this.options = { ...this.options, ...this.props }
-    this.plugin = this.uppy.getPlugin(this.options.id) as PluginType
+    // Installing failed, so a plugin with our id on this instance is not ours.
+    if (this.plugin === undefined) return
+    this.plugin = this.uppy!.getPlugin(this.options.id) as PluginType
     if (
       changes['props'] &&
       this.props !== changes['props'].previousValue &&
@@ -81,7 +85,7 @@ export abstract class UppyAngularWrapper<
 
   // Defaults to the instance we are actually mounted on rather than to `this.uppy`, so that
   // we still clean up correctly if `uppy` was swapped without Angular reporting a change.
-  uninstall(uppy: Uppy<M, B> = this.mountedUppy ?? this.uppy): void {
+  uninstall(uppy: Uppy<M, B> = this.mountedUppy ?? this.uppy!): void {
     if (this.plugin !== undefined) {
       uppy.removePlugin(this.plugin)
       this.plugin = undefined
