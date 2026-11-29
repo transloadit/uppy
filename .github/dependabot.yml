@@ -18,6 +18,19 @@ updates:
       - dependency-name: 'cropperjs'
         update-types:
           ['version-update:semver-major', 'version-update:semver-minor']
+      # TypeScript is updated by hand while the repo is on two majors.
+      # @uppy/angular, @uppy/svelte and their examples stay on TypeScript 6:
+      # ng-packagr, @angular/compiler-cli, @sveltejs/package and svelte-check
+      # use the JS compiler API that TypeScript 7 no longer ships. Dependabot
+      # moves every workspace to one version, which cannot build. Remove this
+      # once that tooling supports TypeScript 7. Security updates still come.
+      - dependency-name: 'typescript'
+        update-types:
+          [
+            'version-update:semver-major',
+            'version-update:semver-minor',
+            'version-update:semver-patch',
+          ]
     groups:
       Angular:
         patterns:
