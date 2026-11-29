@@ -546,7 +546,11 @@ export default class S3<M extends Meta, B extends Body>
       const rootFolder = this.getPluginState().partialTree.find(
         (node) => node.id === this.rootFolderId,
       )
-      if (rootFolder?.type === 'root' && !rootFolder.cached)
+      if (
+        rootFolder?.type === 'root' &&
+        !rootFolder.cached &&
+        this.getPluginState().currentFolderId === this.rootFolderId
+      )
         await this.view.openFolder(this.rootFolderId)
       return false
     }
