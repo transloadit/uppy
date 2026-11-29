@@ -421,37 +421,19 @@ export default class S3<M extends Meta, B extends Body>
     })
     this.provider.getGrant = this.opts.getGrant
     this.provider.onLogin = (grant) => {
-      const previous = this.#grant ?? this.#session
       this.#grant = grant === undefined ? null : decodeGrant(grant)
-      if (
-        previous &&
-        this.#grant &&
-        (previous.bucket !== this.#grant.bucket ||
-          normalizeStorageGrantPrefix(previous.prefix) !==
-            normalizeStorageGrantPrefix(this.#grant.prefix))
-      )
-        this.onSessionChanged()
-      this.#applyActions()
+      this.#sessionUpdated()
     }
     this.provider.onSession = (session) => {
-      const previous = this.#session
       this.#session = session
-      if (
-        previous &&
-        (previous.bucket !== session.bucket ||
-          normalizeStorageGrantPrefix(previous.prefix) !==
-            normalizeStorageGrantPrefix(session.prefix))
-      )
-        this.onSessionChanged()
-      this.#applyActions()
+      this.#sessionUpdated()
     }
     this.provider.onLogout = () => {
       // Nothing from the ended session may inform the next one.
       this.#session = undefined
       this.#grant = null
       this.#needsLogin = true
-      this.onSessionChanged()
-      this.#applyActions()
+      this.#sessionUpdated()
     }
     this.provider.onBucketChange = () => {
       throw this.#startOverInNewBucket()
@@ -466,6 +448,26 @@ export default class S3<M extends Meta, B extends Body>
   /** Lets derived plugins discard state belonging to an ended or changed session. */
   protected onSessionChanged(): void {}
 
+  /** The bucket and prefix the session is rooted at, as `#root` last saw them. */
+  #lastRoot: string | undefined
+
+  /** The bucket and prefix the session is rooted at, once known. */
+  get #root(): string | undefined {
+    const source = this.#grant ?? this.#session
+    return (
+      source && `${source.bucket}/${normalizeStorageGrantPrefix(source.prefix)}`
+    )
+  }
+
+  /** Tells `onSessionChanged` when the root ends or changes. */
+  #sessionUpdated(): void {
+    const root = this.#root
+    if (this.#lastRoot !== undefined && root !== this.#lastRoot)
+      this.onSessionChanged()
+    this.#lastRoot = root
+    this.#applyActions()
+  }
+
   /**
    * A listing reported another bucket than the one everything shown was listed
    * in. Nothing listed in the old bucket may be added, or opened, in the new
@@ -475,7 +477,6 @@ export default class S3<M extends Meta, B extends Body>
    */
   #startOverInNewBucket(): UserFacingApiError {
     this.#bucketChanges++
-    this.onSessionChanged()
     this.view.resetPluginState()
     // Still connected (the listing succeeded): no connect screen, and no
     // probing render, since the root is listed below.
