@@ -8855,7 +8855,7 @@ __metadata:
     lodash: "npm:^4.18.1"
     mime-match: "npm:^1.0.2"
     msw: "npm:^3.0.3"
-    nanoid: "npm:^6.0.1"
+    nanoid: "npm:^6.0.2"
     p-queue: "npm:^9.3.3"
     p-retry: "npm:^8.0.0"
     playwright: "npm:1.65.1"
@@ -8888,7 +8888,7 @@ __metadata:
     cssnano: "npm:^8.0.1"
     lodash: "npm:^4.18.1"
     msw: "npm:^3.0.3"
-    nanoid: "npm:^6.0.1"
+    nanoid: "npm:^6.0.2"
     playwright: "npm:1.65.1"
     postcss: "npm:^8.5.32"
     postcss-cli: "npm:^12.0.0"
@@ -9335,7 +9335,7 @@ __metadata:
     "@uppy/core": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.1"
     cssnano: "npm:^8.0.1"
-    nanoid: "npm:^6.0.1"
+    nanoid: "npm:^6.0.2"
     playwright: "npm:1.65.1"
     postcss: "npm:^8.5.32"
     postcss-cli: "npm:^12.0.0"
@@ -18022,12 +18022,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"nanoid@npm:^6.0.1":
-  version: 6.0.1
-  resolution: "nanoid@npm:6.0.1"
+"nanoid@npm:^6.0.2":
+  version: 6.0.2
+  resolution: "nanoid@npm:6.0.2"
   bin:
     nanoid: bin/nanoid.js
-  checksum: 10/e49582351f6fff22c275a58504950e923b74c611fc1eac9589a98e89506270d2d1e3b61ed6429df6e7529e54ff71d9f0c5fbb1c540aaee81ae33a523e88ca668
+  checksum: 10/c555e99171c0988195d71ba22a7acd96f18c767b4a1db5c2a3d75ebf9c302a269fcda3c22e2d6022f3e5a345dcf7188a36f88c6d5fffc2828c68a1b7f9996daf
   languageName: node
   linkType: hard
 
