@@ -1358,6 +1358,9 @@ describe('AwsS3', () => {
       network.use(
         http.put(s3Url, async ({ request }) => {
           const { pathname } = new URL(request.url)
+          // A part that an earlier test aborted can still arrive here. Leave
+          // it to the default handler, so it is neither counted nor held.
+          if (pathname !== '/big.dat' && pathname !== '/small.txt') return
           puts.push(pathname)
           // Hold the big file's first two parts.
           if (puts.length <= 2) {
@@ -1401,7 +1404,11 @@ describe('AwsS3', () => {
       // The first free slot goes to the small file, not to the big file's
       // third part.
       held.shift()!()
-      await vi.waitFor(() => expect(puts.length).toBeGreaterThanOrEqual(3))
+      // On CI this request has taken longer than waitFor's default 1s to
+      // reach the mock server.
+      await vi.waitFor(() => expect(puts.length).toBeGreaterThanOrEqual(3), {
+        timeout: 10_000,
+      })
       expect(puts[2]).toBe('/small.txt')
 
       for (const release of held) release()
