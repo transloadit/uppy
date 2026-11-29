@@ -165,7 +165,9 @@ export function createScreenCaptureController(
     return {
       type: 'button' as const,
       onClick: () => {
-        if (!plugin.submit()) return
+        // `=== false`: an older @uppy/screen-capture returns undefined, also
+        // when the file was added.
+        if (plugin.submit() === false) return
         plugin.stop()
         onSubmit?.()
       },
