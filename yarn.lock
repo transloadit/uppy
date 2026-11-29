@@ -7636,10 +7636,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@transloadit/utils@npm:^4.6.0, @transloadit/utils@npm:^4.8.0":
-  version: 4.8.0
-  resolution: "@transloadit/utils@npm:4.8.0"
-  checksum: 10/baa3450285a762c4d3e2e7c09b5152867692008d373f8475ec5117eaff2959a1f7f8d78cd84277ccc762354bff23132812dde976a189d9a44e38431026342db1
+"@transloadit/utils@npm:^4.11.0":
+  version: 4.11.0
+  resolution: "@transloadit/utils@npm:4.11.0"
+  checksum: 10/994fabd36f22166ffefa69a90c4b29f0e479afd0d1b5f56c7e7c7593c37f981c55a7573df8ee1c97ccf629a7a2b6f2aedfe7c52f15f85ca8cc1c32b542147810
   languageName: node
   linkType: hard
 
@@ -8595,7 +8595,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@uppy-dev/dev@workspace:private/dev"
   dependencies:
-    "@transloadit/utils": "npm:^4.6.0"
+    "@transloadit/utils": "npm:^4.11.0"
     "@uppy-dev/tsconfig": "workspace:^"
     typescript: "npm:^7.0.2"
     vite: "npm:^8.3.5"
@@ -8620,7 +8620,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@uppy-dev/s3-mock-companion@workspace:private/s3-mock-companion"
   dependencies:
-    "@transloadit/utils": "npm:^4.8.0"
+    "@transloadit/utils": "npm:^4.11.0"
     "@uppy-dev/tsconfig": "workspace:^"
     "@uppy/core": "workspace:^"
     typescript: "npm:^7.0.2"
@@ -9155,7 +9155,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@uppy/s3@workspace:packages/@uppy/s3"
   dependencies:
-    "@transloadit/utils": "npm:^4.8.0"
+    "@transloadit/utils": "npm:^4.11.0"
     "@uppy-dev/msw-setup": "workspace:^"
     "@uppy-dev/s3-mock-companion": "workspace:^"
     "@uppy-dev/tsconfig": "workspace:^"

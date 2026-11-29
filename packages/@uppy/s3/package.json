@@ -42,7 +42,7 @@
     "minCompanionVersion": "7.1.0"
   },
   "dependencies": {
-    "@transloadit/utils": "^4.8.0",
+    "@transloadit/utils": "^4.11.0",
     "preact": "^10.29.2",
     "type-fest": "^5.10.0"
   },
