@@ -1,7 +1,9 @@
 import type { CorsOptions } from 'cors'
-import type { NextFunction, Response } from 'express'
+import type { Response } from 'express'
 
 import type { Request } from '../../types/express.js'
+
+import { promisify } from 'node:util'
 
 import * as oAuthState from '../helpers/oauth-state.js'
 import { isRecord } from '../helpers/type-guards.js'
@@ -27,6 +29,21 @@ function isOriginAllowed(
     return allowedOrigins.test(origin)
   }
   return !!allowedOrigins
+}
+
+/** Whether `corsOrigins`, a static value or a function, allows `origin`. */
+async function corsAllows(
+  origin: string,
+  corsOrigins: CorsOptions['origin'],
+): Promise<boolean> {
+  // A function answers like a static corsOrigins would (true, a list, a
+  // RegExp...), not with the origin itself.
+  return isOriginAllowed(
+    origin,
+    typeof corsOrigins === 'function'
+      ? await promisify(corsOrigins)(origin)
+      : corsOrigins,
+  )
 }
 
 const queryString = (params: Record<string, string>, prefix = '?'): string => {
@@ -109,11 +126,10 @@ function getClientOrigin(base64EncodedState: unknown): string | undefined {
  * matches origin(s) allowed in `corsOrigins` Companion option, and use that as
  * our `targetOrigin` for the `window.postMessage()` call (see `send-token.js`).
  */
-export default function connect(
+export default async function connect(
   req: Request,
   res: Response,
-  next: NextFunction,
-): void {
+): Promise<void> {
   const stateObj = oAuthState.generateState()
 
   if (req.companion.options.server.oauthDomain && req.companion.buildURL) {
@@ -146,31 +162,14 @@ export default function connect(
   ) {
     stateObj.origin = headerOrigin
   }
-  let clientOrigin: string | undefined
-  if (!stateObj.origin) {
-    clientOrigin = getClientOrigin(req.query['state'])
-  }
-  if (!stateObj.origin && clientOrigin) {
-    if (typeof corsOrigins === 'function') {
-      corsOrigins(clientOrigin, (err, finalOrigin) => {
-        if (err) {
-          next(err)
-          return
-        }
-        // The function answers like a static corsOrigins would (true, a list,
-        // a RegExp...); send-token needs the client's origin itself.
-        if (isOriginAllowed(clientOrigin, finalOrigin)) {
-          stateObj.origin = clientOrigin
-        }
-        encodeStateAndRedirect(req, res, stateObj)
-      })
-      return
-    }
-    if (isOriginAllowed(clientOrigin, req.companion.options['corsOrigins'])) {
-      stateObj.origin = clientOrigin
-    }
+  const clientOrigin = stateObj.origin
+    ? undefined
+    : getClientOrigin(req.query['state'])
+  // send-token needs the client's origin itself.
+  if (clientOrigin && (await corsAllows(clientOrigin, corsOrigins))) {
+    stateObj.origin = clientOrigin
   }
   encodeStateAndRedirect(req, res, stateObj)
 }
 
-export { isOriginAllowed }
+export { corsAllows, isOriginAllowed }

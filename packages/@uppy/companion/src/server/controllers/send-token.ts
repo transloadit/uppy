@@ -11,7 +11,7 @@ import {
   legacyAuthCallbackHtml,
 } from '../helpers/html.js'
 import * as oAuthState from '../helpers/oauth-state.js'
-import { isOriginAllowed } from './connect.js'
+import { corsAllows, isOriginAllowed } from './connect.js'
 
 export default async function sendToken(
   req: Request,
@@ -47,19 +47,10 @@ export default async function sendToken(
     next()
     return
   }
-  const allowedOrigins = companion.options.corsOrigins ?? true
-  const currentlyAllowed =
-    typeof allowedOrigins === 'function'
-      ? await new Promise<boolean>((resolve, reject) => {
-          allowedOrigins(clientOrigin, (err, finalOrigins) => {
-            if (err) {
-              reject(err)
-              return
-            }
-            resolve(isOriginAllowed(clientOrigin, finalOrigins))
-          })
-        })
-      : isOriginAllowed(clientOrigin, allowedOrigins)
+  const currentlyAllowed = await corsAllows(
+    clientOrigin,
+    companion.options.corsOrigins,
+  )
   const authCallbackToken = oAuthState.getFromState(
     state,
     'authCallbackToken',

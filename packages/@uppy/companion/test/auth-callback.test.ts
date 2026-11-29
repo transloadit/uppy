@@ -41,6 +41,8 @@ const options = {
   filePath: './test/output',
   server: { ...defaultOptions.server, host: 'localhost:3020' },
   redisPubSubScope: 'auth-callback-test',
+  // required by validateConfig; send-token refuses every origin without it
+  corsOrigins: true,
 }
 const token = generateEncryptedAuthToken(
   { dropbox: { accessToken: 'fixture-token' } },
