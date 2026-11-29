@@ -8645,6 +8645,9 @@ __metadata:
     "@angular/core": "npm:^22.3.0"
     "@angular/platform-browser": "npm:^22.3.0"
     "@uppy-dev/tsconfig": "workspace:^"
+    "@uppy/core": "workspace:^"
+    "@uppy/dashboard": "workspace:^"
+    "@uppy/status-bar": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.1"
     ng-packagr: "npm:^22.3.0"
     playwright: "npm:1.65.1"
@@ -9190,7 +9193,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/status-bar@npm:*, @uppy/status-bar@workspace:*, @uppy/status-bar@workspace:packages/@uppy/status-bar":
+"@uppy/status-bar@npm:*, @uppy/status-bar@workspace:*, @uppy/status-bar@workspace:^, @uppy/status-bar@workspace:packages/@uppy/status-bar":
   version: 0.0.0-use.local
   resolution: "@uppy/status-bar@workspace:packages/@uppy/status-bar"
   dependencies:

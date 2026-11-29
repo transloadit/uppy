@@ -100,7 +100,7 @@ describe.each([
     for (let i = 0; i < 3; i++) {
       const { ref, unmount } = mount(component)
       expect(liveInstances).toBe(1)
-      expect(ref.instance.uppy.getPlugin(pluginId)).toBeDefined()
+      expect(ref.instance.uppy!.getPlugin(pluginId)).toBeDefined()
       unmount()
       expect(liveInstances).toBe(0)
     }
@@ -129,7 +129,7 @@ describe.each([
     const { ref, set, unmount } = mount(component, { uppy: undefined })
     const own = ref.instance.uppy
     expect(own).not.toBe(x)
-    expect(own.getPlugin(pluginId)).toBeDefined()
+    expect(own!.getPlugin(pluginId)).toBeDefined()
     expect(liveInstances).toBe(3)
 
     set('uppy', null)
@@ -146,7 +146,7 @@ describe.each([
 
     set('uppy', undefined)
     expect(y.getPlugin(pluginId)).toBeUndefined()
-    expect(ref.instance.uppy.getPlugin(pluginId)).toBeDefined()
+    expect(ref.instance.uppy!.getPlugin(pluginId)).toBeDefined()
     expect(liveInstances).toBe(3)
 
     set('uppy', x)
