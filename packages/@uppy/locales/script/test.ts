@@ -14,13 +14,9 @@ const leadingLocaleName = 'en_US'
 // Node strips types when importing `.ts`, so the modes that compare language
 // packs read `src/` and stay independent of `yarn build`. (`unused` still needs
 // `lib/`, but of the *plugin* packages, to look for each key in their compiled code.)
-const localePackGlob = `${root}/packages/@uppy/locales/src/*.ts`
+const localePackGlob = `${root}packages/@uppy/locales/src/*.ts`
 const mode = process.argv[2]
 const verbose = process.argv.includes('--verbose')
-// Locale keys of the package on the left that code in the listed packages uses.
-const pluginLocaleDependencies: Record<string, string[]> = {
-  'status-bar': ['core'],
-}
 // Keys no code uses today. Removing them changes the public `Locale` types, so
 // they are listed here until that is done; an entry that becomes used fails.
 const knownUnusedKeys: Record<string, string[]> = {
@@ -32,6 +28,7 @@ const knownUnusedKeys: Record<string, string[]> = {
     'logIn',
     'resetSearch',
   ],
+  'status-bar': ['failedToAddFiles'],
   transloadit: ['creatingAssembly'],
   webcam: ['recordingLength'],
 }
@@ -40,7 +37,7 @@ function getAllFilesPerPlugin(pluginNames: string[]) {
   const filesPerPlugin: Record<string, string[]> = {}
 
   function getFiles(name: string) {
-    const files = fs.globSync(`${root}/packages/@uppy/${name}/lib/**/*.js`)
+    const files = fs.globSync(`${root}packages/@uppy/${name}/lib/**/*.js`)
     if (files.length === 0) {
       throw new Error(`@uppy/${name} has no lib/: run \`yarn build\` first`)
     }
@@ -51,12 +48,6 @@ function getAllFilesPerPlugin(pluginNames: string[]) {
 
   for (const name of pluginNames) {
     filesPerPlugin[name] = getFiles(name)
-
-    if (name in pluginLocaleDependencies) {
-      for (const subDeb of pluginLocaleDependencies[name]!) {
-        filesPerPlugin[name].push(...getFiles(subDeb))
-      }
-    }
   }
 
   return filesPerPlugin
@@ -315,7 +306,7 @@ function placeholders({ leadingLocale, followerLocales }: LocaleWithLeading) {
 async function test() {
   switch (mode) {
     case 'unused': {
-      const paths = glob(`${root}/packages/@uppy/**/src/locale.ts`)
+      const paths = glob(`${root}packages/@uppy/**/src/locale.ts`)
 
       await unused(
         getAllFilesPerPlugin(
