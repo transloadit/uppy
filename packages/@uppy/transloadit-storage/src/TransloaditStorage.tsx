@@ -162,7 +162,9 @@ export default class TransloaditStorage<
   /**
    * The folder the queued files were added in; see `uploadFolderKey`.
    * `undefined` for a queue added while the panel had no folder settled (not
-   * connected yet, or listing one): the upload decides then.
+   * connected yet, or listing one): the upload decides then. Only set once a
+   * root is known, and cleared by `onSessionChanged()`, so it is always under
+   * the current root.
    */
   #addedIn: string | undefined
 
@@ -276,29 +278,32 @@ export default class TransloaditStorage<
   }
 
   #addLocalFiles(files: File[], folder: string): void {
-    void this.#addFromPanel(folder, () => {
-      try {
-        this.uppy.addFiles(
-          files.map((file) => ({
-            name: file.name,
-            type: file.type,
-            data: file,
-            source: this.id,
-            isRemote: false,
-            // Tells apart same-named files from different dropped folders.
-            meta: {
-              relativePath:
-                (file as File & { relativePath?: string }).relativePath ||
-                file.webkitRelativePath ||
-                null,
-            } as unknown as M,
-          })),
-        )
-      } catch (err) {
-        // Uppy already told the user.
-        this.uppy.log(err as Error)
-      }
-    })
+    // Synchronous, unlike #addFromPanel: restored before anything else runs.
+    const previous = this.#addingTo
+    this.#addingTo = folder
+    try {
+      this.uppy.addFiles(
+        files.map((file) => ({
+          name: file.name,
+          type: file.type,
+          data: file,
+          source: this.id,
+          isRemote: false,
+          // Tells apart same-named files from different dropped folders.
+          meta: {
+            relativePath:
+              (file as File & { relativePath?: string }).relativePath ||
+              file.webkitRelativePath ||
+              null,
+          } as unknown as M,
+        })),
+      )
+    } catch (err) {
+      // Uppy already told the user.
+      this.uppy.log(err as Error)
+    } finally {
+      this.#addingTo = previous
+    }
   }
 
   /** A new queue is stored in the folder open when its first files arrive. */
@@ -332,7 +337,17 @@ export default class TransloaditStorage<
         reported = true
       },
     })
-    if (files.length > 0) this.#addLocalFiles(files, folder)
+    if (files.length === 0) return
+    // Another addition may have given the queue a folder while these were read.
+    if (
+      this.#storesUploads &&
+      this.#isBound() &&
+      this.uploadFolderKey !== folder
+    ) {
+      this.uppy.info(this.i18n('uploadQueuedElsewhere'), 'info', 5000)
+      return
+    }
+    this.#addLocalFiles(files, folder)
   }
 
   override builtInActions(): ProviderAction<M, B>[] {
@@ -448,6 +463,8 @@ export default class TransloaditStorage<
     // Done adds the picked files, like the toolbar and drops: in the open folder.
     const { donePicking } = this.view
     this.view.donePicking = async () =>
+      // A running Done or operation: refuse silently, as the view does.
+      !this.view.isLoading &&
       this.#canAddHere() &&
       this.#addFromPanel(this.#openUploadFolder, donePicking)
     this.uppy.on('files-added', this.#onFilesAdded)

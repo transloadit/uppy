@@ -519,6 +519,51 @@ describe('Transloadit Storage in the browser', () => {
     expect(storage.acceptsFileDrops).toBe(false)
   })
 
+  it('refuses a drop when the queue got another folder while its files were read', async () => {
+    setup({
+      storeUploads: {
+        signAssembly: async (params) => ({ params, signature: 'test' }),
+      },
+    })
+    const app = uppy!
+    const storage =
+      app.getPlugin<TransloaditStorage<Meta, Record<string, never>>>(
+        'TransloaditStorage',
+      )!
+    await page.getByRole('tab', { name: 'Transloadit Storage' }).click()
+    await expect.element(page.getByText('readme.md')).toBeVisible()
+    await page.getByText('docs', { exact: true }).click()
+    await expect.element(page.getByText('hello.txt')).toBeVisible()
+
+    // A drop whose file is read only when `read` resolves.
+    const read = Promise.withResolvers<void>()
+    const dropped = new File(['hi'], 'dropped.txt')
+    const item = {
+      kind: 'file',
+      getAsFile: () => dropped,
+      webkitGetAsEntry: () => ({
+        isFile: true,
+        isDirectory: false,
+        name: dropped.name,
+        file: (resolve: (file: File) => void) =>
+          read.promise.then(() => resolve(dropped)),
+      }),
+    }
+    const drop = storage.handlePanelDrop({
+      dataTransfer: { items: [item], files: [dropped], types: ['Files'] },
+    } as unknown as DragEvent)
+
+    // Meanwhile a file added in the root gives the queue the root.
+    await storage.view.openFolder(storage.rootFolderId)
+    await expect.element(page.getByText('readme.md')).toBeVisible()
+    app.addFile({ name: 'other.txt', data: new File(['x'], 'other.txt') })
+    expect(storage.uploadFolderKey).not.toMatch(/docs/)
+
+    read.resolve()
+    await drop
+    expect(app.getFiles().map((file) => file.name)).toEqual(['other.txt'])
+  })
+
   it('retains the first signed destination for files added before connecting', async () => {
     const signAssembly = vi.fn(async (params: StoreAssemblyParameters) => ({
       params,
