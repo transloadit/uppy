@@ -18,8 +18,18 @@ beforeAll(() => {
   TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting())
 })
 
+// Destroyed after the fixtures, which leave instances passed in to the caller.
+const instances: Uppy[] = []
+function newUppy() {
+  const uppy = new Uppy()
+  instances.push(uppy)
+  return uppy
+}
+
 afterEach(() => {
+  // Also destroys the fixtures created in the test.
   TestBed.resetTestingModule()
+  for (const uppy of instances.splice(0)) uppy.destroy()
 })
 
 @Component({
@@ -28,7 +38,7 @@ afterEach(() => {
 })
 class HostComponent {
   cdr = inject(ChangeDetectorRef)
-  uppy = new Uppy()
+  uppy = newUppy()
   open = true
   props = { id: 'Modal', animateOpenClose: false }
 
@@ -46,7 +56,7 @@ function render(initial: Partial<Pick<HostComponent, 'open'>> = {}) {
     fixture.componentInstance.set(patch)
     fixture.detectChanges()
   }
-  return { fixture, host: fixture.componentInstance, update }
+  return { host: fixture.componentInstance, update }
 }
 
 function isHidden(uppy: Uppy) {
@@ -56,7 +66,7 @@ function isHidden(uppy: Uppy) {
 it('opens the modal when `open` is initially true', () => {
   // This used to throw "Cannot read properties of undefined (reading 'openModal')",
   // because Angular calls `ngOnChanges` before `ngOnInit` mounts the plugin.
-  const { fixture, host, update } = render({ open: true })
+  const { host, update } = render({ open: true })
   expect(isHidden(host.uppy)).toBe(false)
 
   update({ open: false })
@@ -64,25 +74,59 @@ it('opens the modal when `open` is initially true', () => {
 
   update({ open: true })
   expect(isHidden(host.uppy)).toBe(false)
-  fixture.destroy()
 })
 
+// Regression guard only: this also passed before the fix for the test above.
 it('keeps the modal closed when `open` is initially false', () => {
-  const { fixture, host, update } = render({ open: false })
+  const { host, update } = render({ open: false })
   expect(isHidden(host.uppy)).toBe(true)
 
   update({ open: true })
   expect(isHidden(host.uppy)).toBe(false)
-  fixture.destroy()
 })
 
 it('keeps the modal open when the `uppy` instance is swapped', () => {
-  const { fixture, update } = render({ open: true })
-  const next = new Uppy()
+  const { update } = render({ open: true })
+  const next = newUppy()
   update({ uppy: next })
   expect(isHidden(next)).toBe(false)
 
   update({ open: false })
   expect(isHidden(next)).toBe(true)
-  fixture.destroy()
+})
+
+it('keeps the modal closed when the `uppy` instance is swapped while closed', () => {
+  const { host, update } = render({ open: false })
+  const previous = host.uppy
+  const next = newUppy()
+  update({ uppy: next })
+  expect(previous.getPlugin('Modal')).toBeUndefined()
+  expect(isHidden(next)).toBe(true)
+
+  update({ open: true })
+  expect(isHidden(next)).toBe(false)
+})
+
+it('applies `open: false` that changes together with `uppy`', () => {
+  const { host, update } = render({ open: true })
+  const previous = host.uppy
+  const next = newUppy()
+  update({ uppy: next, open: false })
+  expect(previous.getPlugin('Modal')).toBeUndefined()
+  expect(isHidden(next)).toBe(true)
+
+  update({ open: true })
+  expect(isHidden(next)).toBe(false)
+})
+
+it('applies `open: true` that changes together with `uppy`', () => {
+  const { host, update } = render({ open: false })
+  const previous = host.uppy
+  const next = newUppy()
+  update({ uppy: next, open: true })
+  expect(previous.getPlugin('Modal')).toBeUndefined()
+  expect(isHidden(next)).toBe(false)
+
+  update({ open: false })
+  expect(isHidden(next)).toBe(true)
 })
