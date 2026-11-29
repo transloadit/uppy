@@ -7629,10 +7629,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@transloadit/types@npm:^4.4.0":
-  version: 4.4.0
-  resolution: "@transloadit/types@npm:4.4.0"
-  checksum: 10/c23a9647c219e20aeacf5aeaa4ad1086320fbea78d10b362afba43e0878e68e86bd5924a6a1e6a62cd468611c13b1ed0022e9d95e557c649616e16436f7dffcd
+"@transloadit/types@npm:^6.5.0":
+  version: 6.5.0
+  resolution: "@transloadit/types@npm:6.5.0"
+  checksum: 10/8106e99bac94678fed6591a030ab0bdb3e5a0f3c1ae656e15bf2722ea5986199e7d7015718a93b2d90d1167c43eee3f48f313fadeb4a278caf0d467f340ae55f
   languageName: node
   linkType: hard
 
@@ -9282,7 +9282,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@uppy/transloadit@workspace:packages/@uppy/transloadit"
   dependencies:
-    "@transloadit/types": "npm:^4.4.0"
+    "@transloadit/types": "npm:^6.5.0"
     "@uppy-dev/msw-setup": "workspace:^"
     "@uppy-dev/tsconfig": "workspace:^"
     "@uppy/core": "workspace:^"
