@@ -5,7 +5,6 @@ import type { Request } from '../../types/express.js'
 import { timingSafeEqual } from 'node:crypto'
 
 import { publishAuthCallback } from '../auth-callback.js'
-import emitter from '../emitter/index.js'
 import {
   authCallbackSuccessHtml,
   legacyAuthCallbackHtml,
@@ -58,8 +57,20 @@ export default async function sendToken(
   )
   if (!currentlyAllowed) {
     // The pending token is gone: tell a waiting client the login failed.
-    if (authCallbackToken) emitter().emit(authCallbackToken, { error: true })
-    res.sendStatus(403)
+    if (authCallbackToken) {
+      // Best effort: the refusal must not depend on the publication succeeding.
+      await publishAuthCallback(
+        authCallbackToken,
+        { error: true },
+        companion.options,
+      ).catch(() => {})
+      res.sendStatus(403)
+    } else {
+      // Only the error goes to the refused origin, never the token.
+      res
+        .status(403)
+        .send(legacyAuthCallbackHtml({ error: true }, clientOrigin))
+    }
     return
   }
   const customerDefinedAllowedOrigins = oAuthState.getFromState(
@@ -72,8 +83,18 @@ export default async function sendToken(
     customerDefinedAllowedOrigins &&
     !isOriginAllowed(clientOrigin, customerDefinedAllowedOrigins)
   ) {
-    if (authCallbackToken) emitter().emit(authCallbackToken, { error: true })
-    next()
+    if (authCallbackToken) {
+      await publishAuthCallback(
+        authCallbackToken,
+        { error: true },
+        companion.options,
+      ).catch(() => {})
+      next()
+    } else {
+      res
+        .status(403)
+        .send(legacyAuthCallbackHtml({ error: true }, clientOrigin))
+    }
     return
   }
 

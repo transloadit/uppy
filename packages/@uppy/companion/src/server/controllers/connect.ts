@@ -66,7 +66,8 @@ function encodeStateAndRedirect(
 
   // pass along grant's dynamic config (if specified for the provider in its grant config `dynamic` section)
   // this is needed for things like custom oauth domain (e.g. webdav)
-  const dynamicKeys = providerGrantConfig?.dynamic ?? []
+  const dynamic = providerGrantConfig?.dynamic
+  const dynamicKeys = Array.isArray(dynamic) ? dynamic : []
   const grantDynamicConfig = Object.fromEntries(
     dynamicKeys.flatMap((dynamicKey) => {
       const queryValue = req.query[dynamicKey]
