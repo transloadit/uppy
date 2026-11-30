@@ -745,9 +745,8 @@ describe('ProviderView Done E2E', () => {
       .poll(() => uppy!.getPlugin('Dropbox')!.getPluginState().loading)
       .toBe(false)
 
-    // `.first()`: the Dashboard renders the Informer twice
     await expect
-      .element(page.getByText('Connection with Companion failed').first())
+      .element(page.getByText('Connection with Companion failed'))
       .toBeVisible()
     // before the fix, the files that did load (6) were added
     expect(uppy.getFiles()).toHaveLength(0)
