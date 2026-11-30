@@ -57,7 +57,7 @@ Uppy offers three ways to build user interfaces:
 
 Pre-composed, plug-and-play components:
 
-- `<Dashboard />` renders [`@uppy/dashboard`](/docs/dashboard)
+- `<Dashboard />` renders [`@uppy/dashboard`](/docs/dashboard). See [Render the Dashboard in React](#render-the-dashboard-in-react).
 - `<DashboardModal />` renders [`@uppy/dashboard`](/docs/dashboard) as a modal
 - `<StatusBar />` renders [`@uppy/status-bar`](/docs/status-bar)
 
@@ -242,6 +242,49 @@ function Component() {
   return <Dashboard uppy={uppy} />
 }
 ```
+
+### Render the Dashboard in React
+
+In a React app, install the Dashboard, its React wrapper, and the uploader:
+
+```sh
+npm install @uppy/core @uppy/dashboard @uppy/react @uppy/xhr-upload
+```
+
+Import the React component from `@uppy/react/dashboard`. The Core and Dashboard
+stylesheets come from their respective packages.
+
+```tsx
+import Uppy from '@uppy/core'
+import Dashboard from '@uppy/react/dashboard'
+import XHRUpload from '@uppy/xhr-upload'
+import { useEffect, useState } from 'react'
+
+import '@uppy/core/css/style.min.css'
+import '@uppy/dashboard/css/style.min.css'
+
+export default function FileUploader() {
+  const [uppy, setUppy] = useState<Uppy | null>(null)
+
+  useEffect(() => {
+    const instance = new Uppy().use(XHRUpload, { endpoint: '/upload' })
+    setUppy(instance)
+    return () => instance.destroy()
+  }, [])
+
+  return uppy && <Dashboard uppy={uppy} />
+}
+```
+
+Render `<FileUploader />` where you want the file picker. Selecting **Upload**
+sends a multipart `POST` to `/upload` with the file in the `file` field.
+Return a successful HTTP status and JSON, such as `{}`. To try this with the
+[Node example server](https://github.com/transloadit/uppy/tree/main/examples/xhr-node),
+set `endpoint` to `http://localhost:3020/upload`.
+
+The component keeps the same Uppy instance across renders and cancels active
+uploads when it unmounts. If you mount several uploaders at once, pass a unique
+`id` to each `new Uppy({ id })`.
 
 ### Example: keep Uppy state and uploads while navigating between pages
 

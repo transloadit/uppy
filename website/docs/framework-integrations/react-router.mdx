@@ -35,7 +35,7 @@ Create a route where you want to handle uploads:
 ```tsx
 import { useEffect, useState } from 'react'
 import Uppy from '@uppy/core'
-import Dashboard from '@uppy/react/lib/Dashboard'
+import Dashboard from '@uppy/react/dashboard'
 import Tus from '@uppy/tus'
 
 import '@uppy/core/css/style.min.css'
@@ -218,7 +218,7 @@ Create a page with your Uppy instance:
 
 ```tsx
 import Uppy from '@uppy/core'
-import Dashboard from '@uppy/react/lib/Dashboard'
+import Dashboard from '@uppy/react/dashboard'
 import Xhr from '@uppy/xhr-upload'
 import { useState } from 'react'
 
@@ -242,7 +242,7 @@ If you want to send along other form fields with your upload, you can use
 
 ```tsx {4,20-23,26-30}
 import Uppy from '@uppy/core'
-import Dashboard from '@uppy/react/lib/Dashboard'
+import Dashboard from '@uppy/react/dashboard'
 import Xhr from '@uppy/xhr-upload'
 import Form from '@uppy/form'
 import { useEffect, useState } from 'react'
