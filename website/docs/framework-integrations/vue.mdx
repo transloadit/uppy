@@ -102,20 +102,13 @@ Provides Uppy context to child components and manages global upload
 status/progress.
 
 ```vue
-<script>
-import { UppyContextProvider } from '@uppy/vue'
+<script setup>
 import Uppy from '@uppy/core'
+import { UppyContextProvider } from '@uppy/vue'
+import { onBeforeUnmount } from 'vue'
 
-export default {
-  components: {
-    UppyContextProvider,
-  },
-  data() {
-    return {
-      uppy: new Uppy(),
-    }
-  },
-}
+const uppy = new Uppy()
+onBeforeUnmount(() => uppy.destroy())
 </script>
 
 <template>

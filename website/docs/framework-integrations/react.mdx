@@ -101,11 +101,13 @@ Provides Uppy context to child components and manages global upload
 status/progress.
 
 ```tsx
+import Uppy from '@uppy/core'
 import { useContext, useState } from 'react'
 import { UppyContextProvider, UppyContext } from '@uppy/react'
 
-function YourComponent() {
-  const { uppy } = useContext(UppyContext)
+function UploadProgress() {
+  const { progress } = useContext(UppyContext)
+  return <progress aria-label="Upload progress" value={progress} max={100} />
 }
 
 export function App() {
@@ -113,7 +115,7 @@ export function App() {
 
   return (
     <UppyContextProvider uppy={uppy}>
-      <YourComponent />
+      <UploadProgress />
       {/* and/or Uppy components */}
     </UppyContextProvider>
   )
