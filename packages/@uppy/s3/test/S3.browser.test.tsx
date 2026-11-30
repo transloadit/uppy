@@ -385,6 +385,24 @@ describe('S3 provider in the browser', () => {
     expect(names(plugin)).toEqual(['photos'])
   })
 
+  it('stays in the open folder when a later path is rejected', async () => {
+    const { plugin } = setup({
+      mode: 'manager',
+      getGrant: async () =>
+        mockGrant({ bucket: 'my-bucket', prefix: 'tenant/' }),
+      companion: {
+        folders: {
+          'tenant/': [{ name: 'photos', isFolder: true }],
+          'tenant/photos/': [{ name: 'chair.jpg', isFolder: false }],
+        },
+      },
+    })
+    expect(await plugin.openFolderPath('tenant/photos/')).toBe(true)
+    expect(await plugin.openFolderPath('tenant/../outside/')).toBe(false)
+    expect(plugin.getPluginState().currentFolderId).toBe('tenant%2Fphotos%2F')
+    expect(names(plugin)).toEqual(['chair.jpg'])
+  })
+
   it('lists placeholder ancestors in their parent’s order once the parent is opened', async () => {
     const { plugin } = setup({
       mode: 'manager',
