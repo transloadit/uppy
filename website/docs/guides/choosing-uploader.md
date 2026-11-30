@@ -39,7 +39,7 @@ service integrations (such as S3) to store files externally.
 If you want reliable, resumable uploads: use [`@uppy/tus`][] to connect to your
 Tus server in a few lines of code.
 
-For a hosted Tus endpoint, see
+If you store files in Supabase Storage, see
 [Resumable uploads to Supabase Storage](./supabase-storage.md).
 
 :::tip

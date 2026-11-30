@@ -4,9 +4,9 @@ sidebar_position: 5
 
 # Resumable uploads to Supabase Storage
 
-Use [`@uppy/tus`](/docs/tus) to send files directly to Supabase Storage. The
-browser authenticates each Tus request with the signed-in user’s Supabase
-access token. Supabase applies your Storage policies to the upload.
+Supabase Storage accepts Tus uploads, so [`@uppy/tus`](/docs/tus) can send files
+to it directly from the browser. Each Tus request carries the signed-in user’s
+Supabase access token, and Supabase applies your Storage policies to the upload.
 
 ## Set up the bucket
 
@@ -24,9 +24,13 @@ with check (
 );
 ```
 
-Configure the file size and MIME type restrictions your app needs on the
-bucket. This policy grants upload access. Set up separate read policies or
-signed download links if users also need to retrieve their files.
+Set the file size and MIME type restrictions your app needs on the bucket.
+Supabase also applies a
+[global file size limit](https://supabase.com/docs/guides/storage/uploads/file-limits),
+which can’t exceed 50 MB on the Free plan.
+
+The policy above only grants upload access. If users also need to get their
+files back, add read policies or use signed download links.
 
 ## Configure Uppy
 
@@ -34,10 +38,11 @@ signed download links if users also need to retrieve their files.
 npm install @uppy/core @uppy/dashboard @uppy/tus @supabase/supabase-js
 ```
 
-Call this function in the browser after sign-in. Pass your application’s
-Supabase client, the project reference from your Supabase project URL, and an
-existing HTML element for the uploader. Initialize the Supabase client with
-your project’s publishable key. Keep administrative keys on the server.
+Call the function below in the browser once the user has signed in. Pass it
+your app’s Supabase client, the project reference from your Supabase project
+URL, and an existing HTML element to hold the uploader. Create the Supabase
+client with your project’s publishable key (or the legacy `anon` key). Never
+put a secret key or the legacy `service_role` key in browser code.
 
 ```js
 import Uppy from '@uppy/core'
@@ -53,7 +58,7 @@ export async function setupUploader(supabase, projectRef, target) {
   if (!data.session) throw new Error('Sign in to upload files')
   const userId = data.session.user.id
 
-  const uppy = new Uppy()
+  const uppy = new Uppy({ id: `supabase-uploads-${userId}` })
     .use(Dashboard, { inline: true, target })
     .use(Tus, {
       endpoint: `https://${projectRef}.storage.supabase.co/storage/v1/upload/resumable`,
@@ -83,12 +88,30 @@ export async function setupUploader(supabase, projectRef, target) {
 }
 ```
 
-The direct Storage hostname and 6 MiB chunk size follow Supabase’s
-[resumable uploads guide](https://supabase.com/docs/guides/storage/uploads/resumable-uploads).
-Looking up the session before each request lets later chunks use a refreshed
-token. The UUID gives each new upload its own object path, so files with the
-same name can coexist. Use `uppy.destroy()` when removing the uploader.
+The direct Storage hostname and the 6 MiB `chunkSize` come from Supabase’s
+[resumable uploads guide](https://supabase.com/docs/guides/storage/uploads/resumable-uploads),
+which says not to change the chunk size.
 
-To try resuming while signed in to the same account, select a file larger
-than 6 MiB, pause it from the Dashboard after the first chunk, then resume it.
-The next request continues from the offset Supabase already received.
+`onBeforeRequest` reads the session before every request, so later chunks pick
+up a refreshed token. If the user signs out or switches accounts mid-upload,
+Uppy retries the request a few times and then emits `upload-error`. That
+error’s `message` describes the failed Tus request, and `error.causingError`
+holds the error your `onBeforeRequest` threw.
+
+The random UUID gives each new upload its own object path, so files with the
+same name can coexist. Without it, Supabase rejects a second upload to the same
+path with `400 Asset Already Exists`. If the browser still holds an unfinished
+upload of the same file, for example after a page reload, Uppy resumes it at
+its original path and ignores the new `objectName`. A Supabase upload URL is
+valid for up to 24 hours, after which the upload starts again from the
+beginning.
+
+Using the user ID in the Uppy instance ID keeps one account from picking up
+another account’s unfinished uploads in a shared browser.
+
+Call `uppy.destroy()` when you remove the uploader from the page.
+
+To test resuming, stay signed in and pick a file between 20 and 40 MiB that
+your bucket’s file size limit allows. Pause
+the upload in the Dashboard once more than 6 MiB has been sent, then resume it.
+Uppy asks Supabase how much it has already received and continues from there.
