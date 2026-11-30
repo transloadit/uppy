@@ -39,6 +39,9 @@ service integrations (such as S3) to store files externally.
 If you want reliable, resumable uploads: use [`@uppy/tus`][] to connect to your
 Tus server in a few lines of code.
 
+If you store files in Supabase Storage, see
+[Resumable uploads to Supabase Storage](./supabase-storage.md).
+
 :::tip
 
 If you plan to let people upload _a lot_ of files, [`@uppy/tus`][] has
@@ -55,7 +58,10 @@ as [Transloadit](/docs/transloadit) or [Tus](/docs/tus)) setup. This may in some
 cases be preferable, for instance, to reduce costs or the complexity of running
 a server and load balancer with [Tus](/docs/tus). Uppy has the
 [`@uppy/aws-s3`][] plugin for this. It supports both multipart and non-multipart
-uploads (controlled by the `shouldUseMultipart` option.
+uploads (controlled by the `shouldUseMultipart` option).
+
+See [Next.js uploads to S3 or Cloudflare R2](./nextjs-s3.md) for an App Router
+example that signs upload URLs on the server.
 
 :::info
 
@@ -68,6 +74,9 @@ using the powers of Transloadit services.
 
 [`@uppy/xhr-upload`][] handles classic HTML multipart form uploads as well as
 uploads using the HTTP `PUT` method.
+
+See [Building your own UI with Uppy](./building-your-own-ui-with-uppy.md) for
+an upload form built with Core and XHR Upload.
 
 [s3-robot]: https://transloadit.com/services/file-exporting/s3-store/
 [transloadit-services]: https://transloadit.com/services/
