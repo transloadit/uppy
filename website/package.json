@@ -8,7 +8,7 @@
     "deploy": "docusaurus deploy",
     "dev": "docusaurus start",
     "serve": "docusaurus serve",
-    "test": "node --conditions=svelte --test test/*.test.mjs",
+    "test": "node --test test/*.test.mjs",
     "swizzle": "docusaurus swizzle",
     "typecheck": "tsc --build",
     "write-heading-ids": "docusaurus write-heading-ids",
