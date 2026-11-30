@@ -173,6 +173,40 @@ describe('build output', {
     assert.match(full, /^Source: https:\/\/uppy\.io\/docs\//m)
   })
 
+  test('examples are discoverable without loading the interactive demos', () => {
+    const html = read('examples/index.html')
+    const markdown = read('examples.md')
+    const llms = read('llms.txt')
+    const spec = JSON.parse(read('openapi.json'))
+    assert.match(html, /<h1[^>]*>Examples<\/h1>/)
+    assert.doesNotMatch(html, /<iframe\b/)
+    assert.match(markdown, /^# Examples\n/)
+    assert.match(llms, /\(https:\/\/uppy\.io\/examples\.md\)/)
+    assert.ok(spec.paths['/examples/']?.get)
+    assert.ok(spec.paths['/examples.md']?.get)
+    const catalog = JSON.parse(
+      fs.readFileSync(path.join(root, 'src', 'examples.json'), 'utf8'),
+    )
+    const entries = [...catalog.headless, ...catalog.more]
+    for (const { directory, title, guide } of entries) {
+      const source = `${catalog.repository}/${directory}`
+      assert.ok(html.includes(`href="${source}"`))
+      assert.ok(markdown.includes(`(${source})`))
+      assert.ok(llms.includes(`(${source})`))
+      if (guide) {
+        const route = `${guide.route}.md`
+        const link = `[${title}](https://uppy.io${route})`
+        assert.ok(markdown.includes(link))
+        assert.ok(llms.includes(link))
+        assert.match(
+          read(route.slice(1)),
+          /^```(?:js|jsx|ts|tsx|javascript|typescript|vue|svelte|html)\b/m,
+          `${route} should include an upload code example`,
+        )
+      }
+    }
+  })
+
   test('twins are clean markdown: no frontmatter, preamble, or dup title', () => {
     const all = twins()
     assert.ok(all.length > 40, `expected many twins, got ${all.length}`)

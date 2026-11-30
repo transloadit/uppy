@@ -1,9 +1,11 @@
 const { simplematter } = require('simplematter')
 const fs = require('node:fs/promises')
 const path = require('node:path')
+const examples = require('../examples.json')
 
 const DOCS_DIR = 'docs'
 const ROUTE_BASE = '/docs'
+const EXAMPLES_ROUTE = '/examples'
 
 async function walk(dir) {
   const out = []
@@ -218,7 +220,8 @@ function buildOpenApi(siteConfig, site, pages) {
   // `/` (a generated client would percent-encode it), so enum-ing them under
   // {slug} would document requests that 404.
   const allSlugs = pages
-    .map((p) => p.route.replace(/^\/docs\/?/, ''))
+    .filter(({ route }) => route.startsWith(`${ROUTE_BASE}/`))
+    .map(({ route }) => route.slice(ROUTE_BASE.length + 1))
     .filter(Boolean)
   const slugs = allSlugs.filter((slug) => !slug.includes('/'))
   const nested = allSlugs.filter((slug) => slug.includes('/'))
@@ -251,10 +254,10 @@ function buildOpenApi(siteConfig, site, pages) {
   })
 
   const literalPaths = {}
-  const rootPage = pages.find(({ route }) => route === '/docs')
-  if (rootPage) {
-    literalPaths['/docs/'] = literalPage('/docs/', rootPage.title)
-    literalPaths['/docs.md'] = literalMd('/docs.md', rootPage.title)
+  for (const { route, title } of pages) {
+    if (route.startsWith(`${ROUTE_BASE}/`)) continue
+    literalPaths[`${route}/`] = literalPage(`${route}/`, title)
+    literalPaths[`${route}.md`] = literalMd(`${route}.md`, title)
   }
   for (const slug of nested) {
     literalPaths[`/docs/${slug}/`] = literalPage(`/docs/${slug}/`, `"${slug}"`)
@@ -418,6 +421,14 @@ function buildOpenApi(siteConfig, site, pages) {
 module.exports = function agentReadiness(context) {
   const { siteDir, siteConfig } = context
   const site = siteConfig.url.replace(/\/$/, '')
+  const exampleLinks = [...examples.headless, ...examples.more].map(
+    ({ directory, title, description, guide }) => {
+      const source = `${examples.repository}/${directory}`
+      return guide
+        ? `- [${title}](${site}${guide.route}.md): ${description} [Example source](${source}).`
+        : `- [${title}](${source}): ${description}`
+    },
+  )
 
   return {
     name: 'agent-readiness',
@@ -501,6 +512,23 @@ module.exports = function agentReadiness(context) {
         })
       }
 
+      await fs.access(path.join(outDir, 'examples', 'index.html'))
+      pages.push({
+        route: EXAMPLES_ROUTE,
+        title: examples.title,
+        description: examples.description,
+        body: [
+          `# ${examples.title}`,
+          '',
+          examples.description,
+          'Browse the source projects and follow the setup guides for code examples.',
+          '',
+          ...exampleLinks,
+          '',
+          `[Try the interactive demos](${site}${EXAMPLES_ROUTE}/).`,
+        ].join('\n'),
+      })
+
       // Quick start is the entry point agents should read first; everything
       // else reads better alphabetically than in file-path order.
       pages.sort((a, b) => {
@@ -540,15 +568,21 @@ module.exports = function agentReadiness(context) {
         '',
         '## Documentation',
         '',
-        ...pages.map(
-          (p) =>
-            `- [${p.title}](${site}${p.route}.md)${p.description ? `: ${p.description}` : ''}`,
-        ),
+        ...pages
+          .filter(({ route }) => route !== EXAMPLES_ROUTE)
+          .map(
+            (p) =>
+              `- [${p.title}](${site}${p.route}.md)${p.description ? `: ${p.description}` : ''}`,
+          ),
+        '',
+        '## Examples',
+        '',
+        `- [Examples index](${site}${EXAMPLES_ROUTE}.md): ${examples.description}`,
+        ...exampleLinks,
         '',
         '## Optional',
         '',
         `- [OpenAPI](${site}/openapi.json): Machine-readable description of the documentation content API.`,
-        `- [Examples](${site}/examples): Live, runnable Uppy demos.`,
         `- [Blog](${site}/blog): Release notes and announcements.`,
         `- [Sitemap](${site}/sitemap.xml): Every URL on this site.`,
         `- [Source](https://github.com/transloadit/uppy): The Uppy monorepo on GitHub.`,
