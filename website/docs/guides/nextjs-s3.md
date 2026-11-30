@@ -4,9 +4,9 @@ sidebar_position: 6
 
 # Next.js uploads to S3 or Cloudflare R2
 
-Use [`@uppy/aws-s3`](/docs/aws-s3) with a Next.js App Router route handler.
-The route signs a short-lived URL for a single object, and Uppy sends the file
-directly from the browser to the bucket.
+This guide sends files from the browser straight to Amazon S3 or Cloudflare R2
+with [`@uppy/aws-s3`](/docs/aws-s3). A Next.js App Router route handler signs a
+short-lived URL for each file, so the file never passes through your server.
 
 ## Configure storage
 
@@ -14,28 +14,38 @@ directly from the browser to the bucket.
 npm install @uppy/core @uppy/aws-s3 @aws-sdk/client-s3 @aws-sdk/s3-request-presigner
 ```
 
-Set `S3_BUCKET` to your private bucket name. For Amazon S3, set `AWS_REGION` to
-the bucket region and let the AWS SDK load credentials from its default provider
-chain. For Cloudflare R2, set `AWS_REGION=auto`, set `S3_ENDPOINT` to
-`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, and set
-`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` to a bucket-scoped R2 API
-token’s S3 credentials. Keep these settings on the server.
+Set `S3_BUCKET` to the name of a private bucket, then set the variables for your
+provider:
 
-Give the signing identity permission to write only to the target bucket or
-prefix. Configure the bucket’s
-[CORS rules](/docs/aws-s3#bucket-and-cors-setup) to allow your app’s origin,
-`PUT`, and the `Content-Type` header, and to expose `ETag`. Use the exact
-localhost origin in development and the deployed app’s origin in production.
-See also [Cloudflare R2 CORS](https://developers.cloudflare.com/r2/buckets/cors/).
+- Amazon S3: set `S3_REGION` to the bucket’s region. Leave `S3_ACCESS_KEY_ID`
+  unset so the AWS SDK loads credentials from its default provider chain.
+- Cloudflare R2: set `S3_REGION=auto` and `S3_ENDPOINT` to
+  `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`. Set `S3_ACCESS_KEY_ID` and
+  `S3_SECRET_ACCESS_KEY` to the S3 credentials of an R2 API token scoped to
+  that bucket.
+
+The `S3_` prefix keeps these values away from any other AWS SDK client in the
+app, since those read the standard `AWS_` variables. Don’t prefix them with
+`NEXT_PUBLIC_`, which would expose them to the browser.
+
+Give the credentials the route signs with permission to write only to the
+target bucket or prefix.
+
+Configure the bucket’s [CORS rules](/docs/aws-s3#bucket-and-cors-setup) to allow
+your app’s origin, `PUT`, and the `Content-Type` header, and to expose `ETag`.
+Write each origin as scheme, host, and port with no path or trailing slash, for
+example `http://localhost:3000` in development and your deployed app’s origin in
+production. For R2, see
+also [Cloudflare R2 CORS](https://developers.cloudflare.com/r2/buckets/cors/).
 
 ## Sign a single PUT on the server
 
 Add the route below at `app/api/uploads/presign/route.ts`. It assumes your app
 already has [Auth.js](https://authjs.dev/getting-started/session-management/protecting)
-configured and exports `auth` from `@/auth`. Use your app’s server-side session
-helper if you use a different auth provider. This example permits signed-in
-users to upload PNG and JPEG images of at most 10 MiB. Apply any narrower
-permissions and per-user quotas here.
+configured and exports `auth` from `@/auth`. With a different auth provider,
+use its server-side session helper instead. As written, the route lets
+signed-in users upload PNG and JPEG images of up to 10 MiB. Add any narrower
+permissions or per-user quotas here.
 
 ```ts
 import { randomUUID } from 'node:crypto'
@@ -44,7 +54,14 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { auth } from '@/auth'
 
 const s3 = new S3Client({
+  region: process.env.S3_REGION,
   endpoint: process.env.S3_ENDPOINT,
+  credentials: process.env.S3_ACCESS_KEY_ID
+    ? {
+        accessKeyId: process.env.S3_ACCESS_KEY_ID,
+        secretAccessKey: process.env.S3_SECRET_ACCESS_KEY!,
+      }
+    : undefined,
   requestChecksumCalculation: 'WHEN_REQUIRED',
 })
 
@@ -79,17 +96,25 @@ export async function POST(request: Request) {
 }
 ```
 
-The server chooses the object key and signs both the MIME type and byte count.
-The browser supplies `Content-Length` when it sends the file. The signature
-binds the MIME header, so validate file contents before serving them to other
-users if your app relies on the actual image format.
+Keep `requestChecksumCalculation: 'WHEN_REQUIRED'`. Since version 3.729.0,
+`@aws-sdk/client-s3` adds a CRC32 checksum to every `PutObject` by default. The
+server signs the URL without the file, so that checksum can’t match what the
+browser sends, and the upload fails.
+
+The server picks the object key and signs the `Content-Type` and
+`Content-Length` headers. The route returns only `content-type` in `headers`
+because the browser sets `Content-Length` from the file itself. S3 and R2
+reject an upload whose type or size differs from what the route signed. The
+signature covers the headers but not the bytes, so a client can still upload
+other data labeled `image/png`. If you show uploads to other users or rely on
+the real image format, check the file contents on the server first.
 
 ## Upload from a client component
 
-Add this component to your app and render it on a page for signed-in users.
-The example creates one Uppy instance per submission so the signing callback
-can use the selected file’s length. It destroys the instance when the upload
-finishes.
+Render this component on a page that only signed-in users can reach.
+`signRequest` receives the S3 request but not the file, so the component
+creates an Uppy instance for each submission and reads the file’s type and size
+from the closure. It destroys the instance when the upload ends.
 
 ```tsx
 'use client'
@@ -115,8 +140,10 @@ export default function UploadForm() {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ type: file.type, size: file.size }),
         })
-        const result = await response.json()
-        if (!response.ok) throw new Error(result.error ?? 'Could not sign the upload')
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok || typeof result.url !== 'string') {
+          throw new Error(result.error ?? 'Could not sign the upload')
+        }
         return result
       },
     })
@@ -150,10 +177,16 @@ export default function UploadForm() {
 }
 ```
 
-After an upload, check that the network tab shows a POST to your signing route
-and a PUT to the storage hostname. Only the PUT should carry the file. Verify
-that the private bucket contains the new object under `uploads/`.
+Upload an image with the browser’s network tab open. You should see a `POST` to
+`/api/uploads/presign` and a `PUT` to the storage hostname, and only the `PUT`
+carries the file. The new object shows up in the bucket under `uploads/`.
 
-For larger files, [sign the multipart operations](/docs/aws-s3#signrequestrequest)
-or choose a [resumable Tus uploader](/docs/tus). This route issues one signed
-`PutObject` URL per file.
+The route returns the object key, and Uppy reports it as `response.body.key` on
+each file in `result.successful`. Your app needs that key to find the file
+later, so send it to your server once the upload succeeds, for example to a
+route that checks the session and stores the key with the user’s ID. Storing it
+while signing would leave records for uploads that never finished.
+
+This route signs one `PutObject` request per file. For larger files,
+[sign the multipart operations](/docs/aws-s3#signrequestrequest) or upload
+through a Tus server with the [Tus uploader](/docs/tus).
