@@ -1,5 +1,7 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
+  "url": "https://context7.com/transloadit/uppy",
+  "public_key": "pk_wgwrqEwDOcSYD9cUFm7pZ",
   "projectTitle": "Uppy",
   "description": "Modular JavaScript file uploader for web browsers. @uppy/core manages files, state and events; plugins add user interfaces such as the Dashboard, drag and drop, webcam and an image editor, import from remote sources such as Google Drive, Dropbox and URLs through the Companion server, and upload with tus, XHR, Amazon S3 or S3-compatible storage, or Transloadit. Packages integrate Uppy with React, Vue, Svelte and Angular.",
   "folders": [
