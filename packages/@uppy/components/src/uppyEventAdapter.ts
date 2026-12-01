@@ -1,5 +1,5 @@
 import type Uppy from '@uppy/core'
-import type { UppyEventMap } from '@uppy/core'
+import type { Body, Meta, UploadResult } from '@uppy/core'
 
 import type { UploadStatus } from './types.js'
 
@@ -12,27 +12,39 @@ export function createUppyEventAdapter({
   onStatusChange: (status: UploadStatus) => void
   onProgressChange: (progress: number) => void
 }): { cleanup: () => void } {
-  const onFileAdded = () => {
-    onStatusChange('ready')
+  const syncStatus = (result?: UploadResult<Meta, Body>) => {
+    const files = uppy.getFiles()
+    const { currentUploads, totalProgress } = uppy.getState()
+    const uploading = Object.keys(currentUploads).length > 0
+    if (files.length === 0) onStatusChange('init')
+    else if (uploading) {
+      const { isAllPaused } = uppy.getObjectOfFilesPerState()
+      onStatusChange(isAllPaused ? 'paused' : 'uploading')
+    } else if (result?.failed?.length || files.some((file) => file.error)) {
+      onStatusChange('error')
+    } else {
+      const successful = new Set(result?.successful?.map((file) => file.id))
+      const complete = files.every(
+        (file) => file.progress.uploadComplete || successful.has(file.id),
+      )
+      onStatusChange(complete ? 'complete' : 'ready')
+    }
+    onProgressChange(uploading ? totalProgress : 0)
   }
-  const onFileRemoved = () => {
-    if (uppy.getFiles().length === 0) {
-      onStatusChange('init')
+  const onFileAdded = () => {
+    if (Object.keys(uppy.getState().currentUploads).length === 0) {
+      onStatusChange('ready')
     }
   }
+  const onFileRemoved = () => syncStatus()
   const onUploadStarted = () => {
     onStatusChange('uploading')
   }
   const onResumeAll = () => {
     onStatusChange('uploading')
   }
-  const onComplete: UppyEventMap<any, any>['complete'] = (result) => {
-    // If there are no uploads in failed or successful 'cancel-all' was called.
-    // Because 'complete' is called afterwards, we don't want to set the status to 'complete'
-    if (result?.failed?.length || result?.successful?.length) {
-      onStatusChange('complete')
-      onProgressChange(0)
-    }
+  const onComplete = (result?: UploadResult<Meta, Body>) => {
+    if (result?.failed?.length || result?.successful?.length) syncStatus(result)
   }
   const onError = () => {
     onStatusChange('error')
@@ -49,18 +61,7 @@ export function createUppyEventAdapter({
     onProgressChange(p)
   }
 
-  // Start from the current state, so a provider that mounts after files were
-  // added (or switches to another Uppy instance) doesn't report 'init'.
-  const { isUploadInProgress, isAllPaused, isAllComplete, isAllErrored } =
-    uppy.getObjectOfFilesPerState()
-  if (uppy.getFiles().length === 0) onStatusChange('init')
-  else if (isUploadInProgress)
-    onStatusChange(isAllPaused ? 'paused' : 'uploading')
-  else if (isAllComplete) onStatusChange('complete')
-  else if (isAllErrored) onStatusChange('error')
-  else onStatusChange('ready')
-  onProgressChange(isUploadInProgress ? uppy.getState().totalProgress : 0)
-
+  syncStatus()
   uppy.on('file-added', onFileAdded)
   uppy.on('file-removed', onFileRemoved)
   uppy.on('progress', onProgress)
