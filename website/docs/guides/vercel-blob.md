@@ -4,20 +4,23 @@ sidebar_position: 7
 
 # Direct uploads to Vercel Blob with Next.js
 
-A signed-in user can upload a PNG directly to Vercel Blob from Uppy’s
-Dashboard. A Next.js App Router route issues a
+When a user uploads a PNG from the Uppy Dashboard, your Next.js route
+checks their session and returns a
 [signed URL](https://vercel.com/changelog/signed-urls-are-now-available-for-vercel-blob)
-for one file. [XHR Upload](/docs/xhr-upload) sends the file to that URL.
+for that file. In the browser, [XHR Upload](/docs/xhr-upload) sends the PNG
+straight to Vercel Blob.
 
 ## Connect a Blob store
 
-Connect a public [Vercel Blob store](https://vercel.com/docs/vercel-blob) to your
-Next.js project. Anyone with the URL can read an uploaded image. For local
-development, run `vercel link` in your project directory. In the Blob store’s
-**Projects** tab, enable **Development** for that connection, then run
-`vercel env pull .env.local`. Keep the store credentials on the server.
+Use a public [Vercel Blob store](https://vercel.com/docs/vercel-blob) for
+images that anyone with the image URL can view. Connect the store to your
+Next.js project and keep its credentials on the server.
 
-Install Uppy and the Blob SDK. This example uses `@vercel/blob` 2.9.0.
+For local development, run `vercel link` in your project directory. Open the
+store’s **Projects** tab, enable **Development** for your project, then run
+`vercel env pull .env.local`.
+
+Install Uppy and the Blob SDK (this example uses `@vercel/blob` 2.9.0).
 
 ```shell
 npm install @uppy/core @uppy/dashboard @uppy/xhr-upload @vercel/blob
@@ -25,10 +28,11 @@ npm install @uppy/core @uppy/dashboard @uppy/xhr-upload @vercel/blob
 
 ## Authorize one upload
 
-Create `app/api/blob/upload-url/route.ts`. It assumes your app exports the
+In your Next.js App Router project, create `app/api/blob/upload-url/route.ts`.
+The route uses the
 [Auth.js session helper](https://authjs.dev/getting-started/session-management/protecting)
-from `@/auth` and [includes a stable user ID in the session](https://authjs.dev/guides/extending-the-session).
-If you use another provider, get the user ID from its server-side session.
+from `@/auth` to read the [user’s stable ID from the session](https://authjs.dev/guides/extending-the-session).
+If you use another auth provider, read the ID from its server-side session.
 
 ```ts
 import { createHash } from 'node:crypto'
@@ -71,18 +75,21 @@ export async function POST(request: Request) {
 }
 ```
 
-The URL expires after five minutes and grants write access to one pathname.
-Blob enforces the 10 MiB limit and allowed content type. If your application
-needs to verify that the bytes are a PNG, inspect the uploaded file before
-using it.
+The signed URL lets the browser write to one pathname for five minutes.
+Blob enforces the 10 MiB size limit and the PNG content type. If your app
+needs to verify the file contents, check that the uploaded bytes form a valid
+PNG before using the image.
 
 ## Upload from the browser
 
-Add `app/upload/page.tsx`. Set `formData: false` so the `PUT` body contains
-the file bytes. The Dashboard shows upload progress and handles cancellation.
-Selecting **Retry** requests a fresh signed URL for the same pathname. If Blob
-stored the file but the browser lost the response, the retry replaces that
-object. Selecting the file again after removing it starts a new upload.
+Add the Dashboard to `app/upload/page.tsx` so users can see progress and
+cancel an upload. With `formData: false`, XHR Upload sends the file bytes
+as the body of the `PUT` request.
+
+**Retry** gets a new signed URL for the same pathname and sends the whole
+file again. If Blob saved the file and the browser missed the response, the
+retry overwrites that copy. Removing the file and adding it again starts a
+new upload with its own pathname.
 
 ```tsx
 'use client'
@@ -159,12 +166,15 @@ export default function UploadPage() {
 
 ## Try it
 
-Sign in, open `/upload`, and select a PNG under 10 MiB. In the browser’s
-Network panel, look for a `POST` to your app followed by a `PUT` to
-Blob. When the Dashboard reports success, check the store’s `uploads/` folder.
+Sign in, open `/upload`, and upload a PNG under 10 MiB. In your browser’s
+Network panel, you should see a `POST` to your app followed by a `PUT` to
+Blob. After the Dashboard reports success, look for the image in the store’s
+`uploads/` folder.
 
-To try cancellation, throttle the connection and remove the file during the
-authorization `POST` or the Blob `PUT`. Select the same file again and check
-that the new upload succeeds. To try a failure, block the Blob request in developer
-tools, start another upload, then unblock it and select **Retry**. A retry
-of this single-request upload sends the whole file again.
+To check cancellation, throttle the connection in developer tools. Remove the
+file while the authorization `POST` or the Blob `PUT` is pending. You should
+be able to select the same file again and upload it successfully.
+
+To force an upload error, block the Blob request in developer tools and start an
+upload. Once the Dashboard shows the error, unblock the request and select
+**Retry**.
