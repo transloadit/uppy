@@ -27,7 +27,7 @@ export class StatusBarComponent<M extends Meta, B extends Body>
 
   // Left unset on purpose: the wrapper creates (and destroys) its own instance in
   // `onMount` when nothing is passed in, so we never build one just to throw it away.
-  @Input() uppy!: Uppy<M, B>
+  @Input() uppy: Uppy<M, B> | undefined | null
   @Input() props: StatusBarOptions = {}
 
   /** Inserted by Angular inject() migration for backwards compatibility */

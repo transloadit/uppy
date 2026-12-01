@@ -100,7 +100,7 @@ describe.each([
     for (let i = 0; i < 3; i++) {
       const { ref, unmount } = mount(component)
       expect(liveInstances).toBe(1)
-      expect(ref.instance.uppy.getPlugin(pluginId)).toBeDefined()
+      expect(ref.instance.uppy!.getPlugin(pluginId)).toBeDefined()
       unmount()
       expect(liveInstances).toBe(0)
     }
@@ -129,7 +129,7 @@ describe.each([
     const { ref, set, unmount } = mount(component, { uppy: undefined })
     const own = ref.instance.uppy
     expect(own).not.toBe(x)
-    expect(own.getPlugin(pluginId)).toBeDefined()
+    expect(own!.getPlugin(pluginId)).toBeDefined()
     expect(liveInstances).toBe(3)
 
     set('uppy', null)
@@ -146,7 +146,7 @@ describe.each([
 
     set('uppy', undefined)
     expect(y.getPlugin(pluginId)).toBeUndefined()
-    expect(ref.instance.uppy.getPlugin(pluginId)).toBeDefined()
+    expect(ref.instance.uppy!.getPlugin(pluginId)).toBeDefined()
     expect(liveInstances).toBe(3)
 
     set('uppy', x)
@@ -160,5 +160,38 @@ describe.each([
     x.destroy()
     y.destroy()
     expect(liveInstances).toBe(0)
+  })
+
+  it('recovers from an instance it could not install on', () => {
+    // Another component already put a plugin with the same id on `taken`.
+    const taken = new Uppy()
+    const other = mount(component, { uppy: taken })
+    const takenPlugin = taken.getPlugin(pluginId)
+    const x = new Uppy()
+    const y = new Uppy()
+
+    const { ref, set, unmount } = mount(component, {
+      uppy: x,
+      props: { marker: 1 },
+    })
+    // `props` changes in the same pass and must not be lost.
+    ref.setInput('uppy', taken)
+    ref.setInput('props', { marker: 2 })
+    expect(() => ref.changeDetectorRef.detectChanges()).toThrow(
+      /Already found a plugin/,
+    )
+    expect(x.getPlugin(pluginId)).toBeUndefined()
+    // Must not adopt the plugin that belongs to the other component.
+    set('props', {})
+
+    set('uppy', y)
+    expect(y.getPlugin(pluginId)?.opts).toMatchObject({ marker: 2 })
+    expect(taken.getPlugin(pluginId)).toBe(takenPlugin)
+
+    unmount()
+    expect(y.getPlugin(pluginId)).toBeUndefined()
+    expect(taken.getPlugin(pluginId)).toBe(takenPlugin)
+    other.unmount()
+    for (const uppy of [taken, x, y]) uppy.destroy()
   })
 })

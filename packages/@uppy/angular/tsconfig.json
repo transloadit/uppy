@@ -1,0 +1,8 @@
+{
+  // Checked by this package's `typecheck` script with its own TypeScript 6, which
+  // ng-packagr needs, instead of the root `tsc --build`.
+  "extends": "@uppy-dev/tsconfig",
+  "include": ["test", "vitest.config.ts"],
+  // Lets the tests pull in `src` through their imports.
+  "compilerOptions": { "composite": false }
+}

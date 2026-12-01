@@ -279,9 +279,12 @@ describe('build output', {
     const react = read('docs/react.md')
     assert.match(react, /A rendered component is omitted from the Markdown/)
     assert.ok(react.includes('`<Dashboard />`'), 'inline code span mangled')
+    const angularExample = read('docs/angular.md').match(
+      /^```typescript[^\n]*\n([\s\S]*?)^```$/m,
+    )
     assert.match(
-      read('docs/angular.md'),
-      /```typescript[\s\S]*?^import \{ NgModule \}/m,
+      angularExample?.[1] ?? '',
+      /^import \{ DashboardComponent \} from '@uppy\/angular'/m,
     )
     assert.match(
       read('docs/google-drive-picker.md'),

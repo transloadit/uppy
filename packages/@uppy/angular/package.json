@@ -20,7 +20,8 @@
   },
   "scripts": {
     "build": "ng-packagr -c tsconfig.lib.prod.json && node scripts/collect-dist.mjs",
-    "test": "vitest run --silent='passed-only'"
+    "test": "vitest run --silent='passed-only'",
+    "typecheck": "tsc"
   },
   "main": "./fesm2022/uppy-angular.mjs",
   "types": "./types/uppy-angular.d.ts",
@@ -52,6 +53,9 @@
     "@angular/core": "^22.3.0",
     "@angular/platform-browser": "^22.3.0",
     "@uppy-dev/tsconfig": "workspace:^",
+    "@uppy/core": "workspace:^",
+    "@uppy/dashboard": "workspace:^",
+    "@uppy/status-bar": "workspace:^",
     "@vitest/browser-playwright": "^5.1.1",
     "ng-packagr": "^22.3.0",
     "playwright": "1.65.1",
