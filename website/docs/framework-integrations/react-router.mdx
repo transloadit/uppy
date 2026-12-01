@@ -53,19 +53,10 @@ export default function UppyDashboard() {
 }
 ```
 
-[`@tus/server`][tus Node.js] does not support react router resource routes yet,
-which is based on the fetch `Request` API instead of `http.IncomingMessage` and
-`http.ServerResponse`.
-
-However we can workaround it by using a custom server, which is a common pattern
-with React Router. The [docs](https://remix.run/docs/en/main/other-api/adapter)
-for this are still on the Remix site, but the same packages exist under the
-`@react-router/*` scope.
-
-The exact code to integrate [tus Node.js][] in your custom server depends on the
-framework you choose. Head over to the `@tus/server`
-[examples for the most popular Node.js servers](https://github.com/tus/tus-node-server/tree/main/packages/server#examples)
-to find the one that works for you.
+The [React Router example](https://github.com/transloadit/uppy/tree/main/examples/reactrouter)
+mounts the tus handler in Express at `/api/upload/tus`. Use that URL as the
+client endpoint when running the example. For servers that use the Fetch
+API, `@tus/server` also exposes `handleWeb(request)`.
 
 ## Transloadit
 
@@ -93,7 +84,7 @@ Generating a signature should be done on the server to avoid leaking secrets.
 
 Start by creating a
 [resource route](https://reactrouter.com/how-to/resource-routes) to generate the
-signature and params:
+signature and params at `/api/transloadit-params`:
 
 ```ts
 import { data } from 'react-router'
@@ -151,8 +142,13 @@ want to send values from React state along to your endpoint, for instance to add
 can use in your template as global variables.
 
 ```js
-// app/routes/upload-transloadit.tsx
-import { Transloadit } from '@uppy/transloadit'
+import Uppy from '@uppy/core'
+import Dashboard from '@uppy/react/dashboard'
+import Transloadit from '@uppy/transloadit'
+import { useEffect, useState } from 'react'
+
+import '@uppy/core/css/style.min.css'
+import '@uppy/dashboard/css/style.min.css'
 
 function createUppy() {
   const uppy = new Uppy()
@@ -162,17 +158,19 @@ function createUppy() {
       // https://transloadit.com/docs/topics/assembly-instructions/#form-fields-in-instructions
       const { meta } = uppy.getState()
       const body = JSON.stringify({ customValue: meta.customValue })
-      const res = await fetch('/transloadit-params', {
+      const res = await fetch('/api/transloadit-params', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body,
       })
+      if (!res.ok) throw new Error(`Could not prepare upload (${res.status})`)
       return res.json()
     },
   })
   return uppy
 }
 
-function Component({ customValue }) {
+export default function Component({ customValue }) {
   // IMPORTANT: passing an initializer function to prevent the state from recreating.
   const [uppy] = useState(createUppy)
 
@@ -181,6 +179,8 @@ function Component({ customValue }) {
       uppy.setOptions({ meta: { customValue } })
     }
   }, [uppy, customValue])
+
+  return <Dashboard uppy={uppy} />
 }
 ```
 

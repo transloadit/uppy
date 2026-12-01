@@ -13196,6 +13196,7 @@ __metadata:
     "@uppy/angular": "npm:*"
     "@uppy/core": "npm:*"
     "@uppy/dashboard": "npm:*"
+    "@uppy/status-bar": "npm:*"
     "@uppy/tus": "npm:*"
     "@uppy/webcam": "npm:*"
     rxjs: "npm:~7.8.0"
