@@ -1298,3 +1298,22 @@ div[data-uppy-element='dropzone'] p {
   color: var(--u-ink-900);
   text-decoration: none;
 }
+
+#headless-upload-example {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+#headless-upload-example > section {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--u-line);
+  border-radius: 0.5rem;
+}
+
+#headless-upload-example > section > p {
+  margin: 0;
+}

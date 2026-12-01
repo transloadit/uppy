@@ -75,7 +75,7 @@ using the powers of Transloadit services.
 [`@uppy/xhr-upload`][] handles classic HTML multipart form uploads as well as
 uploads using the HTTP `PUT` method.
 
-See [Building your own UI with Uppy](./building-your-own-ui-with-uppy.md) for
+See [Building your own UI with Uppy](./building-your-own-ui-with-uppy.mdx#upload-from-a-plain-html-form) for
 an upload form built with Core and XHR Upload.
 
 For Vercel Blob, see [Direct uploads to Vercel Blob with Next.js](./vercel-blob.md).
