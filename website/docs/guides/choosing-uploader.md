@@ -78,6 +78,8 @@ uploads using the HTTP `PUT` method.
 See [Building your own UI with Uppy](./building-your-own-ui-with-uppy.md) for
 an upload form built with Core and XHR Upload.
 
+For Vercel Blob, see [Direct uploads to Vercel Blob with Next.js](./vercel-blob.md).
+
 [s3-robot]: https://transloadit.com/services/file-exporting/s3-store/
 [transloadit-services]: https://transloadit.com/services/
 [transloadit-concepts]: https://transloadit.com/docs/getting-started/concepts/
