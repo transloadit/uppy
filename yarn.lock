@@ -23722,7 +23722,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tar@npm:^7.4.3, tar@npm:^7.5.21, tar@npm:^7.5.4":
+"tar@npm:^7.4.3, tar@npm:^7.5.4":
   version: 7.5.22
   resolution: "tar@npm:7.5.22"
   dependencies:
@@ -23732,6 +23732,13 @@ __metadata:
     minizlib: "npm:^3.1.0"
     yallist: "npm:^5.0.0"
   checksum: 10/129606384b3c895f422aaca48bf316357be6dc7aa35c1066c3f06c28acfff0be5b356e1b0a0be7c53a7a8945534ac06cec6d8e296d170d8a09c8bff67b29300e
+  languageName: node
+  linkType: hard
+
+"tar@npm:^8.0.0":
+  version: 8.0.0
+  resolution: "tar@npm:8.0.0"
+  checksum: 10/0e661f5d61ff80c951248716a841551a1bfe330b09498642e495aeadf7410a09dda15776beb3b218040c3377bfff4e5b29c97ce38618c52610115cb9ef1438f4
   languageName: node
   linkType: hard
 
@@ -24653,7 +24660,7 @@ __metadata:
     postcss: "npm:^8.5.32"
     postcss-cli: "npm:^12.0.0"
     sass: "npm:^1.89.2"
-    tar: "npm:^7.5.21"
+    tar: "npm:^8.0.0"
     typescript: "npm:^7.0.2"
   languageName: unknown
   linkType: soft
