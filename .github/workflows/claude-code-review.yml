@@ -3,34 +3,137 @@ name: Claude Code PR Review
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review]
+  issue_comment:
+    types: [created]
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+permissions: {}
 
 jobs:
-  code-review:
+  select-pr:
     if: >-
-      !github.event.pull_request.draft &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.type == 'User' &&
-      github.event.sender.type == 'User'
+      github.event.sender.type == 'User' &&
+      ((github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.type == 'User') ||
+       (github.event.issue.pull_request && github.event.comment.body == '@claude review'))
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      number: ${{ steps.pr.outputs.number }}
+    steps:
+      - uses: actions/github-script@v9
+        id: pr
+        with:
+          script: |
+            const repo = context.repo
+            const manual = context.eventName === 'issue_comment'
+            if (manual) {
+              if (context.payload.comment.body !== '@claude review') return
+              const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+                ...repo, username: context.payload.comment.user.login,
+              })
+              if (data.permission !== 'admin' && data.role_name !== 'maintain') return
+            }
+
+            const number = manual ? context.payload.issue.number : context.payload.pull_request.number
+            core.setOutput('number', number)
+
+  code-review:
+    needs: select-pr
+    if: needs.select-pr.outputs.number != ''
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-${{ needs.select-pr.outputs.number }}
+      queue: max
     permissions:
       contents: read
       pull-requests: write
       id-token: write
+    env:
+      PR_NUMBER: ${{ needs.select-pr.outputs.number }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Check for a completed review of this commit
+        id: check
+        uses: actions/github-script@v9
         with:
+          script: |
+            const params = { ...context.repo, pull_number: Number(process.env.PR_NUMBER) }
+            const { data: pr } = await github.rest.pulls.get(params)
+            if (pr.state !== 'open' || pr.draft || pr.user.type !== 'User' ||
+                pr.head.repo?.full_name !== pr.base.repo.full_name) return
+            let firstReview = context.eventName !== 'issue_comment'
+            if (firstReview) {
+              for await (const { data } of github.paginate.iterator(github.rest.pulls.listReviews, params)) {
+                const completed = data.filter(review => review.user?.login === 'github-actions[bot]' &&
+                  review.state === 'COMMENTED' && review.body?.startsWith('<!-- uppy-claude-review -->'))
+                if (completed.some(review => review.commit_id === pr.head.sha)) return
+                if (completed.length) firstReview = false
+              }
+            }
+            // Older Claude reviews may only have a conversation comment with no commit ID.
+            if (firstReview) {
+              const issue = { ...context.repo, issue_number: pr.number }
+              for await (const { data } of github.paginate.iterator(github.rest.issues.listComments, issue)) {
+                if (data.some(comment => comment.user?.login === 'claude[bot]')) {
+                  firstReview = false
+                  break
+                }
+              }
+            }
+            core.setOutput('first', firstReview)
+            core.setOutput('sha', pr.head.sha)
+
+      - uses: actions/checkout@v7
+        if: steps.check.outputs.sha != ''
+        with:
+          ref: ${{ steps.check.outputs.sha }}
           persist-credentials: false
 
       - name: Review pull request
+        if: steps.check.outputs.sha != ''
+        id: claude
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          additional_permissions: |
+            contents: read
+            pull_requests: read
+            issues: read
           plugin_marketplaces: https://github.com/anthropics/claude-plugins-official.git
           plugins: code-review@claude-plugins-official
-          prompt: /code-review:code-review --comment ${{ github.event.pull_request.html_url }}
+          # The official command skips PRs Claude has commented on. Review updates directly.
+          prompt: >-
+            ${{ steps.check.outputs.first == 'true' && '/code-review:code-review' || 'Review the current PR diff for concrete bugs and violations of repository instructions, even if it has earlier reviews.' }}
+            ${{ github.server_url }}/${{ github.repository }}/pull/${{ env.PR_NUMBER }}
+            at commit ${{ steps.check.outputs.sha }}.
+            Return the review as structured output. Mark reviewed true only after completing the review.
+            For each finding give the file path, diff side, line number on that side, and actionable feedback.
+            Return an empty comments array for a clean review. The workflow publishes your review.
           claude_args: >-
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Read,Grep,Glob"
+            --permission-mode default
+            --allowedTools "Agent,StructuredOutput,Bash(gh pr diff:*),Bash(gh pr view:*),Read,Grep,Glob"
+            --json-schema '{"type":"object","additionalProperties":false,"required":["reviewed","comments"],"properties":{
+            "reviewed":{"type":"boolean"},"comments":{"type":"array","items":{"type":"object","additionalProperties":false,
+            "required":["path","line","side","body"],"properties":{"path":{"type":"string"},
+            "line":{"type":"integer"},"side":{"type":"string","enum":["LEFT","RIGHT"]},"body":{"type":"string"}}}}}}'
+
+      - name: Publish review on the reviewed commit
+        if: steps.claude.outputs.structured_output != ''
+        uses: actions/github-script@v9
+        env:
+          HEAD_SHA: ${{ steps.check.outputs.sha }}
+          RESULT: ${{ steps.claude.outputs.structured_output }}
+        with:
+          script: |
+            const { reviewed, comments } = JSON.parse(process.env.RESULT)
+            if (!reviewed) return
+            const params = { ...context.repo, pull_number: Number(process.env.PR_NUMBER) }
+            const { data: pr } = await github.rest.pulls.get(params)
+            if (pr.state !== 'open' || pr.draft || pr.head.sha !== process.env.HEAD_SHA) return
+            const summary = comments.length ? 'See inline findings.' : 'No issues found.'
+            await github.rest.pulls.createReview({
+              ...params, event: 'COMMENT', commit_id: process.env.HEAD_SHA,
+              body: `<!-- uppy-claude-review -->\nClaude Code review of ${process.env.HEAD_SHA.slice(0, 7)}. ${summary}`,
+              comments: comments.map(({ path, line, side, body }) => ({ path, line, side, body })),
+            })
