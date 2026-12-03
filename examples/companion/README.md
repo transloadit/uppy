@@ -34,5 +34,3 @@ cd my-app
 npm install
 npm start
 ```
-
-This installs the latest `@uppy/companion` release from npm.

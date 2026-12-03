@@ -25,8 +25,6 @@ npm install
 npm run dev
 ```
 
-This installs the latest Uppy release from npm.
-
 ## What else it needs
 
 Remote sources talk to a Companion server at `http://localhost:3020` (see

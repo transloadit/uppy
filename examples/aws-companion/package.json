@@ -3,16 +3,16 @@
   "version": "0.0.0",
   "type": "module",
   "dependencies": {
-    "@uppy/aws-s3": "*",
-    "@uppy/core": "*",
-    "@uppy/dashboard": "*",
-    "@uppy/google-drive": "*",
-    "@uppy/webcam": "*"
+    "@uppy/aws-s3": "^6.3.1",
+    "@uppy/core": "^6.3.2",
+    "@uppy/dashboard": "^6.0.3",
+    "@uppy/google-drive": "^6.0.2",
+    "@uppy/webcam": "^6.0.3"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
     "@types/express-session": "^1.19.0",
-    "@uppy/companion": "*",
+    "@uppy/companion": "^7.2.4",
     "body-parser": "^2.4.0",
     "cors": "^2.8.5",
     "express": "^5.2.1",

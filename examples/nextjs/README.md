@@ -34,8 +34,7 @@ cp .env.example .env
 npm run dev
 ```
 
-This installs the latest Uppy release from npm. `npm run build` and
-`npm start` create and serve a production build.
+`npm run build` and `npm start` create and serve a production build.
 
 ## What else it needs
 

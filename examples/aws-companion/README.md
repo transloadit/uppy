@@ -13,8 +13,8 @@ Copy `.env.example` to `.env` in this folder and fill in `COMPANION_AWS_KEY`,
 `COMPANION_AWS_SECRET`, `COMPANION_AWS_REGION` and `COMPANION_AWS_BUCKET`.
 `COMPANION_AWS_ENDPOINT` and `COMPANION_AWS_FORCE_PATH_STYLE` are optional, for
 S3-compatible services. The Google Drive source also needs
-`COMPANION_GOOGLE_KEY` and `COMPANION_GOOGLE_SECRET`. The server exits if there
-is no `.env` file.
+`COMPANION_GOOGLE_KEY` and `COMPANION_GOOGLE_SECRET`. You can also set these
+variables in the environment before starting the server.
 
 The bucket needs a CORS configuration that allows `PUT` from
 `http://localhost:5173` and exposes the `ETag` header; see
@@ -44,5 +44,3 @@ npm install
 cp .env.example .env
 npm start
 ```
-
-This installs the latest Uppy release from npm.

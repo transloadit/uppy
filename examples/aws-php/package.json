@@ -2,9 +2,9 @@
   "name": "example-aws-php",
   "version": "0.0.0",
   "dependencies": {
-    "@uppy/aws-s3": "*",
-    "@uppy/core": "*",
-    "@uppy/dashboard": "*",
+    "@uppy/aws-s3": "^6.3.1",
+    "@uppy/core": "^6.3.2",
+    "@uppy/dashboard": "^6.0.3",
     "uppy": "*"
   },
   "devDependencies": {

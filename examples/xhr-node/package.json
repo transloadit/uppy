@@ -3,10 +3,10 @@
   "version": "0.0.0",
   "type": "module",
   "dependencies": {
-    "@uppy/core": "*",
-    "@uppy/dashboard": "*",
-    "@uppy/webcam": "*",
-    "@uppy/xhr-upload": "*",
+    "@uppy/core": "^6.3.2",
+    "@uppy/dashboard": "^6.0.3",
+    "@uppy/webcam": "^6.0.3",
+    "@uppy/xhr-upload": "^6.0.1",
     "formidable": "^3.2.4"
   },
   "devDependencies": {

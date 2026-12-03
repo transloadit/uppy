@@ -35,8 +35,6 @@ cp .env.example .env
 npm run dev
 ```
 
-This installs the latest Uppy release from npm.
-
 ## What else it needs
 
 The Transloadit Dashboard needs a [Transloadit](https://transloadit.com)

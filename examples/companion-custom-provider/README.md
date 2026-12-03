@@ -7,14 +7,15 @@ client side (`client/MyCustomProvider.tsx`) adds it to the Dashboard next to
 Google Drive. Uploads go to the public Tus demo server.
 
 `npm start` runs Companion on port 3020 (`server/index.ts`) and the Vite dev
-server for the client on port 5173.
+server for the client on port 5173. Companion allows requests from
+`http://localhost:5173`.
 
 ## Configure it
 
 Copy `.env.example` to `.env` in this folder and fill in the Unsplash
 (`COMPANION_UNSPLASH_KEY`, `COMPANION_UNSPLASH_SECRET`) and Google
-(`COMPANION_GOOGLE_KEY`, `COMPANION_GOOGLE_SECRET`) OAuth app credentials. These
-should not be committed. The server exits if there is no `.env` file.
+(`COMPANION_GOOGLE_KEY`, `COMPANION_GOOGLE_SECRET`) OAuth app credentials. You
+can also set these variables in the environment before starting the server.
 
 ## Run it in this repository
 
@@ -40,5 +41,3 @@ npm install
 cp .env.example .env
 npm start
 ```
-
-This installs the latest Uppy release from npm.

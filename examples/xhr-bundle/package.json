@@ -3,9 +3,9 @@
   "version": "0.0.0",
   "type": "module",
   "dependencies": {
-    "@uppy/core": "*",
-    "@uppy/dashboard": "*",
-    "@uppy/xhr-upload": "*",
+    "@uppy/core": "^6.3.2",
+    "@uppy/dashboard": "^6.0.3",
+    "@uppy/xhr-upload": "^6.0.1",
     "cors": "^2.8.5",
     "express": "^5.2.1",
     "multer": "^2.5.0"

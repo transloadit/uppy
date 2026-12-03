@@ -12,7 +12,13 @@ import session from 'express-session'
 
 import MyCustomProvider from './CustomProvider.ts'
 
-process.loadEnvFile(path.resolve(import.meta.dirname, '..', '.env'))
+try {
+  process.loadEnvFile(path.resolve(import.meta.dirname, '..', '.env'))
+} catch (error) {
+  if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+    throw error
+  }
+}
 
 const app = express()
 
@@ -62,6 +68,7 @@ const companionOptions: companion.CompanionInitOptions = {
     host: 'localhost:3020',
     protocol: 'http',
   },
+  corsOrigins: ['http://localhost:5173'],
   filePath: mkdtempSync(path.join(os.tmpdir(), 'companion-')),
   secret: 'some-secret',
   debug: true,

@@ -25,8 +25,7 @@ npm install
 npm run dev
 ```
 
-This installs the latest Uppy release from npm. `npm run build` creates a
-production build, and `npm run preview` serves it.
+`npm run build` creates a production build, and `npm run preview` serves it.
 
 ## What else it needs
 

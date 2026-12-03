@@ -29,8 +29,6 @@ npm install
 npm run dev
 ```
 
-This installs the latest Uppy release from npm.
-
 ## What else it needs
 
 - Remote sources and the Google pickers talk to a Companion server at
