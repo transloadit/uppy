@@ -48,7 +48,8 @@ const recursivelyFetch = async (
     const position = positions.get(folder.requestPath)
     const existing = position === undefined ? undefined : poorTree[position]
     if (existing?.type === 'folder') {
-      // Preserve the object a concurrent fill may already be updating.
+      // Keep this object: this fill may have queued it already (a known
+      // checked child), and that task updates this node, not a copy.
       existing.data = folder
       existing.parentId = poorFolder.id
       existing.status = 'checked'

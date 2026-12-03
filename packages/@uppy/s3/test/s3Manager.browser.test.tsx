@@ -281,7 +281,7 @@ it('emits for its own plugin only, and survives the plugin being removed', async
   manager.unmount()
 })
 
-it('reports busy throughout a paginated folder navigation', async () => {
+it('stays busy throughout a paginated folder navigation, blocking toolbar actions and Done', async () => {
   const companion = createMockS3Companion({
     token: 'test-token',
     pageSize: 1,
@@ -304,6 +304,10 @@ it('reports busy throughout a paginated folder navigation', async () => {
   await vi.waitFor(() =>
     expect(manager.getSnapshot().state.loading).toBe(false),
   )
+  const readme = manager
+    .getSnapshot()
+    .state.partialTree.find((item) => item.data.name === 'readme.md')!
+  manager.getSnapshot().checkbox(readme, false)
   let release = () => {}
   const held = new Promise<void>((resolve) => {
     release = resolve
@@ -317,8 +321,16 @@ it('reports busy throughout a paginated folder navigation', async () => {
     })
   const walking = manager.getSnapshot().openPath('docs/')
   await vi.waitFor(() => expect(paging).toHaveBeenCalled())
-  expect(plugin.getPluginState().loading).toBe(false)
-  expect(manager.getSnapshot().state.loading).toBe(true)
+  // Between the walk's listings: the open folder is not the one asked for yet.
+  const snapshot = manager.getSnapshot()
+  expect(snapshot.state.loading).toBe(true)
+  const newFolder = snapshot.state.toolbarActions.find(
+    (action) => action.id === 's3:newFolder',
+  )!
+  await snapshot.runToolbarAction(newFolder)
+  expect(manager.getSnapshot().state.dialog).toBeUndefined()
+  expect(await plugin.view.donePicking()).toBe(false)
+  expect(uppy.getFiles()).toEqual([])
   release()
   expect(await walking).toBe(true)
   expect(manager.getSnapshot().state.loading).toBe(false)
