@@ -220,7 +220,7 @@ function ensureAssemblyId(status: AssemblyResponse): string {
 
 function ensureUrl(
   label: string,
-  ...candidates: Array<string | undefined>
+  ...candidates: Array<string | null | undefined>
 ): string {
   for (const value of candidates) {
     if (typeof value === 'string' && value.length > 0) {
@@ -768,6 +768,8 @@ export default class Transloadit<
 
       if (previousAssembly.uploads) {
         for (const uploadedFile of previousAssembly.uploads) {
+          // A file that was reserved but not uploaded yet has no `id`.
+          if (uploadedFile.id == null) continue
           const file = this.#findFile(uploadedFile)
           files[uploadedFile.id] = {
             id: file!.id,

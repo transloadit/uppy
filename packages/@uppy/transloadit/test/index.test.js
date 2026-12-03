@@ -439,6 +439,16 @@ describe('Transloadit', () => {
     expect(completed).toEqual(['ASSEMBLY_EXECUTING'])
   })
 
+  it('skips reserved files that have no id when restoring', async () => {
+    const saved = {
+      ...finishedStatus,
+      uploads: [{ original_id: 'reserved', is_tus_file: true }],
+    }
+    const { plugin } = await restoreConnectedAssembly(() => saved, { saved })
+
+    expect(plugin.getPluginState().files).toEqual({})
+  })
+
   it('reports an error when the final-status request fails', async () => {
     // Without a terminal event the AssemblyWatcher never settles, and
     // `uppy.upload()` hangs.

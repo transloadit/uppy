@@ -251,7 +251,7 @@ export default class Client<M extends Meta, B extends Body> {
     }
     if (params.assembly) {
       opts.assembly = params.assembly.assembly_id
-      opts.instance = params.assembly.instance
+      opts.instance = params.assembly.instance ?? undefined
     }
     if (params.url) {
       opts.endpoint = params.url
