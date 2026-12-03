@@ -35,6 +35,11 @@ export function guardGrantInput(
     const allowedFields = isCallback
       ? undefined
       : new Set(['state', ...dynamicFields])
+    // Grant fails a POST without a body as a server error.
+    if (req.method === 'POST' && !req.body) {
+      reject(400)
+      return
+    }
     let bytes = 0
     let fields = 0
     for (const input of [req.query, req.body]) {

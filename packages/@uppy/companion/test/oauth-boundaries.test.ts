@@ -11,6 +11,7 @@ import request from 'supertest'
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 
 import { app as companionApp } from '../dist/companion.js'
+import { takeAuthCallback } from '../dist/server/auth-callback.js'
 import emitter from '../dist/server/emitter/index.js'
 import {
   generateEncryptedAuthToken,
@@ -31,6 +32,14 @@ afterEach(() => {
 const tenantA = 'http://tenant-a.test'
 const tenantB = 'http://tenant-b.test'
 const secret = 'test-secret'
+
+// what a socket that subscribes late still receives
+const retainedCallback = (token: string) =>
+  takeAuthCallback(token, {
+    secret,
+    filePath: './test/output',
+    server: { protocol: 'http', host: 'localhost:3020' },
+  })
 
 class LegacyProvider extends Provider {
   static override get oauthProvider() {
@@ -58,6 +67,9 @@ function embedded(
             origin: req.params['origin'],
             ...(typeof req.query['authCallbackToken'] === 'string' && {
               authCallbackToken: req.query['authCallbackToken'],
+            }),
+            ...(typeof req.query['allowedOrigin'] === 'string' && {
+              customerDefinedAllowedOrigins: [req.query['allowedOrigin']],
             }),
           },
           secret,
@@ -140,6 +152,7 @@ describe('OAuth request boundaries', () => {
       .get('/connect/dropbox')
       .query({ state: 'a'.repeat(8193) })
       .expect(413)
+    await request(app).post('/connect/dropbox').expect(400)
     await request(app).get('/connect/unknown').expect(400)
     await request(app).get('/connect/dropbox').expect(302)
   })
@@ -233,7 +246,80 @@ describe('OAuth request boundaries', () => {
     const location = new URL(callback.get('location') ?? '')
     await agent.get(`${location.pathname}${location.search}`).expect(403)
     expect(messages).toEqual([{ error: true }])
+    expect(await retainedCallback(authCallbackToken)).toEqual({
+      error: true,
+    })
   })
+
+  test.each([
+    // the host app's routes come next
+    ['the customer origin list', {}, { allowedOrigin: tenantA }, 404],
+    ['corsOrigins', { corsOrigins: [tenantA] }, {}, 403],
+  ])(
+    'send-token still refuses an origin not in %s when publishing the failure fails',
+    async (_name, options, seedQuery, status) => {
+      const agent = request.agent(embedded(options))
+      const authCallbackToken = randomUUID()
+      await agent
+        .post(`/seed/${encodeURIComponent(tenantB)}`)
+        .query({ authCallbackToken, ...seedQuery })
+        .expect(200)
+      await emitter().on(authCallbackToken, () => {
+        throw new Error('publication failed')
+      })
+      const callback = await agent.get('/dropbox/callback').expect(302)
+      const location = new URL(callback.get('location') ?? '')
+      await agent.get(`${location.pathname}${location.search}`).expect(status)
+    },
+  )
+
+  test('send-token refuses an origin outside the customer origin list', async () => {
+    const agent = request.agent(embedded())
+    const authCallbackToken = randomUUID()
+    await agent
+      .post(`/seed/${encodeURIComponent(tenantA)}`)
+      .query({ authCallbackToken, allowedOrigin: tenantB })
+      .expect(200)
+    const messages: unknown[] = []
+    await emitter().on(authCallbackToken, (message) => messages.push(message))
+    const callback = await agent.get('/dropbox/callback').expect(302)
+    const location = new URL(callback.get('location') ?? '')
+    const uppyAuthToken = location.searchParams.get('uppyAuthToken') ?? ''
+    expect(uppyAuthToken).not.toBe('')
+    const response = await agent.get(`${location.pathname}${location.search}`)
+    expect(response.text).not.toContain(uppyAuthToken)
+    expect(messages).toEqual([{ error: true }])
+    expect(await retainedCallback(authCallbackToken)).toEqual({
+      error: true,
+    })
+  })
+
+  test.each([
+    ['corsOrigins', { corsOrigins: [tenantA] }, {}],
+    ['the customer origin list', {}, { allowedOrigin: tenantA }],
+  ])(
+    'send-token refusing an origin not in %s answers older clients with the legacy error page',
+    async (_name, options, seedQuery) => {
+      const agent = request.agent(embedded(options))
+      // no authCallbackToken: an Uppy client that waits for a postMessage
+      await agent
+        .post(`/seed/${encodeURIComponent(tenantB)}`)
+        .query(seedQuery)
+        .expect(200)
+      const callback = await agent.get('/dropbox/callback').expect(302)
+      const location = new URL(callback.get('location') ?? '')
+      const uppyAuthToken = location.searchParams.get('uppyAuthToken') ?? ''
+      expect(uppyAuthToken).not.toBe('')
+      const response = await agent
+        .get(`${location.pathname}${location.search}`)
+        .expect(403)
+      expect(response.text).toContain('postMessage')
+      expect(response.text).toContain('{"error":true}')
+      // the serializer escapes the slashes
+      expect(response.text).toContain('tenant-b.test')
+      expect(response.text).not.toContain(uppyAuthToken)
+    },
+  )
 
   test('saves the client origin when the host sets its own Access-Control-Allow-Origin', async () => {
     const app = embedded(
@@ -262,6 +348,26 @@ describe('OAuth request boundaries', () => {
       .set('content-encoding', 'gzip')
       .send(gzipSync('{}'))
       .expect(204)
+  })
+
+  test('connects a custom provider whose Grant config has `dynamic: true`', async () => {
+    const app = embedded({
+      customProviders: {
+        legacy: {
+          module: LegacyProvider,
+          config: {
+            authorize_url: 'http://auth.test/authorize',
+            access_url: 'http://auth.test/token',
+            key: 'key',
+            secret: 'secret',
+            // Grant also accepts `true`, as a plain JS config may pass
+            dynamic: true as unknown as string[],
+          },
+        },
+      },
+    })
+    await request(app).get('/connect/legacy').expect(302)
+    await request(app).get('/legacy/connect').expect(302)
   })
 
   test('uses the pending provider rather than an OAuth 1 URL exemption', async () => {

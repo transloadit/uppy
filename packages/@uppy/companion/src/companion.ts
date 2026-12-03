@@ -189,10 +189,13 @@ export function app(optionsArg: CompanionInitOptions): {
       parameterLimit: 32,
     }),
     guardGrantInput(
-      (provider) =>
-        Object.hasOwn(grantConfig, provider) && provider !== 'defaults'
-          ? (grantConfig[provider]?.dynamic ?? [])
-          : undefined,
+      (provider) => {
+        if (!Object.hasOwn(grantConfig, provider) || provider === 'defaults')
+          return undefined
+        const dynamic = grantConfig[provider]?.dynamic
+        // Grant also takes `true`, allowing any field: allow only `state` then.
+        return Array.isArray(dynamic) ? dynamic : []
+      },
       (req, res, status) => sendLoginFailed(req, res, options.secret, status),
     ),
     // before the credentials middleware, which fetches provider keys

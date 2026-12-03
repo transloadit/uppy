@@ -1,3 +1,5 @@
+import type { CompanionInitOptions } from '../src/schemas/companion.js'
+
 import express from 'express'
 import session from 'express-session'
 import request from 'supertest'
@@ -11,9 +13,7 @@ vi.mock('express-prom-bundle')
 const secret = 'test-secret'
 const clientOrigin = 'http://client.test'
 
-async function savedOrigin(
-  answer: boolean | string | RegExp | (string | RegExp)[],
-) {
+function connectApp(corsOrigins: CompanionInitOptions['corsOrigins']) {
   const app = express()
   app.use(session({ secret, resave: false, saveUninitialized: false }))
   app.use(
@@ -23,10 +23,18 @@ async function savedOrigin(
       metrics: false,
       server: { protocol: 'http', host: 'localhost:3020' },
       providerOptions: { dropbox: { key: 'key', secret: 'secret' } },
-      corsOrigins: (_origin, callback) => callback(null, answer),
+      corsOrigins,
     }).app,
   )
-  const response = await request(app)
+  return app
+}
+
+async function savedOrigin(
+  answer: boolean | string | RegExp | (string | RegExp)[],
+) {
+  const response = await request(
+    connectApp((_origin, callback) => callback(null, answer)),
+  )
     .get('/dropbox/connect')
     .query({ state: btoa(JSON.stringify({ origin: clientOrigin })) })
     .expect(302)
@@ -54,3 +62,17 @@ test.each([false, ['http://other.test'], /^http:\/\/other\./])(
     expect(await savedOrigin(answer)).toBeUndefined()
   },
 )
+
+test('passes a corsOrigins function error to the error handler', async () => {
+  const app = connectApp((origin, callback) =>
+    // cors also asks, without an origin, before connect does
+    origin === clientOrigin
+      ? callback(new Error('lookup failed'))
+      : callback(null, true),
+  )
+  const response = await request(app)
+    .get('/dropbox/connect')
+    .query({ state: btoa(JSON.stringify({ origin: clientOrigin })) })
+    .expect(500)
+  expect(response.text).toContain('lookup failed')
+})
