@@ -18,6 +18,10 @@ export default function UploadButton(props: UploadButtonProps) {
         onClick={() => {
           if (ctx.status === 'ready') {
             ctx.uppy?.upload()
+          } else if (ctx.status === 'error') {
+            ctx.uppy?.retryAll().catch(() => {
+              // Uppy reports upload errors through its error event.
+            })
           }
         }}
         className={clsx(
@@ -35,7 +39,8 @@ export default function UploadButton(props: UploadButtonProps) {
         disabled={
           ctx.status === 'init' ||
           ctx.status === 'uploading' ||
-          ctx.status === 'paused'
+          ctx.status === 'paused' ||
+          ctx.status === 'complete'
         }
       >
         <div
