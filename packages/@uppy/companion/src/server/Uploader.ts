@@ -554,7 +554,7 @@ export default class Uploader {
   /** Rejects the upload in progress; see uploadStream. */
   #rejectUpload: ((err: Error) => void) | undefined
 
-  /** A tus request has been sent and its response has not arrived yet. */
+  /** An upload request has been sent and its response has not arrived yet. */
   #requestPending = false
 
   /** How long a pending request may go without progress. */
@@ -563,15 +563,15 @@ export default class Uploader {
   /** Stops the multipart or S3 request in flight. */
   #abortRequest: (() => void) | undefined
 
-  /** When the tus transfer last moved: a request, a response, or progress. */
+  /** When the transfer last moved: a request, a response, or progress. */
   #activityAt = 0
 
   /**
-   * Abandons a tus transfer that has been paused for PAUSED_TIMEOUT_MS, or that
-   * made no progress, neither reading the source nor sending, for
-   * STALL_TIMEOUT_MS. A source that keeps trickling in counts as progress.
-   * Samples are STALL_TIMEOUT_MS apart, so a stall is caught after 2-4 minutes
-   * and a pause after 10-12.
+   * Abandons a transfer that has been paused (only tus pauses) for
+   * PAUSED_TIMEOUT_MS, or that made no progress, neither reading the source nor
+   * sending, for STALL_TIMEOUT_MS. A source that keeps trickling in counts as
+   * progress. Samples are STALL_TIMEOUT_MS apart, so a stall is caught after
+   * 2-4 minutes and a pause after 10-12.
    *
    * readableLength sees the source being read because tus-js-client reads
    * the stream with read(chunkSize): bytes wait in this stream's buffer until a
@@ -581,10 +581,10 @@ export default class Uploader {
    * stored it, which can take minutes, so while an upload request is in flight
    * (any protocol) the limit is PAUSED_TIMEOUT_MS instead. Neither
    * tus-js-client nor our multipart and S3 uploads have a request timeout, so
-   * this is also what ends a request the server never answers. A multipart or
-   * S3 upload is one request from start to finish, so it always gets the
-   * longer limit (more for S3 with large parts): the shorter one only applies
-   * to tus.
+   * this is also what ends a request the server never answers. A multipart
+   * upload is one request from start to finish, and an S3 upload counts as one
+   * from its first part to its completion, so both always get the longer limit
+   * (more for S3 with large parts): the shorter one only applies to tus.
    */
   #watchTransfer(): () => void {
     let last: string | undefined
@@ -1131,10 +1131,11 @@ export default class Uploader {
         onAfterResponse: (req, res) => {
           this.#requestPending = false
           this.#activityAt = Date.now()
+          const status = res.getStatus()
           if (
             req.getMethod() === 'HEAD' &&
-            res.getStatus() >= 200 &&
-            res.getStatus() < 300 &&
+            status >= 200 &&
+            status < 300 &&
             isFileStream &&
             this.size != null
           ) {
@@ -1157,7 +1158,6 @@ export default class Uploader {
           }
           const location = res.getHeader('Location')
           // tus-js-client follows the Location of any 2xx creation response.
-          const status = res.getStatus()
           if (
             req.getMethod() !== 'POST' ||
             status < 200 ||
