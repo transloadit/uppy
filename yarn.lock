@@ -8635,7 +8635,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/angular@npm:^2.0.1, @uppy/angular@workspace:packages/@uppy/angular":
+"@uppy/angular@npm:*, @uppy/angular@workspace:packages/@uppy/angular":
   version: 0.0.0-use.local
   resolution: "@uppy/angular@workspace:packages/@uppy/angular"
   dependencies:
@@ -8684,7 +8684,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/aws-s3@npm:^6.3.1, @uppy/aws-s3@workspace:*, @uppy/aws-s3@workspace:packages/@uppy/aws-s3":
+"@uppy/aws-s3@npm:*, @uppy/aws-s3@workspace:*, @uppy/aws-s3@workspace:packages/@uppy/aws-s3":
   version: 0.0.0-use.local
   resolution: "@uppy/aws-s3@workspace:packages/@uppy/aws-s3"
   dependencies:
@@ -8717,7 +8717,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/companion@npm:^7.2.4, @uppy/companion@workspace:packages/@uppy/companion":
+"@uppy/companion@npm:*, @uppy/companion@workspace:packages/@uppy/companion":
   version: 0.0.0-use.local
   resolution: "@uppy/companion@workspace:packages/@uppy/companion"
   dependencies:
@@ -8835,7 +8835,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/core@npm:^6.3.2, @uppy/core@workspace:*, @uppy/core@workspace:^, @uppy/core@workspace:packages/@uppy/core":
+"@uppy/core@npm:*, @uppy/core@workspace:*, @uppy/core@workspace:^, @uppy/core@workspace:packages/@uppy/core":
   version: 0.0.0-use.local
   resolution: "@uppy/core@workspace:packages/@uppy/core"
   dependencies:
@@ -8869,7 +8869,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/dashboard@npm:^6.0.3, @uppy/dashboard@workspace:*, @uppy/dashboard@workspace:^, @uppy/dashboard@workspace:packages/@uppy/dashboard":
+"@uppy/dashboard@npm:*, @uppy/dashboard@workspace:*, @uppy/dashboard@workspace:^, @uppy/dashboard@workspace:packages/@uppy/dashboard":
   version: 0.0.0-use.local
   resolution: "@uppy/dashboard@workspace:packages/@uppy/dashboard"
   dependencies:
@@ -8958,7 +8958,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/form@npm:^6.0.0, @uppy/form@workspace:*, @uppy/form@workspace:packages/@uppy/form":
+"@uppy/form@npm:*, @uppy/form@workspace:*, @uppy/form@workspace:packages/@uppy/form":
   version: 0.0.0-use.local
   resolution: "@uppy/form@workspace:packages/@uppy/form"
   dependencies:
@@ -8990,7 +8990,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/google-drive-picker@npm:^2.0.1, @uppy/google-drive-picker@workspace:*, @uppy/google-drive-picker@workspace:packages/@uppy/google-drive-picker":
+"@uppy/google-drive-picker@npm:*, @uppy/google-drive-picker@workspace:*, @uppy/google-drive-picker@workspace:packages/@uppy/google-drive-picker":
   version: 0.0.0-use.local
   resolution: "@uppy/google-drive-picker@workspace:packages/@uppy/google-drive-picker"
   dependencies:
@@ -9003,7 +9003,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/google-drive@npm:^6.0.2, @uppy/google-drive@workspace:*, @uppy/google-drive@workspace:^, @uppy/google-drive@workspace:packages/@uppy/google-drive":
+"@uppy/google-drive@npm:*, @uppy/google-drive@workspace:*, @uppy/google-drive@workspace:^, @uppy/google-drive@workspace:packages/@uppy/google-drive":
   version: 0.0.0-use.local
   resolution: "@uppy/google-drive@workspace:packages/@uppy/google-drive"
   dependencies:
@@ -9016,7 +9016,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/google-photos-picker@npm:^2.0.1, @uppy/google-photos-picker@workspace:*, @uppy/google-photos-picker@workspace:packages/@uppy/google-photos-picker":
+"@uppy/google-photos-picker@npm:*, @uppy/google-photos-picker@workspace:*, @uppy/google-photos-picker@workspace:packages/@uppy/google-photos-picker":
   version: 0.0.0-use.local
   resolution: "@uppy/google-photos-picker@workspace:packages/@uppy/google-photos-picker"
   dependencies:
@@ -9029,7 +9029,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/image-editor@npm:^5.0.1, @uppy/image-editor@workspace:*, @uppy/image-editor@workspace:packages/@uppy/image-editor":
+"@uppy/image-editor@npm:*, @uppy/image-editor@workspace:*, @uppy/image-editor@workspace:packages/@uppy/image-editor":
   version: 0.0.0-use.local
   resolution: "@uppy/image-editor@workspace:packages/@uppy/image-editor"
   dependencies:
@@ -9087,7 +9087,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/react@npm:^6.1.1, @uppy/react@workspace:*, @uppy/react@workspace:packages/@uppy/react":
+"@uppy/react@npm:*, @uppy/react@workspace:*, @uppy/react@workspace:packages/@uppy/react":
   version: 0.0.0-use.local
   resolution: "@uppy/react@workspace:packages/@uppy/react"
   dependencies:
@@ -9127,7 +9127,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/remote-sources@npm:^4.0.0, @uppy/remote-sources@workspace:*, @uppy/remote-sources@workspace:packages/@uppy/remote-sources":
+"@uppy/remote-sources@npm:*, @uppy/remote-sources@workspace:*, @uppy/remote-sources@workspace:packages/@uppy/remote-sources":
   version: 0.0.0-use.local
   resolution: "@uppy/remote-sources@workspace:packages/@uppy/remote-sources"
   dependencies:
@@ -9174,7 +9174,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/screen-capture@npm:^6.0.3, @uppy/screen-capture@workspace:*, @uppy/screen-capture@workspace:packages/@uppy/screen-capture":
+"@uppy/screen-capture@npm:*, @uppy/screen-capture@workspace:*, @uppy/screen-capture@workspace:packages/@uppy/screen-capture":
   version: 0.0.0-use.local
   resolution: "@uppy/screen-capture@workspace:packages/@uppy/screen-capture"
   dependencies:
@@ -9190,7 +9190,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/status-bar@npm:^6.0.1, @uppy/status-bar@workspace:*, @uppy/status-bar@workspace:packages/@uppy/status-bar":
+"@uppy/status-bar@npm:*, @uppy/status-bar@workspace:*, @uppy/status-bar@workspace:packages/@uppy/status-bar":
   version: 0.0.0-use.local
   resolution: "@uppy/status-bar@workspace:packages/@uppy/status-bar"
   dependencies:
@@ -9208,7 +9208,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/svelte@npm:^6.0.1, @uppy/svelte@workspace:packages/@uppy/svelte":
+"@uppy/svelte@npm:*, @uppy/svelte@workspace:packages/@uppy/svelte":
   version: 0.0.0-use.local
   resolution: "@uppy/svelte@workspace:packages/@uppy/svelte"
   dependencies:
@@ -9277,7 +9277,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/transloadit@npm:^6.1.0, @uppy/transloadit@workspace:*, @uppy/transloadit@workspace:^, @uppy/transloadit@workspace:packages/@uppy/transloadit":
+"@uppy/transloadit@npm:*, @uppy/transloadit@workspace:*, @uppy/transloadit@workspace:^, @uppy/transloadit@workspace:packages/@uppy/transloadit":
   version: 0.0.0-use.local
   resolution: "@uppy/transloadit@workspace:packages/@uppy/transloadit"
   dependencies:
@@ -9297,7 +9297,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/tus@npm:^6.0.1, @uppy/tus@workspace:*, @uppy/tus@workspace:^, @uppy/tus@workspace:packages/@uppy/tus":
+"@uppy/tus@npm:*, @uppy/tus@workspace:*, @uppy/tus@workspace:^, @uppy/tus@workspace:packages/@uppy/tus":
   version: 0.0.0-use.local
   resolution: "@uppy/tus@workspace:packages/@uppy/tus"
   dependencies:
@@ -9347,7 +9347,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/vue@npm:^4.0.1, @uppy/vue@workspace:packages/@uppy/vue":
+"@uppy/vue@npm:*, @uppy/vue@workspace:packages/@uppy/vue":
   version: 0.0.0-use.local
   resolution: "@uppy/vue@workspace:packages/@uppy/vue"
   dependencies:
@@ -9380,7 +9380,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/webcam@npm:^6.0.3, @uppy/webcam@workspace:*, @uppy/webcam@workspace:^, @uppy/webcam@workspace:packages/@uppy/webcam":
+"@uppy/webcam@npm:*, @uppy/webcam@workspace:*, @uppy/webcam@workspace:^, @uppy/webcam@workspace:packages/@uppy/webcam":
   version: 0.0.0-use.local
   resolution: "@uppy/webcam@workspace:packages/@uppy/webcam"
   dependencies:
@@ -9413,7 +9413,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/xhr-upload@npm:^6.0.1, @uppy/xhr-upload@workspace:*, @uppy/xhr-upload@workspace:^, @uppy/xhr-upload@workspace:packages/@uppy/xhr-upload":
+"@uppy/xhr-upload@npm:*, @uppy/xhr-upload@workspace:*, @uppy/xhr-upload@workspace:^, @uppy/xhr-upload@workspace:packages/@uppy/xhr-upload":
   version: 0.0.0-use.local
   resolution: "@uppy/xhr-upload@workspace:packages/@uppy/xhr-upload"
   dependencies:
@@ -13193,12 +13193,12 @@ __metadata:
     "@angular/compiler-cli": "npm:^22.3.0"
     "@angular/core": "npm:^22.3.0"
     "@angular/platform-browser": "npm:^22.3.0"
-    "@uppy/angular": "npm:^2.0.1"
-    "@uppy/core": "npm:^6.3.2"
-    "@uppy/dashboard": "npm:^6.0.3"
-    "@uppy/status-bar": "npm:^6.0.1"
-    "@uppy/tus": "npm:^6.0.1"
-    "@uppy/webcam": "npm:^6.0.3"
+    "@uppy/angular": "npm:*"
+    "@uppy/core": "npm:*"
+    "@uppy/dashboard": "npm:*"
+    "@uppy/status-bar": "npm:*"
+    "@uppy/tus": "npm:*"
+    "@uppy/webcam": "npm:*"
     rxjs: "npm:~7.8.0"
     tslib: "npm:^2.3.0"
     typescript: "npm:^6.0.3"
@@ -13212,12 +13212,12 @@ __metadata:
   dependencies:
     "@types/cors": "npm:^2.8.19"
     "@types/express-session": "npm:^1.19.0"
-    "@uppy/aws-s3": "npm:^6.3.1"
-    "@uppy/companion": "npm:^7.2.4"
-    "@uppy/core": "npm:^6.3.2"
-    "@uppy/dashboard": "npm:^6.0.3"
-    "@uppy/google-drive": "npm:^6.0.2"
-    "@uppy/webcam": "npm:^6.0.3"
+    "@uppy/aws-s3": "npm:*"
+    "@uppy/companion": "npm:*"
+    "@uppy/core": "npm:*"
+    "@uppy/dashboard": "npm:*"
+    "@uppy/google-drive": "npm:*"
+    "@uppy/webcam": "npm:*"
     body-parser: "npm:^2.4.0"
     cors: "npm:^2.8.5"
     express: "npm:^5.2.1"
@@ -13243,9 +13243,9 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "example-aws-php@workspace:examples/aws-php"
   dependencies:
-    "@uppy/aws-s3": "npm:^6.3.1"
-    "@uppy/core": "npm:^6.3.2"
-    "@uppy/dashboard": "npm:^6.0.3"
+    "@uppy/aws-s3": "npm:*"
+    "@uppy/core": "npm:*"
+    "@uppy/dashboard": "npm:*"
     esbuild: "npm:^0.28.1"
     uppy: "npm:*"
   languageName: unknown
@@ -13261,11 +13261,11 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "example-companion-custom-provider@workspace:examples/companion-custom-provider"
   dependencies:
-    "@uppy/companion": "npm:^7.2.4"
-    "@uppy/core": "npm:^6.3.2"
-    "@uppy/dashboard": "npm:^6.0.3"
-    "@uppy/google-drive": "npm:^6.0.2"
-    "@uppy/tus": "npm:^6.0.1"
+    "@uppy/companion": "npm:*"
+    "@uppy/core": "npm:*"
+    "@uppy/dashboard": "npm:*"
+    "@uppy/google-drive": "npm:*"
+    "@uppy/tus": "npm:*"
     body-parser: "npm:^2.4.0"
     express: "npm:^5.2.1"
     express-session: "npm:^1.15.6"
@@ -13279,10 +13279,10 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "example-companion-digitalocean-spaces@workspace:examples/companion-digitalocean-spaces"
   dependencies:
-    "@uppy/aws-s3": "npm:^6.3.1"
-    "@uppy/companion": "npm:^7.2.4"
-    "@uppy/core": "npm:^6.3.2"
-    "@uppy/dashboard": "npm:^6.0.3"
+    "@uppy/aws-s3": "npm:*"
+    "@uppy/companion": "npm:*"
+    "@uppy/core": "npm:*"
+    "@uppy/dashboard": "npm:*"
     body-parser: "npm:^2.4.0"
     express: "npm:^5.2.1"
     vite: "npm:^8.3.5"
@@ -13293,7 +13293,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "example-companion@workspace:examples/companion"
   dependencies:
-    "@uppy/companion": "npm:^7.2.4"
+    "@uppy/companion": "npm:*"
     body-parser: "npm:^2.4.0"
     express: "npm:^5.2.1"
     express-session: "npm:^1.15.6"
@@ -13312,12 +13312,12 @@ __metadata:
     "@types/node": "npm:^22.20.1"
     "@types/react": "npm:^19.3.0"
     "@types/react-dom": "npm:^19.3.0"
-    "@uppy/core": "npm:^6.3.2"
-    "@uppy/dashboard": "npm:^6.0.3"
-    "@uppy/react": "npm:^6.1.1"
-    "@uppy/transloadit": "npm:^6.1.0"
-    "@uppy/tus": "npm:^6.0.1"
-    "@uppy/xhr-upload": "npm:^6.0.1"
+    "@uppy/core": "npm:*"
+    "@uppy/dashboard": "npm:*"
+    "@uppy/react": "npm:*"
+    "@uppy/transloadit": "npm:*"
+    "@uppy/tus": "npm:*"
+    "@uppy/xhr-upload": "npm:*"
     next: "npm:^16.4.5"
     react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
@@ -13333,15 +13333,15 @@ __metadata:
     "@tailwindcss/vite": "npm:^4.3.3"
     "@types/react": "npm:^19.3.0"
     "@types/react-dom": "npm:^19.3.0"
-    "@uppy/core": "npm:^6.3.2"
-    "@uppy/google-drive-picker": "npm:^2.0.1"
-    "@uppy/google-photos-picker": "npm:^2.0.1"
-    "@uppy/image-editor": "npm:^5.0.1"
-    "@uppy/react": "npm:^6.1.1"
-    "@uppy/remote-sources": "npm:^4.0.0"
-    "@uppy/screen-capture": "npm:^6.0.3"
-    "@uppy/tus": "npm:^6.0.1"
-    "@uppy/webcam": "npm:^6.0.3"
+    "@uppy/core": "npm:*"
+    "@uppy/google-drive-picker": "npm:*"
+    "@uppy/google-photos-picker": "npm:*"
+    "@uppy/image-editor": "npm:*"
+    "@uppy/react": "npm:*"
+    "@uppy/remote-sources": "npm:*"
+    "@uppy/screen-capture": "npm:*"
+    "@uppy/tus": "npm:*"
+    "@uppy/webcam": "npm:*"
     "@vitejs/plugin-react": "npm:^6.1.2"
     "@vitest/browser-playwright": "npm:^5.1.1"
     msw: "npm:^3.0.3"
@@ -13370,12 +13370,12 @@ __metadata:
     "@types/express": "npm:^5.0.6"
     "@types/react": "npm:^19.3.0"
     "@types/react-dom": "npm:^19.3.0"
-    "@uppy/core": "npm:^6.3.2"
-    "@uppy/dashboard": "npm:^6.0.3"
-    "@uppy/react": "npm:^6.1.1"
-    "@uppy/transloadit": "npm:^6.1.0"
-    "@uppy/tus": "npm:^6.0.1"
-    "@uppy/xhr-upload": "npm:^6.0.1"
+    "@uppy/core": "npm:*"
+    "@uppy/dashboard": "npm:*"
+    "@uppy/react": "npm:*"
+    "@uppy/transloadit": "npm:*"
+    "@uppy/tus": "npm:*"
+    "@uppy/xhr-upload": "npm:*"
     express: "npm:^5.2.1"
     isbot: "npm:^5.1.40"
     react: "npm:^19.3.1"
@@ -13394,15 +13394,15 @@ __metadata:
     "@sveltejs/kit": "npm:^3.4.0"
     "@sveltejs/vite-plugin-svelte": "npm:^7.3.1"
     "@tailwindcss/vite": "npm:^4.3.3"
-    "@uppy/core": "npm:^6.3.2"
-    "@uppy/dashboard": "npm:^6.0.3"
-    "@uppy/image-editor": "npm:^5.0.1"
-    "@uppy/remote-sources": "npm:^4.0.0"
-    "@uppy/screen-capture": "npm:^6.0.3"
-    "@uppy/status-bar": "npm:^6.0.1"
-    "@uppy/svelte": "npm:^6.0.1"
-    "@uppy/tus": "npm:^6.0.1"
-    "@uppy/webcam": "npm:^6.0.3"
+    "@uppy/core": "npm:*"
+    "@uppy/dashboard": "npm:*"
+    "@uppy/image-editor": "npm:*"
+    "@uppy/remote-sources": "npm:*"
+    "@uppy/screen-capture": "npm:*"
+    "@uppy/status-bar": "npm:*"
+    "@uppy/svelte": "npm:*"
+    "@uppy/tus": "npm:*"
+    "@uppy/webcam": "npm:*"
     "@vitest/browser-playwright": "npm:^5.1.1"
     msw: "npm:^3.0.3"
     playwright: "npm:1.65.1"
@@ -13420,13 +13420,13 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "example-transloadit@workspace:examples/transloadit"
   dependencies:
-    "@uppy/core": "npm:^6.3.2"
-    "@uppy/dashboard": "npm:^6.0.3"
-    "@uppy/form": "npm:^6.0.0"
-    "@uppy/image-editor": "npm:^5.0.1"
-    "@uppy/remote-sources": "npm:^4.0.0"
-    "@uppy/transloadit": "npm:^6.1.0"
-    "@uppy/webcam": "npm:^6.0.3"
+    "@uppy/core": "npm:*"
+    "@uppy/dashboard": "npm:*"
+    "@uppy/form": "npm:*"
+    "@uppy/image-editor": "npm:*"
+    "@uppy/remote-sources": "npm:*"
+    "@uppy/transloadit": "npm:*"
+    "@uppy/webcam": "npm:*"
     he: "npm:^1.2.0"
     npm-run-all2: "npm:^9.0.4"
     vite: "npm:^8.3.5"
@@ -13438,13 +13438,13 @@ __metadata:
   resolution: "example-vue@workspace:examples/vue"
   dependencies:
     "@tailwindcss/vite": "npm:^4.3.3"
-    "@uppy/core": "npm:^6.3.2"
-    "@uppy/image-editor": "npm:^5.0.1"
-    "@uppy/remote-sources": "npm:^4.0.0"
-    "@uppy/screen-capture": "npm:^6.0.3"
-    "@uppy/tus": "npm:^6.0.1"
-    "@uppy/vue": "npm:^4.0.1"
-    "@uppy/webcam": "npm:^6.0.3"
+    "@uppy/core": "npm:*"
+    "@uppy/image-editor": "npm:*"
+    "@uppy/remote-sources": "npm:*"
+    "@uppy/screen-capture": "npm:*"
+    "@uppy/tus": "npm:*"
+    "@uppy/vue": "npm:*"
+    "@uppy/webcam": "npm:*"
     "@vitejs/plugin-vue": "npm:^6.0.11"
     "@vitest/browser-playwright": "npm:^5.1.1"
     msw: "npm:^3.0.3"
@@ -13463,9 +13463,9 @@ __metadata:
   dependencies:
     "@types/cors": "npm:^2.8.19"
     "@types/multer": "npm:^2.2.0"
-    "@uppy/core": "npm:^6.3.2"
-    "@uppy/dashboard": "npm:^6.0.3"
-    "@uppy/xhr-upload": "npm:^6.0.1"
+    "@uppy/core": "npm:*"
+    "@uppy/dashboard": "npm:*"
+    "@uppy/xhr-upload": "npm:*"
     cors: "npm:^2.8.5"
     express: "npm:^5.2.1"
     multer: "npm:^2.5.0"
@@ -13479,10 +13479,10 @@ __metadata:
   resolution: "example-xhr-node@workspace:examples/xhr-node"
   dependencies:
     "@types/formidable": "npm:^3.5.1"
-    "@uppy/core": "npm:^6.3.2"
-    "@uppy/dashboard": "npm:^6.0.3"
-    "@uppy/webcam": "npm:^6.0.3"
-    "@uppy/xhr-upload": "npm:^6.0.1"
+    "@uppy/core": "npm:*"
+    "@uppy/dashboard": "npm:*"
+    "@uppy/webcam": "npm:*"
+    "@uppy/xhr-upload": "npm:*"
     formidable: "npm:^3.2.4"
     npm-run-all2: "npm:^9.0.4"
     vite: "npm:^8.3.5"
@@ -13493,10 +13493,10 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "example-xhr-php@workspace:examples/xhr-php"
   dependencies:
-    "@uppy/core": "npm:^6.3.2"
-    "@uppy/dashboard": "npm:^6.0.3"
-    "@uppy/webcam": "npm:^6.0.3"
-    "@uppy/xhr-upload": "npm:^6.0.1"
+    "@uppy/core": "npm:*"
+    "@uppy/dashboard": "npm:*"
+    "@uppy/webcam": "npm:*"
+    "@uppy/xhr-upload": "npm:*"
     npm-run-all2: "npm:^9.0.4"
     vite: "npm:^8.3.5"
   languageName: unknown
@@ -13506,10 +13506,10 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "example-xhr-python@workspace:examples/xhr-python"
   dependencies:
-    "@uppy/core": "npm:^6.3.2"
-    "@uppy/dashboard": "npm:^6.0.3"
-    "@uppy/webcam": "npm:^6.0.3"
-    "@uppy/xhr-upload": "npm:^6.0.1"
+    "@uppy/core": "npm:*"
+    "@uppy/dashboard": "npm:*"
+    "@uppy/webcam": "npm:*"
+    "@uppy/xhr-upload": "npm:*"
     npm-run-all2: "npm:^9.0.4"
     vite: "npm:^8.3.5"
   languageName: unknown

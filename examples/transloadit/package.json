@@ -7,13 +7,13 @@
     "vite": "^8.3.5"
   },
   "dependencies": {
-    "@uppy/core": "^6.3.2",
-    "@uppy/dashboard": "^6.0.3",
-    "@uppy/form": "^6.0.0",
-    "@uppy/image-editor": "^5.0.1",
-    "@uppy/remote-sources": "^4.0.0",
-    "@uppy/transloadit": "^6.1.0",
-    "@uppy/webcam": "^6.0.3",
+    "@uppy/core": "*",
+    "@uppy/dashboard": "*",
+    "@uppy/form": "*",
+    "@uppy/image-editor": "*",
+    "@uppy/remote-sources": "*",
+    "@uppy/transloadit": "*",
+    "@uppy/webcam": "*",
     "he": "^1.2.0"
   },
   "private": true,

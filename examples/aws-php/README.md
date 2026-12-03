@@ -54,6 +54,8 @@ use Corepack, change that line to `npm run --silent outputBundle`. Then:
 COMPANION_AWS_BUCKET=… COMPANION_AWS_REGION=… npm start
 ```
 
+This installs the latest Uppy release from npm.
+
 You can use a different S3-compatible service like GCS by configuring that
 service in `~/.aws/config` and `~/.aws/credentials`, and then providing
 appropriate environment variables:

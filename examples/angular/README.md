@@ -35,4 +35,5 @@ npm install
 npm start
 ```
 
-`npm run build` writes a production build to `dist/`.
+This installs the latest Uppy release from npm. `npm run build` writes a
+production build to `dist/`.

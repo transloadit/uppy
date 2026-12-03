@@ -41,3 +41,5 @@ npm install
 cp .env.example .env
 npm start
 ```
+
+This installs the latest Uppy release from npm.

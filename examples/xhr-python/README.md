@@ -30,3 +30,5 @@ npm install
 npm run installPythonDeps
 npm start
 ```
+
+This installs the latest Uppy release from npm.

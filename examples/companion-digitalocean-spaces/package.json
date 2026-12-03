@@ -3,10 +3,10 @@
   "version": "0.0.0",
   "type": "module",
   "dependencies": {
-    "@uppy/aws-s3": "^6.3.1",
-    "@uppy/companion": "^7.2.4",
-    "@uppy/core": "^6.3.2",
-    "@uppy/dashboard": "^6.0.3",
+    "@uppy/aws-s3": "*",
+    "@uppy/companion": "*",
+    "@uppy/core": "*",
+    "@uppy/dashboard": "*",
     "body-parser": "^2.4.0"
   },
   "devDependencies": {

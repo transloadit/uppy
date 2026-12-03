@@ -13,21 +13,21 @@
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch"
   },
   "dependencies": {
-    "@uppy/core": "^6.3.2",
-    "@uppy/dashboard": "^6.0.3",
-    "@uppy/image-editor": "^5.0.1",
-    "@uppy/remote-sources": "^4.0.0",
-    "@uppy/screen-capture": "^6.0.3",
-    "@uppy/svelte": "^6.0.1",
-    "@uppy/tus": "^6.0.1",
-    "@uppy/webcam": "^6.0.3"
+    "@uppy/core": "*",
+    "@uppy/dashboard": "*",
+    "@uppy/image-editor": "*",
+    "@uppy/remote-sources": "*",
+    "@uppy/screen-capture": "*",
+    "@uppy/svelte": "*",
+    "@uppy/tus": "*",
+    "@uppy/webcam": "*"
   },
   "devDependencies": {
     "@sveltejs/adapter-auto": "^9.0.0",
     "@sveltejs/kit": "^3.4.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "@tailwindcss/vite": "^4.3.3",
-    "@uppy/status-bar": "^6.0.1",
+    "@uppy/status-bar": "*",
     "@vitest/browser-playwright": "^5.1.1",
     "msw": "^3.0.3",
     "playwright": "1.65.1",

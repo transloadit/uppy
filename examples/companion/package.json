@@ -3,7 +3,7 @@
   "type": "module",
   "version": "0.0.0",
   "dependencies": {
-    "@uppy/companion": "^7.2.4",
+    "@uppy/companion": "*",
     "body-parser": "^2.4.0",
     "express": "^5.2.1",
     "express-session": "^1.15.6",

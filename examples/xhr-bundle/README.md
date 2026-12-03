@@ -33,3 +33,5 @@ cd my-app
 npm install
 npm start
 ```
+
+This installs the latest Uppy release from npm.

@@ -10,12 +10,12 @@
   "dependencies": {
     "@tus/file-store": "^2.1.1",
     "@tus/server": "^2.4.5",
-    "@uppy/core": "^6.3.2",
-    "@uppy/dashboard": "^6.0.3",
-    "@uppy/react": "^6.1.1",
-    "@uppy/transloadit": "^6.1.0",
-    "@uppy/tus": "^6.0.1",
-    "@uppy/xhr-upload": "^6.0.1",
+    "@uppy/core": "*",
+    "@uppy/dashboard": "*",
+    "@uppy/react": "*",
+    "@uppy/transloadit": "*",
+    "@uppy/tus": "*",
+    "@uppy/xhr-upload": "*",
     "next": "^16.4.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

@@ -4,17 +4,17 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@uppy/core": "^6.3.2",
-    "@uppy/dashboard": "^6.0.3",
-    "@uppy/google-drive": "^6.0.2",
-    "@uppy/tus": "^6.0.1",
+    "@uppy/core": "*",
+    "@uppy/dashboard": "*",
+    "@uppy/google-drive": "*",
+    "@uppy/tus": "*",
     "preact": "^10.29.2"
   },
   "engines": {
     "node": ">=18.0.0"
   },
   "devDependencies": {
-    "@uppy/companion": "^7.2.4",
+    "@uppy/companion": "*",
     "body-parser": "^2.4.0",
     "express": "^5.2.1",
     "express-session": "^1.15.6",

@@ -10,13 +10,13 @@
     "preview": "vite preview --port 5050"
   },
   "dependencies": {
-    "@uppy/core": "^6.3.2",
-    "@uppy/image-editor": "^5.0.1",
-    "@uppy/remote-sources": "^4.0.0",
-    "@uppy/screen-capture": "^6.0.3",
-    "@uppy/tus": "^6.0.1",
-    "@uppy/vue": "^4.0.1",
-    "@uppy/webcam": "^6.0.3",
+    "@uppy/core": "*",
+    "@uppy/image-editor": "*",
+    "@uppy/remote-sources": "*",
+    "@uppy/screen-capture": "*",
+    "@uppy/tus": "*",
+    "@uppy/vue": "*",
+    "@uppy/webcam": "*",
     "vue": "^3.5.43"
   },
   "devDependencies": {
