@@ -2,7 +2,7 @@ name: Claude Code PR Review
 
 on:
   pull_request:
-    types: [opened, synchronize, ready_for_review]
+    types: [opened, ready_for_review]
   issue_comment:
     types: [created]
 
@@ -53,7 +53,7 @@ jobs:
     env:
       PR_NUMBER: ${{ needs.select-pr.outputs.number }}
     steps:
-      - name: Check for a completed review of this commit
+      - name: Select the current head for review
         id: check
         uses: actions/github-script@v9
         with:
@@ -62,26 +62,18 @@ jobs:
             const { data: pr } = await github.rest.pulls.get(params)
             if (pr.state !== 'open' || pr.draft || pr.user.type !== 'User' ||
                 pr.head.repo?.full_name !== pr.base.repo.full_name) return
-            let firstReview = context.eventName !== 'issue_comment'
-            if (firstReview) {
+            if (context.eventName === 'pull_request') {
               for await (const { data } of github.paginate.iterator(github.rest.pulls.listReviews, params)) {
-                const completed = data.filter(review => review.user?.login === 'github-actions[bot]' &&
-                  review.state === 'COMMENTED' && review.body?.startsWith('<!-- uppy-claude-review -->'))
-                if (completed.some(review => review.commit_id === pr.head.sha)) return
-                if (completed.length) firstReview = false
+                if (data.some(review => review.state === 'COMMENTED' &&
+                    (review.user?.login === 'claude[bot]' || (review.user?.login === 'github-actions[bot]' &&
+                     review.body?.startsWith('<!-- uppy-claude-review -->'))))) return
               }
-            }
-            // Older Claude reviews may only have a conversation comment with no commit ID.
-            if (firstReview) {
+              // The plugin’s --comment mode posts clean reviews as conversation comments.
               const issue = { ...context.repo, issue_number: pr.number }
               for await (const { data } of github.paginate.iterator(github.rest.issues.listComments, issue)) {
-                if (data.some(comment => comment.user?.login === 'claude[bot]')) {
-                  firstReview = false
-                  break
-                }
+                if (data.some(comment => comment.user?.login === 'claude[bot]')) return
               }
             }
-            core.setOutput('first', firstReview)
             core.setOutput('sha', pr.head.sha)
 
       - uses: actions/checkout@v7
@@ -102,9 +94,9 @@ jobs:
             issues: read
           plugin_marketplaces: https://github.com/anthropics/claude-plugins-official.git
           plugins: code-review@claude-plugins-official
-          # The official command skips PRs Claude has commented on. Review updates directly.
+          # The official command skips PRs Claude has commented on. Handle manual requests directly.
           prompt: >-
-            ${{ steps.check.outputs.first == 'true' && '/code-review:code-review' || 'Review the current PR diff for concrete bugs and violations of repository instructions, even if it has earlier reviews.' }}
+            ${{ github.event_name == 'pull_request' && '/code-review:code-review' || 'Review the current PR diff for concrete bugs and violations of repository instructions, even if it has earlier reviews.' }}
             ${{ github.server_url }}/${{ github.repository }}/pull/${{ env.PR_NUMBER }}
             at commit ${{ steps.check.outputs.sha }}.
             Return the review as structured output. Mark reviewed true only after completing the review.
