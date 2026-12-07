@@ -20,28 +20,31 @@ Supabase Storage walkthrough, see
 ## Paste this into your AI builder
 
 Paste this prompt into Lovable, Bolt, or v0 to steer generated upload code
-toward current Uppy 6 imports and direct Supabase Storage uploads:
+toward current Uppy imports and direct Supabase Storage uploads:
 
 ```text
-Add direct browser file uploads to Supabase Storage using Uppy 6, following
-https://uppy.io/docs/guides/supabase-storage/:
+Add direct browser file uploads to Supabase Storage using the latest Uppy
+packages, following https://uppy.io/docs/guides/supabase-storage/:
 
 1. Install `@uppy/core`, `@uppy/dashboard`, `@uppy/tus`, `@uppy/react`, and
    `@uppy/compressor` (plus `@supabase/supabase-js` if not already installed).
-2. Upload straight from the browser to Supabase Storage's Tus endpoint
+2. Create `new Uppy({ id: 'supabase-uploads-' + userId })` and upload straight
+   from the browser to Supabase Storage's Tus endpoint
    (`https://<project-ref>.storage.supabase.co/storage/v1/upload/resumable`)
    with `chunkSize: 6 * 1024 * 1024`, `uploadDataDuringCreation: true`,
-   `removeFingerprintOnSuccess: true`,
-   `allowedMetaFields: ['bucketName', 'objectName', 'contentType']`, and the
-   signed-in user's access token from `supabase.auth.getSession()` in
-   `onBeforeRequest`. On `file-added`, set `file.meta` with
-   `bucketName: 'uploads'`, `objectName` set to `<user-id>/<uuid>` (using
-   `crypto.randomUUID()`), and `contentType: file.type || 'application/octet-stream'`.
-   Do not proxy file bytes through an API route, Server Action, or edge
-   function, and never put a secret or `service_role` key in client code.
-3. Add a Supabase Storage `INSERT` policy on `storage.objects` for
-   `authenticated` users scoped to their own folder:
-   `(storage.foldername(name))[1] = (select auth.uid()::text)`.
+   `removeFingerprintOnSuccess: true`, and
+   `allowedMetaFields: ['bucketName', 'objectName', 'contentType']`. In
+   `onBeforeRequest`, call `supabase.auth.getSession()`, verify the session
+   matches `userId`, and call
+   `req.setHeader('Authorization', 'Bearer ' + session.access_token)`. On
+   `file-added`, set `file.meta` with `bucketName: 'uploads'`, `objectName` set
+   to `<user-id>/<uuid>` (using `crypto.randomUUID()`), and
+   `contentType: file.type || 'application/octet-stream'`. Do not proxy file
+   bytes through an API route, Server Action, or edge function, and never put a
+   secret or `service_role` key in client code.
+3. Create a private bucket named `uploads` and add a Supabase Storage `INSERT`
+   policy on `storage.objects` for `authenticated` users with
+   `with check (bucket_id = 'uploads' and (storage.foldername(name))[1] = (select auth.uid()::text))`.
 4. Render the UI with `import Dashboard from '@uppy/react/dashboard'` (never
    `{ Dashboard } from '@uppy/react'`). Import CSS from
    `@uppy/core/css/style.min.css` and `@uppy/dashboard/css/style.min.css`
@@ -102,8 +105,8 @@ refresh, per-user instance IDs, unique object paths, and pause/resume testing.
 
 ## Fix 3: Shrink large phone photos before upload
 
-Phone cameras routinely produce 5–15 MB images that stall on mobile connections
-or hit bucket limits. Add [`@uppy/compressor`](/docs/compressor) to resize and
+Phone cameras produce multi-megabyte photos that stall on mobile connections or
+hit bucket limits. Add [`@uppy/compressor`](/docs/compressor) to resize and
 re-encode images in the browser before upload:
 
 ```ts
@@ -118,9 +121,8 @@ uppy.use(Compressor, {
 
 Passing `convertSize: Infinity` prevents `@uppy/compressor` from converting PNGs
 over 5 MB to JPEG, so the file’s MIME type stays aligned with the `contentType`
-metadata sent to Supabase Storage (if you do convert formats, read the updated
-type from `uppy.getFile(file.id).type` before upload). See
-[`@uppy/compressor`](/docs/compressor) for all options.
+metadata sent to Supabase Storage. See [`@uppy/compressor`](/docs/compressor)
+for all options.
 
 ## Minimal React component
 
@@ -132,8 +134,8 @@ npm install @uppy/core @uppy/dashboard @uppy/tus @uppy/react @uppy/compressor @s
 ```
 
 Render this component once the user is signed in (`'use client'` is required in
-v0 and Next.js App Router, and harmless in Vite apps from Lovable or Bolt). You
-can chain
+v0 and Next.js App Router, and ignored by Vite in Lovable or Bolt). You can
+chain
 `.use(Compressor, { maxWidth: 2048, quality: 0.8, convertSize: Infinity })` on
 the same instance.
 
@@ -210,11 +212,11 @@ for large files.
 
 ## Related guides
 
-- [Resumable uploads to Supabase Storage](./supabase-storage.md) — complete
+- [Resumable uploads to Supabase Storage](./supabase-storage.md): complete
   bucket, token refresh, and pause/resume setup.
-- [`@uppy/compressor`](/docs/compressor) — client-side image compression and
+- [`@uppy/compressor`](/docs/compressor): client-side image compression and
   resizing.
-- [`@uppy/tus`](/docs/tus) — resumable upload protocol and plugin options.
-- [Next.js uploads to S3 or Cloudflare R2](./nextjs-s3.md) — direct browser
+- [`@uppy/tus`](/docs/tus): resumable upload protocol and plugin options.
+- [Next.js uploads to S3 or Cloudflare R2](./nextjs-s3.md): direct browser
   uploads with presigned URLs if you store files in S3 or R2 instead of Supabase
   Storage.
