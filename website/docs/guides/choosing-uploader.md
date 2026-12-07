@@ -36,6 +36,9 @@ and server integration to work. You can checkout the client and server
 language. You can store files on the Tus server itself, but you can also use
 service integrations (such as S3) to store files externally.
 
+In a web app, use [`@uppy/tus`][]. It wraps [`tus-js-client`][] and adds file
+selection, restrictions, retries, and pause/resume.
+
 If you want reliable, resumable uploads: use [`@uppy/tus`][] to connect to your
 Tus server in a few lines of code.
 
@@ -89,3 +92,4 @@ For Vercel Blob, see [Direct uploads to Vercel Blob with Next.js](./vercel-blob.
 [`@uppy/xhr-upload`]: /docs/xhr-upload
 [tus]: https://tus.io/
 [tus-implementations]: https://tus.io/implementations.html
+[`tus-js-client`]: https://github.com/tus/tus-js-client
