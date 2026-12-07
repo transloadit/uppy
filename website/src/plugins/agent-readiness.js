@@ -29,6 +29,10 @@ const COMMON_TASKS = [
     task: 'Upload from the browser straight to S3 or Cloudflare R2 with presigned URLs.',
   },
   {
+    route: '/docs/guides/cloudflare-r2-s3-multipart',
+    task: 'Upload large files straight to Cloudflare R2 or AWS S3 with multipart uploads and no Companion server.',
+  },
+  {
     route: '/docs/guides/supabase-storage',
     task: '`@uppy/tus` sends each request with the user’s Supabase access token, so Storage policies apply.',
   },
@@ -43,6 +47,10 @@ const COMMON_TASKS = [
   {
     route: '/docs/guides/building-your-own-ui-with-uppy',
     task: 'Build a custom upload UI with headless components and hooks.',
+  },
+  {
+    route: '/docs/guides/headless-tailwind-shadcn',
+    task: 'Build a custom Tailwind CSS and shadcn/ui upload UI with headless components and hooks.',
   },
   {
     route: '/docs/compressor',
