@@ -60,7 +60,7 @@ packages, following https://uppy.io/docs/guides/supabase-storage/:
    keep the `contentType` sent to Supabase Storage).
 ```
 
-## Fix 1: Add the Storage INSERT policy
+## Fix 1: add the Storage INSERT policy
 
 Supabase enables row-level security on `storage.objects` by default, so browser
 uploads fail with `403 new row violates row-level security policy` until you
@@ -83,7 +83,7 @@ links if users need to view uploaded files. See
 [Resumable uploads to Supabase Storage](./supabase-storage.md) for the complete
 bucket and uploader setup.
 
-## Fix 2: Upload straight to Storage (bypass function limits)
+## Fix 2: upload straight to Storage (bypass function limits)
 
 Generated apps often send files to a Next.js API route, Server Action, or edge
 function that forwards them to storage. Serverless hosts enforce request
@@ -103,7 +103,7 @@ that cannot exceed 50 MB on the Free plan. See
 [Resumable uploads to Supabase Storage](./supabase-storage.md) for session
 refresh, per-user instance IDs, unique object paths, and pause/resume testing.
 
-## Fix 3: Shrink large phone photos before upload
+## Fix 3: shrink large phone photos before upload
 
 Phone cameras produce multi-megabyte photos that stall on mobile connections or
 hit bucket limits. Add [`@uppy/compressor`](/docs/compressor) to resize and
@@ -120,7 +120,7 @@ uppy.use(Compressor, {
 ```
 
 Passing `convertSize: Infinity` prevents `@uppy/compressor` from converting PNGs
-over 5 MB to JPEG, so the file’s MIME type stays aligned with the `contentType`
+over 5 MB to JPEG, so the file’s MIME type still matches the `contentType`
 metadata sent to Supabase Storage. See [`@uppy/compressor`](/docs/compressor)
 for all options.
 
@@ -188,15 +188,15 @@ export function SupabaseUploader({ supabase, projectRef, userId }: Props) {
 Pass a stable (for example module-level) `supabase` client prop so parent
 re-renders do not re-run `useEffect` and cancel active uploads.
 
-Watch out for stale options when an AI builder pulls from older Uppy examples:
+AI builders often pull stale options from older Uppy examples:
 
-- **CSS imports:** use `@uppy/core/css/style.min.css` and
+- CSS imports: use `@uppy/core/css/style.min.css` and
   `@uppy/dashboard/css/style.min.css`. Do not copy legacy `/dist/` paths such as
   `@uppy/core/dist/style.min.css`, which are not exported in Uppy 6.
-- **Dashboard import:** use `import Dashboard from '@uppy/react/dashboard'`, not
+- Dashboard import: use `import Dashboard from '@uppy/react/dashboard'`, not
   `import { Dashboard } from '@uppy/react'`, and install `@uppy/dashboard` as a
   peer dependency.
-- **Progress details prop:** `<Dashboard />` uses `hideProgressDetails` (default
+- Progress details prop: `<Dashboard />` uses `hideProgressDetails` (default
   `false`, which shows remaining size and time). Do not copy
   `showProgressDetails: true` from older snippets. That option belongs only to
   standalone [`@uppy/status-bar`](/docs/status-bar).
