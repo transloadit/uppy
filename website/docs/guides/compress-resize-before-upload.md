@@ -5,7 +5,7 @@ description: Resize and compress images in the browser before upload with @uppy/
 
 # Compress and resize images before upload
 
-Modern phone cameras routinely produce 5–15 MB photos at 4000+ pixels wide.
+Modern phone cameras routinely produce 5 to 15 MB photos at 4000+ pixels wide.
 Adding [`@uppy/compressor`](/docs/compressor) to Uppy resizes and re-encodes
 images in the browser before bytes hit your network or object storage, without
 requiring `@uppy/dashboard`.
@@ -91,18 +91,18 @@ for a complete server handler, and
 [Bucket and CORS setup](/docs/aws-s3#bucket-and-cors-setup) for the required
 bucket CORS configuration.
 
-Key options passed through to Compressor.js:
+Common options passed through to Compressor.js:
 
-- **`maxWidth` / `maxHeight`** (default `Infinity`): shrinks images that exceed
-  the limit while preserving aspect ratio and leaving smaller images untouched.
-- **`quality`** (default `0.6`): applies to `image/jpeg` and `image/webp`. A
-  value around `0.75`–`0.85` is a practical starting point for user photos; test
+- `maxWidth` / `maxHeight` (default `Infinity`): shrinks images that exceed the
+  limit while preserving aspect ratio and leaving smaller images untouched.
+- `quality` (default `0.6`): applies to `image/jpeg` and `image/webp`. A value
+  between `0.75` and `0.85` is a practical starting point for user photos; test
   with your own images to pick the right trade-off between visual fidelity and
   file size.
-- **`checkOrientation`** (default `true`): auto-rotates JPEGs using their EXIF
+- `checkOrientation` (default `true`): auto-rotates JPEGs using their EXIF
   orientation tag so phone photos upload right-side up.
-- **`convertSize`** (default `5000000`, 5 MB): PNGs larger than 5 MB are
-  converted to JPEG by default (`convertTypes: ['image/png']`). Set
+- `convertSize` (default `5000000`, 5 MB): PNGs larger than 5 MB are converted
+  to JPEG by default (`convertTypes: ['image/png']`). Set
   `convertSize: Infinity` if you need to keep PNG transparency.
 
 `@uppy/compressor` runs automatically when `uppy.upload()` is called and emits
@@ -110,8 +110,8 @@ Key options passed through to Compressor.js:
 
 ## Prevent memory crashes on large photo batches
 
-If your app crashes or reloads the tab when a user selects 4–5 large phone
-photos at once, lower `limit`:
+If your app crashes or reloads the tab when a user selects four or five large
+phone photos at once, lower `limit`:
 
 ```ts
 uppy.use(Compressor, {
@@ -121,12 +121,12 @@ uppy.use(Compressor, {
 })
 ```
 
-`@uppy/compressor` compresses up to **10 images in parallel by default**
+`@uppy/compressor` compresses up to 10 images in parallel by default
 (`limit: 10`). For each active job, the browser decodes the full source image
 into an uncompressed RGBA bitmap in memory (roughly 48 MB for a single
 12-megapixel 4000 × 3000 photo) and allocates a `<canvas>` for the output image
-plus encoding buffers. Running 4–5 of those jobs at the same time can exhaust
-tab memory on iOS Safari and other mobile browsers.
+plus encoding buffers. Running four or five of those jobs at the same time can
+exhaust tab memory on iOS Safari and other mobile browsers.
 
 Setting `limit: 2` (or `limit: 1` for mobile-heavy flows) keeps peak memory
 bounded while photos compress one or two at a time before upload.
@@ -274,7 +274,7 @@ When `uppy.upload()` runs, Uppy executes three stages in order:
 Uppy stores `#preProcessors` in a `Set` and awaits each function sequentially in
 insertion order. If you combine `@uppy/compressor` with another preprocessor
 (such as a custom format converter or watermark plugin), register that
-preprocessor with `.use(...)` or `uppy.addPreProcessor(...)` **before**
+preprocessor with `.use(...)` or `uppy.addPreProcessor(...)` before
 `.use(Compressor)` so `@uppy/compressor` receives the transformed file.
 
 ## When you get the original file back
@@ -284,23 +284,23 @@ In several cases Uppy uploads the original file unchanged (see
 [When you get the original file back](/docs/compressor#when-you-get-the-original-file-back)
 in the Compressor reference):
 
-- **`strict: true` (the default):** When the compressed output is larger than
-  the original, Compressor.js silently returns the original file, provided
+- `strict: true` (the default): when the compressed output is larger than the
+  original, Compressor.js silently returns the original file, provided
   `retainExif` is `false`, `mimeType` is unchanged, and none of these dimension
   overrides apply: `maxWidth` or `maxHeight` smaller than the image’s natural
   dimensions, or `width`, `height`, `minWidth`, or `minHeight` larger than its
   natural dimensions. Downscaling with `width` or `height` alone does not bypass
   this guard.
-- **Canvas failure:** If `canvas.toBlob` returns `null`, Compressor.js returns
-  the original file regardless of `strict`.
-- **Unsupported formats:** Formats the browser cannot decode natively (such as
-  HEIC in browsers without native HEIC support) cause Compressor.js to throw.
+- Canvas failure: if `canvas.toBlob` returns `null`, Compressor.js returns the
+  original file regardless of `strict`.
+- Unsupported formats: formats the browser cannot decode natively (such as HEIC
+  in browsers without native HEIC support) cause Compressor.js to throw.
   `@uppy/compressor` catches the error, logs a warning, and leaves the original
   file in the upload.
-- **Remote files:** Files imported through [Companion](/docs/companion)
+- Remote files: files imported through [Companion](/docs/companion)
   (`file.isRemote`) are skipped because their bytes never pass through the
   browser.
-- **Non-image files:** Any file whose MIME type does not start with `image/` is
+- Non-image files: any file whose MIME type does not start with `image/` is
   skipped.
 
 `compressor:complete` includes files where Compressor.js resolved with the
@@ -318,14 +318,14 @@ server or processing pipeline.
 ## `@uppy/compressor` vs. `browser-image-compression`
 
 [`browser-image-compression`](https://www.npmjs.com/package/browser-image-compression)
-is a standalone library rather than an uploader. Choose based on how much upload
-infrastructure your app needs:
+compresses images on its own and does not handle uploads. Choose based on how
+much upload infrastructure your app needs:
 
-- **Use `browser-image-compression` on its own** when you have a single-file
-  form posting to an existing `fetch()` endpoint, want built-in Web Worker
-  offloading (`useWebWorker: true`), or want iterative re-encoding toward a
-  target byte cap (`maxSizeMB`) without adopting an upload manager.
-- **Use `@uppy/compressor` inside Uppy** when you already want Uppy’s upload
+- Use `browser-image-compression` on its own when you have a single-file form
+  posting to an existing `fetch()` endpoint, want built-in Web Worker offloading
+  (`useWebWorker: true`), or want iterative re-encoding toward a target byte cap
+  (`maxSizeMB`) without adopting an upload manager.
+- Use `@uppy/compressor` inside Uppy when you already want Uppy’s upload
   pipeline: resumable transfers with [`@uppy/tus`](/docs/tus), direct presigned
   and multipart uploads to S3 or R2 with [`@uppy/aws-s3`](/docs/aws-s3),
   multi-file queues with per-file progress, restrictions, or interactive

@@ -9,13 +9,13 @@ You do not need `@uppy/dashboard` to use Uppy. `@uppy/core` manages file state,
 restrictions, preprocessing, and retries on its own, and `@uppy/react` gives you
 two ways to put a Tailwind CSS or `shadcn/ui` interface on top of it:
 
-- **Option A: Style Uppy’s headless components** (`Dropzone`, `FilesList`,
+- Option A: style Uppy’s headless components (`Dropzone`, `FilesList`,
   `UploadButton`) using `data-uppy-element` and `data-state` attributes.
-- **Option B: Write your own Tailwind and `shadcn/ui` markup** using Uppy’s
-  React hooks (`UppyContextProvider`, `useDropzone`, `useUppyContext`,
+- Option B: write your own Tailwind and `shadcn/ui` markup using Uppy’s React
+  hooks (`UppyContextProvider`, `useDropzone`, `useUppyContext`,
   `useUppyState`, `useUppyEvent`).
 
-Neither approach installs `@uppy/dashboard` or loads Dashboard styles.
+Neither installs `@uppy/dashboard` or its stylesheet.
 
 ## Install
 
@@ -57,7 +57,7 @@ timer, so React StrictMode’s double-invoked initializer leaks the discarded
 instance. In Next.js App Router, add `'use client'` at the top of any component
 that creates or uses an `Uppy` instance.
 
-## Option A: Style Uppy’s headless components
+## Option A: style Uppy’s headless components
 
 Wrap `Dropzone`, `FilesList` (or `FilesGrid`), and `UploadButton` inside
 `UppyContextProvider`. Each component exposes stable `data-uppy-element`
@@ -73,26 +73,25 @@ attributes, and `UploadButton` exposes `data-state` on its action buttons:
 | `<UploadButton />` pause/resume button (resumable only)    | `pause-button`      | `uploading`, `paused`                                       |
 | `<UploadButton />` cancel button                           | `cancel-button`     | `uploading`, `paused`                                       |
 
-One nuance with `data-state`: Uppy’s context adapter sets `complete` whenever
-the `complete` event fires with at least one successful or failed file, whereas
-`error` only reflects global Uppy `error` events (not per-file `upload-error`
-events). In addition, clicking the built-in `<UploadButton />` only calls
-`uppy.upload()` when `data-state` is `ready`, so it is a no-op outside `ready`
-and does not retry failed files on its own. Keep that in mind when styling
-`[data-state='complete']`, or use Option B when you want a dedicated retry state
-driven by per-file `file.error`.
+Uppy’s context adapter sets `data-state="complete"` whenever the `complete`
+event fires with at least one successful or failed file, whereas `error` only
+reflects global Uppy `error` events (not per-file `upload-error` events).
+Clicking the built-in `<UploadButton />` also only calls `uppy.upload()` when
+`data-state` is `ready`, so it does nothing in other states and does not retry
+failed files on its own. Style `[data-state='complete']` accordingly, or use
+Option B when you want a dedicated retry state driven by per-file `file.error`.
 
 `@uppy/react/css/style.css` (note that `@uppy/react` has no `.min.css` export)
 provides baseline styles prefixed with `uppy:` inside CSS `@layer` rules so they
 do not reset the rest of your app. Importing it is optional:
 
-- **Import `@uppy/react/css/style.css`** when you want working defaults and only
+- Import `@uppy/react/css/style.css` when you want working defaults and only
   want to override specific colors, borders, or state styles. In Tailwind v4,
   Uppy’s defaults sit inside `@layer utilities`, so include `:hover` overrides
   when replacing default button colors like `uppy:hover:bg-blue-600`.
-- **Omit `@uppy/react/css/style.css`** when you want full control over every
-  rule. If you omit it with `<Dropzone />`, hide its internal file input
-  yourself (`[data-uppy-element='dropzone'] input[type='file'] { display: none; }`),
+- Omit `@uppy/react/css/style.css` when you want full control over every rule.
+  If you omit it with `<Dropzone />`, hide its internal file input yourself
+  (`[data-uppy-element='dropzone'] input[type='file'] { display: none; }`),
   because the built-in `uppy:hidden` utility will not be loaded.
 
 The example below points `@uppy/tus` at the public tus demo server
@@ -193,7 +192,7 @@ Tailwind arbitrary selectors:
 }
 ```
 
-## Option B: Copy-paste shadcn/ui uploader with hooks
+## Option B: copy-paste shadcn/ui uploader with hooks
 
 When you want full control over DOM structure, accessibility labels, icons,
 per-file retry states, and `shadcn/ui` primitives, skip the headless components
