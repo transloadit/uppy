@@ -18,7 +18,9 @@
     "ajax",
     "fetch",
     "uppy",
-    "uppy-plugin"
+    "uppy-plugin",
+    "multipart form",
+    "php"
   ],
   "homepage": "https://uppy.io",
   "bugs": {

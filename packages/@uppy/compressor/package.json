@@ -1,6 +1,6 @@
 {
   "name": "@uppy/compressor",
-  "description": "Uppy plugin that compresses images before upload, saving up to 60% in size",
+  "description": "Compress, resize and convert images in the browser before upload (JPEG, PNG, WebP), using Compressor.js.",
   "version": "4.0.1",
   "license": "MIT",
   "keywords": [
@@ -8,7 +8,10 @@
     "uppy",
     "uppy-plugin",
     "compress",
-    "image compression"
+    "image compression",
+    "resize",
+    "client-side",
+    "webp"
   ],
   "type": "module",
   "homepage": "https://uppy.io",

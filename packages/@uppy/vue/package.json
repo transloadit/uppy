@@ -1,5 +1,6 @@
 {
   "name": "@uppy/vue",
+  "description": "Vue components and composables for Uppy, the open source file uploader.",
   "version": "4.0.1",
   "license": "MIT",
   "type": "module",
@@ -12,6 +13,13 @@
     "typecheck": "tsc --build",
     "test": "vitest run --silent='passed-only'"
   },
+  "keywords": [
+    "file uploader",
+    "uppy",
+    "uppy-plugin",
+    "vue",
+    "vue3"
+  ],
   "files": [
     "src",
     "lib",
