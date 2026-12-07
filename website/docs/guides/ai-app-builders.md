@@ -37,27 +37,36 @@ packages, following https://uppy.io/docs/guides/supabase-storage/:
    `onBeforeRequest`, call `supabase.auth.getSession()`, verify the session
    matches `userId`, and call
    `req.setHeader('Authorization', 'Bearer ' + session.access_token)`. On
-   `file-added`, set `file.meta` with `bucketName: 'uploads'`, `objectName` set
-   to `<user-id>/<uuid>` (using `crypto.randomUUID()`), and
-   `contentType: file.type || 'application/octet-stream'`. Do not proxy file
-   bytes through an API route, Server Action, or edge function, and never put a
-   secret or `service_role` key in client code.
+   `file-added`, call
+   `uppy.setFileMeta(file.id, { bucketName: 'uploads', objectName: userId + '/' + crypto.randomUUID(), contentType: file.type || 'application/octet-stream' })`
+   (never overwrite `file.meta` directly, which wipes `file.meta.name` and
+   breaks `@uppy/compressor`). Do not proxy file bytes through an API route,
+   Server Action, or edge function, and never put a secret or `service_role`
+   key in client code.
 3. Create a private bucket named `uploads` and add a Supabase Storage `INSERT`
    policy on `storage.objects` for `authenticated` users with
-   `with check (bucket_id = 'uploads' and (storage.foldername(name))[1] = (select auth.uid()::text))`.
+   `with check (bucket_id = 'uploads' and (storage.foldername(name))[1] = (select auth.uid()::text))`
+   (reading files back from a private bucket also needs a `SELECT` policy, and
+   `x-upsert: true` needs `UPDATE` and `SELECT` policies).
 4. Render the UI with `import Dashboard from '@uppy/react/dashboard'` (never
    `{ Dashboard } from '@uppy/react'`). Import CSS from
    `@uppy/core/css/style.min.css` and `@uppy/dashboard/css/style.min.css`
    (never `/dist/` paths).
 5. Use a React StrictMode-safe lifecycle: store the Uppy instance in
    `useState<Uppy | null>(null)`, create it in `useEffect`, and return
-   `() => instance.destroy()`. Include `'use client'` at the top of the file
-   in Next.js / v0 apps.
+   `() => instance.destroy()`. Pass `userId` from parent auth state (or if you
+   call `supabase.auth.getSession()` asynchronously inside `useEffect`, guard
+   it with a `cancelled` flag and destroy any instance created after cleanup).
+   Include `'use client'` at the top of the file in Next.js / v0 apps.
 6. If configuring progress details on `<Dashboard />`, use
    `hideProgressDetails` (not `showProgressDetails`).
 7. Compress images before upload with `@uppy/compressor` (for example
-   `maxWidth: 2048`, `quality: 0.8`, and `convertSize: Infinity` so large PNGs
-   keep the `contentType` sent to Supabase Storage).
+   `maxWidth: 2048` and `quality: 0.8`) and sync `contentType` on
+   `preprocess-complete` (`if (file) uppy.setFileMeta(file.id, { contentType: file.type || 'application/octet-stream' })`)
+   because `@uppy/compressor` updates `file.type` when formats change (such as
+   >5 MB PNGs converting to JPEG or `canvas.toBlob` falling back to
+   `image/png` for Safari HEIC, GIF, BMP, SVG, or AVIF) without updating
+   `file.meta.contentType`.
 ```
 
 ## Fix 1: add the Storage INSERT policy
@@ -115,14 +124,24 @@ import Compressor from '@uppy/compressor'
 uppy.use(Compressor, {
   maxWidth: 2048,
   quality: 0.8,
-  convertSize: Infinity,
+})
+
+uppy.on('preprocess-complete', (file) => {
+  if (file) {
+    uppy.setFileMeta(file.id, {
+      contentType: file.type || 'application/octet-stream',
+    })
+  }
 })
 ```
 
-Passing `convertSize: Infinity` prevents `@uppy/compressor` from converting PNGs
-over 5 MB to JPEG, so the file’s MIME type still matches the `contentType`
-metadata sent to Supabase Storage. See [`@uppy/compressor`](/docs/compressor)
-for all options.
+Syncing `file.meta.contentType` on `preprocess-complete` keeps the MIME type
+sent to Supabase Storage accurate after compression. `@uppy/compressor` updates
+`file.type` when an image changes format—for example when PNGs over 5 MB convert
+to JPEG or when `canvas.toBlob` falls back to `image/png` for formats such as
+Safari HEIC, GIF, BMP, SVG, or AVIF—but it does not update
+`file.meta.contentType`. See [`@uppy/compressor`](/docs/compressor) for all
+options.
 
 ## Minimal React component
 
@@ -135,9 +154,7 @@ npm install @uppy/core @uppy/dashboard @uppy/tus @uppy/react @uppy/compressor @s
 
 Render this component once the user is signed in (`'use client'` is required in
 v0 and Next.js App Router, and ignored by Vite in Lovable or Bolt). You can
-chain
-`.use(Compressor, { maxWidth: 2048, quality: 0.8, convertSize: Infinity })` on
-the same instance.
+chain `.use(Compressor, { maxWidth: 2048, quality: 0.8 })` on the same instance.
 
 ```tsx
 'use client'
@@ -177,11 +194,20 @@ export function SupabaseUploader({ supabase, projectRef, userId }: Props) {
         contentType: file.type || 'application/octet-stream',
       })
     })
+    instance.on('preprocess-complete', (file) => {
+      if (file) {
+        instance.setFileMeta(file.id, {
+          contentType: file.type || 'application/octet-stream',
+        })
+      }
+    })
     setUppy(instance)
     return () => instance.destroy()
   }, [supabase, projectRef, userId])
 
-  return uppy ? <Dashboard uppy={uppy} /> : null
+  return uppy ? (
+    <Dashboard key={`${projectRef}:${userId}`} uppy={uppy} />
+  ) : null
 }
 ```
 
