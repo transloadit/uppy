@@ -734,7 +734,7 @@ module.exports = function agentReadiness(context) {
         'Uppy is MIT licensed and works without any paid service.',
         '',
         '`@uppy/aws-s3` is the uploader for S3 and S3-compatible storage.',
-        '`@uppy/s3` (experimental) only browses and imports from a bucket.',
+        '`@uppy/s3` (experimental) browses, imports, and optionally manages files in a bucket; it is not an uploader.',
         '',
         'Agent Skill: install it with `npx -y skills add transloadit/uppy`, or',
         `fetch the [skills index](${site}${WELL_KNOWN_SKILLS}/index.json).`,

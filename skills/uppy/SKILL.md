@@ -23,8 +23,9 @@ Pick one uploader:
 | Upload and process (resize, transcode, thumbnails) via a host | `@uppy/transloadit` |
 
 - `@uppy/aws-s3` is the uploader for S3 and S3-compatible storage. `@uppy/s3`
-  (experimental) only browses and imports existing files from a bucket. Do not
-  install `@uppy/s3` when you want to upload.
+  (experimental) browses, imports, and optionally manages existing files in a
+  bucket; it is not an uploader. Do not install `@uppy/s3` when you want to
+  upload.
 - `@uppy/aws-s3-multipart` is gone. Multipart is built into `@uppy/aws-s3` and
   kicks in automatically for files larger than 100 MiB (`shouldUseMultipart`).
 - One core: `@uppy/utils`, `@uppy/store-default`, `@uppy/companion-client`, and
@@ -77,18 +78,18 @@ const uppy = new Uppy()
 ## Framework lifecycle
 
 - Always `new Uppy()`, never `Uppy()`.
-- Never construct `new Uppy()` in a React render body. Use a lazy initializer:
-  `const [uppy] = useState(() => new Uppy())` or `useState(createUppy)`.
+- Never construct `new Uppy()` in a React render body or a lazy `useState`
+  initializer: `new Uppy()` attaches `window` listeners and a timer, so React
+  StrictMode’s double-invoked initializer leaks the discarded instance. Create
+  the instance inside `useEffect`, store it in `useState<Uppy | null>(null)`,
+  and return `() => instance.destroy()` (or lift a long-lived instance to a
+  module or provider).
 - Mark Next.js App Router components that touch Uppy with `'use client'`.
 - Change options on a live instance with `uppy.setOptions({...})` or
   `uppy.getPlugin('Tus')?.setOptions({...})` instead of recreating it.
-- Clean up with `uppy.destroy()` when the owner unmounts. In React, an instance
-  from `useState` survives StrictMode’s double effect run only if you do not
-  destroy it in an effect cleanup. If you need teardown, create the instance in
-  `useEffect` and return `() => instance.destroy()`, or lift it into a
-  long-lived provider.
-- Vue: `onBeforeUnmount(() => uppy.destroy())`. Angular: call
-  `this.uppy.destroy()` in `ngOnDestroy()`.
+- Clean up with `uppy.destroy()` when the owner unmounts. Vue:
+  `onBeforeUnmount(() => uppy.destroy())`. Angular: call `this.uppy.destroy()`
+  in `ngOnDestroy()`.
 
 ## Headless components and hooks
 
@@ -114,14 +115,22 @@ import {
   UppyContextProvider,
 } from '@uppy/react'
 import Tus from '@uppy/tus'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import '@uppy/react/css/style.css'
 
 export function Uploader() {
-  const [uppy] = useState(() =>
-    new Uppy().use(Tus, { endpoint: 'https://tusd.tusdemo.net/files/' }),
-  )
+  const [uppy, setUppy] = useState<Uppy | null>(null)
+
+  useEffect(() => {
+    const instance = new Uppy().use(Tus, {
+      endpoint: 'https://tusd.tusdemo.net/files/',
+    })
+    setUppy(instance)
+    return () => instance.destroy()
+  }, [])
+
+  if (!uppy) return null
 
   return (
     <UppyContextProvider uppy={uppy}>
@@ -173,7 +182,9 @@ When you presign with AWS SDK v3 (`>=3.729.0`), set
 `requestChecksumCalculation: 'WHEN_REQUIRED'` on `new S3Client(...)`. Otherwise
 `getSignedUrl` adds a CRC32 checksum parameter that cannot match the bytes the
 browser sends, and the `PUT` fails. The bucket also needs a CORS rule that
-allows your origin and the `PUT` method and exposes the `ETag` header.
+allows your origin, permits the `GET`, `PUT`, `POST`, and `DELETE` methods,
+includes `content-type` (plus any header your `signRequest` returns) in
+`AllowedHeaders`, and exposes `ETag` and `Location` in `ExposeHeaders`.
 
 Removed in Uppy 6 (do not generate these): `getUploadParameters`,
 `createMultipartUpload`, `signPart`, `listParts`, `completeMultipartUpload`,
@@ -216,7 +227,8 @@ uppy.use(Transloadit, {
 - `Package subpath './dist/style.min.css' is not defined`: switch to
   `./css/style.min.css` (or `./css/style.css` for framework packages).
 - Uploads restart or files vanish on every render: the Uppy instance is being
-  recreated. Move it into a `useState` initializer.
+  recreated. Move creation into `useEffect` (with `instance.destroy()` in its
+  cleanup) or into a persistent provider.
 - S3 or R2 rejects the presigned `PUT` (`400`, `403`, or
   `SignatureDoesNotMatch`): check the checksum setting above, the bucket CORS
   rule, and that returned `headers` match exactly what the URL was signed with.

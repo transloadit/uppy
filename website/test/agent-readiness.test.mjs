@@ -207,7 +207,7 @@ describe('build output', {
   test('llms.txt tells @uppy/aws-s3 apart from @uppy/s3', () => {
     assert.match(
       read('llms.txt'),
-      /^`@uppy\/aws-s3` is the uploader for S3 and S3-compatible storage\.\n`@uppy\/s3` \(experimental\) only browses and imports from a bucket\.$/m,
+      /^`@uppy\/aws-s3` is the uploader for S3 and S3-compatible storage\.\n`@uppy\/s3` \(experimental\) browses, imports, and optionally manages files in a bucket; it is not an uploader\.$/m,
     )
   })
 
