@@ -14,17 +14,17 @@ to Uppy by wrapping the [`tus-js-client`][]. Tus is funded through
 [Open Collective](https://opencollective.com/tus); if your product relies on
 resumable uploads, consider sponsoring it.
 
-:::info Using tus in a web app? Use Uppy’s tus plugin
+:::info Uploading with tus from a web app
 
-- `@uppy/tus` is Uppy’s tus client: it wraps [`tus-js-client`][] and adds file
-  selection, restrictions, previews, multi-file progress, retries, and
-  pause/resume (with the [Dashboard](/docs/dashboard) or your own
-  [headless UI](/docs/guides/building-your-own-ui-with-uppy)).
-- Remote sources (Google Drive, Dropbox, and others) work with
-  [Companion](/docs/companion/).
-- Works with any tus server: [`tusd`][], [`@tus/server`][], Supabase Storage, or
-  [Transloadit](/docs/transloadit).
-- `tus-js-client` itself also runs in React Native and Apache Cordova.
+`@uppy/tus` adds file selection, restrictions, previews, multi-file progress,
+retries, and pause/resume on top of `tus-js-client`, with the
+[Dashboard](/docs/dashboard) or your own
+[headless UI](/docs/guides/building-your-own-ui-with-uppy). With
+[Companion](/docs/companion/), users can also pick files from Google Drive,
+Dropbox, and other remote sources. It works with any tus server, including
+[`tusd`][], [`@tus/server`][], Supabase Storage, and
+[Transloadit](/docs/transloadit). On its own, `tus-js-client` also runs in React
+Native and Apache Cordova.
 
 :::
 
@@ -373,11 +373,9 @@ more requests are needed for the flow to work.
 Use [`tus-js-client`][] directly when you only need the tus protocol and want to
 build file selection, progress UI, and retries yourself.
 
-Use `@uppy/tus` when you build a web app and want file selection, restrictions,
-previews, multi-file progress, retries, pause/resume, and remote sources through
-[Companion](/docs/companion/) on top of resumable uploads. It uses
-`tus-js-client` under the hood, so you keep the same protocol and server
-compatibility.
+Use `@uppy/tus` when you also want Uppy’s UI, restrictions, and remote sources.
+It runs `tus-js-client` under the hood, so protocol and server support are the
+same.
 
 ### Migrating from tus-js-client
 

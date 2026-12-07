@@ -26,10 +26,6 @@ S3 or GCS) of your liking. All with minimal effort.
 
 ### I want reliable, resumable uploads
 
-Using tus in a web app? [`@uppy/tus`][] is Uppy’s tus client: it wraps
-[`tus-js-client`][] and adds file selection, restrictions, retries, and
-pause/resume.
-
 [Tus][tus] is a new open protocol for resumable uploads built on HTTP. This
 means accidentally closing your tab or losing connection let’s you continue, for
 instance, your 10GB upload instead of starting all over.
@@ -39,6 +35,9 @@ and server integration to work. You can checkout the client and server
 [implementations][tus-implementations] to find the server in your preferred
 language. You can store files on the Tus server itself, but you can also use
 service integrations (such as S3) to store files externally.
+
+In a web app, use [`@uppy/tus`][]. It wraps [`tus-js-client`][] and adds file
+selection, restrictions, retries, and pause/resume.
 
 If you want reliable, resumable uploads: use [`@uppy/tus`][] to connect to your
 Tus server in a few lines of code.

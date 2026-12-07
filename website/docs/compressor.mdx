@@ -10,9 +10,9 @@ import UppyCdnExample from '@site/src/components/UppyCdnExample'
 # Compressor
 
 The `@uppy/compressor` plugin optimizes images (JPEG, PNG, and any other format
-supported by the client’s browser) before upload, saving around 60% in size in
-our sample of 10 photos (roughly 18 MB); actual savings vary by format and
-content. It uses [Compressor.js][] library under the hood.
+supported by the client’s browser) before upload. In our sample of 10 photos it
+cut the total size by about 60% (roughly 18 MB); actual savings depend on format
+and content. It uses the [Compressor.js][] library under the hood.
 
 ## When should I use it?
 
@@ -64,30 +64,28 @@ new Uppy()
 ```
 
 No action is needed from the user — Uppy will automatically optimize images,
-show a message with saved bytes through
-[`uppy.info()`](/docs/uppy#infomessage-type-duration) (when compression saves
-more than 1 KB), and then begin the upload as usual.
+show how many bytes it saved with
+[`uppy.info()`](/docs/uppy#infomessage-type-duration) (only when that is more
+than 1 KB), and then begin the upload as usual.
 
 ### When you get the original file back
 
 In these cases, Uppy uploads the original file instead of a compressed one:
 
-1. **`strict: true` (default) size guard:** the re-encoded output is larger
-   than the original, `retainExif` is `false`, `mimeType` is unchanged, and no
-   width or height resize applied.
-2. **Canvas returns `null`:** if `canvas.toBlob` yields `null`, Compressor.js
-   returns the original file regardless of `strict`.
-3. **Compression throws:** for example an unsupported format such as HEIC on a
-   browser without native HEIC decoding. Uppy logs a warning and uploads the
-   original file unchanged.
-4. **Remote files (`file.isRemote`):** files imported through
-   [Companion](/docs/companion) are skipped.
-5. **Non-image files:** files whose MIME type does not start with `image/` are
-   skipped.
+1. The compressed file is larger than the original, `strict` is `true` (the
+   default), `retainExif` is `false`, `mimeType` is unchanged, and no resize was
+   applied.
+2. `canvas.toBlob` returns `null`. Compressor.js then returns the original
+   whatever `strict` is set to.
+3. Compression throws, for example on HEIC in a browser that can’t decode it.
+   Uppy logs a warning.
+4. The file is remote (`file.isRemote`), imported through
+   [Companion](/docs/companion).
+5. The file isn’t an image (its MIME type doesn’t start with `image/`).
 
 [`compressor:complete`](#compressorcomplete) includes files from cases 1 and 2,
 where Compressor.js resolved with the original file, and omits skipped or
-errored files (cases 3–5).
+errored files (cases 3 to 5).
 
 ## API
 
@@ -99,8 +97,8 @@ You can also pass any of the [Compressor.js options][] here as well.
 
 :::
 
-Commonly used pass-through options, with defaults from
-[`compressorjs@1.4.0`][compressor.js 1.4.0 options] (verified December 2026):
+Common pass-through options and their
+[`compressorjs@1.4.0`][compressor.js 1.4.0 options] defaults:
 
 | Option                         | Default                     | Description                                                                                                                                                              |
 | ------------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -156,9 +154,8 @@ export default {
 The event is emitted when all files are compressed. You can use it for side
 effects or custom UI notifications.
 
-The event receives the list of files that Compressor.js processed, including
-files for which it returned the original file unchanged. Files that were
-skipped, or that failed to compress, are not included. See
+It receives the files Compressor.js processed, including any it returned
+unchanged; see
 [When you get the original file back](#when-you-get-the-original-file-back).
 
 [compressor.js]: https://github.com/fengyuanchen/compressorjs
