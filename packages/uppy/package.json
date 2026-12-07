@@ -26,7 +26,11 @@
     "google drive",
     "dropbox",
     "box",
-    "webcam"
+    "webcam",
+    "react",
+    "vue",
+    "svelte",
+    "angular"
   ],
   "homepage": "https://uppy.io",
   "bugs": {

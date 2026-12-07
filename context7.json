@@ -3,7 +3,7 @@
   "url": "https://context7.com/transloadit/uppy",
   "public_key": "pk_wgwrqEwDOcSYD9cUFm7pZ",
   "projectTitle": "Uppy",
-  "description": "Modular JavaScript file uploader for web browsers. @uppy/core manages files, state and events; plugins add user interfaces such as the Dashboard, drag and drop, webcam and an image editor, import from remote sources such as Google Drive, Dropbox and URLs through the Companion server, and upload with tus, XHR, Amazon S3 or S3-compatible storage, or Transloadit. Packages integrate Uppy with React, Vue, Svelte and Angular.",
+  "description": "Modular JavaScript file uploader for web browsers. @uppy/core manages files, state and events; plugins add user interfaces such as the Dashboard, drag and drop, webcam and an image editor, import from remote sources such as Google Drive, Dropbox and URLs through the Companion server, and upload with tus, XHR, Amazon S3 or S3-compatible storage, or Transloadit. Packages integrate Uppy with React, Vue, Svelte and Angular. Common tasks: direct uploads to S3, Cloudflare R2, Supabase Storage and Vercel Blob, resumable tus uploads, and compressing or resizing images before upload.",
   "folders": [
     "website/docs",
     "examples",
@@ -51,6 +51,8 @@
     "@uppy/aws-s3 uses companionEndpoint for Companion; companionUrl, endpoint, headers and cookiesRule were removed. Remote source plugins such as @uppy/dropbox still use companionUrl.",
     "@uppy/aws-s3-multipart no longer exists. @uppy/aws-s3 handles single-request and multipart uploads, and by default uses multipart for files larger than 100 MiB (shouldUseMultipart).",
     "@uppy/golden-retriever keeps local file contents in IndexedDB only up to 10 MiB per file and 300 MiB in total. Larger local files need its serviceWorker option and a service worker.",
-    "@uppy/drag-drop and @uppy/status-bar are published for Uppy 6 and in the CDN bundle as DragDrop and StatusBar. In React, Vue and Svelte, the Dropzone component or useDropzone hook replaces drag-drop."
+    "@uppy/drag-drop and @uppy/status-bar are published for Uppy 6 and in the CDN bundle as DragDrop and StatusBar. In React, Vue and Svelte, the Dropzone component or useDropzone hook replaces drag-drop.",
+    "@uppy/aws-s3 is the uploader plugin for Amazon S3 and S3-compatible storage (Cloudflare R2, MinIO, Spaces). @uppy/s3 (experimental) is a bucket browser/importer (and optional headless file manager via mode: 'manager'), not an uploader; do not install @uppy/s3 when you want to upload.",
+    "Create the Uppy instance once (in React, create and destroy it in useEffect or lift it to a provider, and never construct new Uppy() during render). Mark Next.js App Router components that use Uppy with 'use client'. Import Dashboard from /dashboard, DashboardModal from /dashboard-modal and StatusBar from /status-bar on @uppy/react, @uppy/vue or @uppy/svelte (for example @uppy/react/dashboard, @uppy/react/dashboard-modal and @uppy/react/status-bar)."
   ]
 }

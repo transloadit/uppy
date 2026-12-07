@@ -1,6 +1,6 @@
 {
   "name": "@uppy/aws-s3",
-  "description": "Upload to Amazon S3 with Uppy",
+  "description": "Upload from the browser straight to Amazon S3 or S3-compatible storage (Cloudflare R2, MinIO), with presigned URLs and multipart for large files.",
   "version": "6.3.1",
   "license": "MIT",
   "type": "module",
@@ -17,7 +17,11 @@
     "s3",
     "uppy",
     "uppy-plugin",
-    "multipart"
+    "multipart",
+    "presigned url",
+    "direct upload",
+    "cloudflare r2",
+    "r2"
   ],
   "homepage": "https://uppy.io",
   "bugs": {

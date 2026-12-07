@@ -18,7 +18,9 @@
     "uppy",
     "uppy-plugin",
     "react",
-    "react-components"
+    "react-components",
+    "hooks",
+    "headless"
   ],
   "homepage": "https://uppy.io",
   "bugs": {
