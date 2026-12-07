@@ -1,0 +1,237 @@
+---
+name: uppy
+description: Integrate, configure, migrate, or debug Uppy v6, the open source JavaScript file uploader, in React, Next.js, Vue, Svelte, Angular, or vanilla JS. Use when adding file uploads to an app - direct browser uploads to Amazon S3, Cloudflare R2, or MinIO with @uppy/aws-s3, resumable tus uploads to tusd or Supabase Storage with @uppy/tus, Vercel Blob or plain HTTP uploads with @uppy/xhr-upload, the Dashboard UI, headless components and hooks, Companion remote sources such as Google Drive and Dropbox, image compression before upload, or Transloadit processing. Also use when upgrading from Uppy 5, or when fixing missing CSS exports, removed @uppy/aws-s3 options, presigned URL failures, or Companion CORS errors.
+license: MIT
+---
+
+# Uppy
+
+Uppy is a modular, MIT-licensed file uploader for the browser. You create one
+`Uppy` instance, add exactly one uploader plugin, and add UI or source plugins
+around it. This skill covers Uppy 6. Many examples online target Uppy 3–5 and
+use APIs that no longer exist; prefer the rules below over older snippets.
+
+## Choose packages
+
+Pick **one** uploader:
+
+| Goal                                                          | Package             |
+| ------------------------------------------------------------- | ------------------- |
+| Upload straight to S3, Cloudflare R2, MinIO, Spaces           | `@uppy/aws-s3`      |
+| Resumable uploads (tusd, `@tus/server`, Supabase Storage)     | `@uppy/tus`         |
+| Plain HTTP `POST`/`PUT` to your server, Vercel Blob, PHP      | `@uppy/xhr-upload`  |
+| Upload and process (resize, transcode, thumbnails) via a host | `@uppy/transloadit` |
+
+- `@uppy/aws-s3` is the **uploader** for S3 and S3-compatible storage. `@uppy/s3`
+  (experimental) only browses and imports existing files from a bucket. Do not
+  install `@uppy/s3` when you want to upload.
+- `@uppy/aws-s3-multipart` is gone. Multipart is built into `@uppy/aws-s3` and
+  kicks in automatically for files larger than 100 MiB (`shouldUseMultipart`).
+- One core: `@uppy/utils`, `@uppy/store-default`, `@uppy/companion-client`, and
+  `@uppy/provider-views` were merged into `@uppy/core`. Import from
+  `@uppy/core/utils`, `@uppy/core/store-default`, `@uppy/core/companion-client`,
+  and `@uppy/core/provider-views`. Never install the deprecated standalone
+  packages.
+- `@uppy/instagram` was removed in Uppy 6. There is no replacement.
+
+## CSS and subpath imports
+
+Import only paths that exist in each package’s `exports` map:
+
+- Core and UI plugins (`@uppy/core`, `@uppy/dashboard`, `@uppy/status-bar`,
+  `@uppy/webcam`, `@uppy/image-editor`, `@uppy/drag-drop`,
+  `@uppy/screen-capture`, `@uppy/audio`) export `./css/style.min.css` and
+  `./css/style.css`.
+- Never use legacy `/dist/` paths. `@uppy/core/dist/style.min.css` is not
+  exported and fails to resolve.
+- Headless and framework packages (`@uppy/components`, `@uppy/react`,
+  `@uppy/vue`, `@uppy/svelte`) export **only** `./css/style.css` and
+  `./css/image-editor.css`. There is no `.min.css` in these packages.
+- `@uppy/angular` exports no CSS. Import `@uppy/core/css/style.css` and
+  `@uppy/dashboard/css/style.css` in your global styles.
+- Provider-views CSS lives at `@uppy/core/provider-views/css/style.min.css`. It
+  is already bundled in `@uppy/dashboard/css/style.min.css`.
+- The Dashboard, DashboardModal, and StatusBar wrappers live on subpaths:
+  `@uppy/react/dashboard`, `@uppy/react/dashboard-modal`,
+  `@uppy/react/status-bar` (same for `@uppy/vue/…` and `@uppy/svelte/…`). Write
+  `import Dashboard from '@uppy/react/dashboard'`, never
+  `import { Dashboard } from '@uppy/react'`. Install `@uppy/dashboard` or
+  `@uppy/status-bar` as well; they are peer dependencies.
+- Dashboard option: `hideProgressDetails` (default `false`, so remaining size
+  and time are shown). `showProgressDetails` belongs to standalone
+  `@uppy/status-bar` only.
+
+```js
+import Uppy from '@uppy/core'
+import Dashboard from '@uppy/dashboard'
+import Tus from '@uppy/tus'
+
+import '@uppy/core/css/style.min.css'
+import '@uppy/dashboard/css/style.min.css'
+
+const uppy = new Uppy()
+  .use(Dashboard, { inline: true, target: '#uppy' })
+  .use(Tus, { endpoint: 'https://tusd.tusdemo.net/files/' })
+```
+
+## Framework lifecycle
+
+- Always `new Uppy()`, never `Uppy()`.
+- Never construct `new Uppy()` in a React render body. Use a lazy initializer:
+  `const [uppy] = useState(() => new Uppy())` or `useState(createUppy)`.
+- Mark Next.js App Router components that touch Uppy with `'use client'`.
+- Change options on a live instance with `uppy.setOptions({...})` or
+  `uppy.getPlugin('Tus')?.setOptions({...})` instead of recreating it.
+- Clean up with `uppy.destroy()` when the owner unmounts. In React, an instance
+  from `useState` survives StrictMode’s double effect run only if you do not
+  destroy it in an effect cleanup. If you need teardown, create the instance in
+  `useEffect` and return `() => instance.destroy()`, or lift it into a
+  long-lived provider.
+- Vue: `onBeforeUnmount(() => uppy.destroy())`. Angular: call
+  `this.uppy.destroy()` in `ngOnDestroy()`.
+
+## Headless components and hooks
+
+Wrap everything in `<UppyContextProvider uppy={uppy}>`.
+
+- Shared components (`@uppy/react`, `@uppy/vue`, `@uppy/svelte`): `Dropzone`,
+  `FilesList`, `FilesGrid`, `UploadButton`, `Thumbnail`, `ProviderIcon`.
+- Shared hooks and composables (`@uppy/react`, `@uppy/vue`, `@uppy/svelte`):
+  `useDropzone`, `useFileInput`, `useWebcam`, `useScreenCapture`,
+  `useImageEditor`, `useRemoteSource`, `useGooglePicker`.
+- React-only hooks (`@uppy/react` only; do not import them from `@uppy/vue` or
+  `@uppy/svelte`): `useUppyState`, `useUppyEvent`, `useUppyContext`, and the
+  experimental `useS3Manager`.
+
+```tsx
+'use client'
+
+import Uppy from '@uppy/core'
+import {
+  Dropzone,
+  FilesList,
+  UploadButton,
+  UppyContextProvider,
+} from '@uppy/react'
+import Tus from '@uppy/tus'
+import { useState } from 'react'
+
+import '@uppy/react/css/style.css'
+
+export function Uploader() {
+  const [uppy] = useState(() =>
+    new Uppy().use(Tus, { endpoint: 'https://tusd.tusdemo.net/files/' }),
+  )
+
+  return (
+    <UppyContextProvider uppy={uppy}>
+      <Dropzone />
+      <FilesList />
+      <UploadButton />
+    </UppyContextProvider>
+  )
+}
+```
+
+## `@uppy/aws-s3` in Uppy 6
+
+Configure exactly one of three mutually exclusive signing modes. All three work
+with S3-compatible services (R2, MinIO, DigitalOcean Spaces).
+
+1. **`signRequest`** (recommended default). Uppy performs the S3 calls; your
+   server only presigns. The function receives one request and returns
+   `{ url, key?, headers?, fields? }`:
+   - `PutObject`: `{ method: 'PUT', key, contentType? }`
+   - `CreateMultipartUpload`: `{ method: 'POST', key }`
+   - `UploadPart`: `{ method: 'PUT', key, uploadId, partNumber }`
+   - `CompleteMultipartUpload` (`POST`), `AbortMultipartUpload` (`DELETE`),
+     and `ListParts` (`GET`) also carry `uploadId`.
+2. **`getCredentials` + `s3Endpoint`**: client-side SigV4 with temporary
+   credentials. `getCredentials()` must return `{ credentials, region }`;
+   `region` is required by the `CredentialsResponse` type.
+3. **`companionEndpoint`**: Companion signs. The 5.x `endpoint` option maps to
+   `companionEndpoint`, **not** `s3Endpoint`. Remote source plugins such as
+   `@uppy/dropbox` still use `companionUrl`.
+
+```js
+import AwsS3 from '@uppy/aws-s3'
+
+uppy.use(AwsS3, {
+  async signRequest(request) {
+    const res = await fetch('/api/s3/sign', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(request),
+    })
+    if (!res.ok) throw new Error(`Signing failed (${res.status})`)
+    return res.json() // { url, key?, headers? }
+  },
+})
+```
+
+When you presign with AWS SDK v3 (`>=3.729.0`), set
+`requestChecksumCalculation: 'WHEN_REQUIRED'` on `new S3Client(...)`. Otherwise
+`getSignedUrl` adds a CRC32 checksum parameter that cannot match the bytes the
+browser sends, and the `PUT` fails. The bucket also needs a CORS rule that
+allows your origin, the `PUT` method, and exposes the `ETag` header.
+
+Removed in Uppy 6 (do not generate these): `getUploadParameters`,
+`createMultipartUpload`, `signPart`, `listParts`, `completeMultipartUpload`,
+`abortMultipartUpload`, `getTemporarySecurityCredentials`, `uploadPartBytes`,
+`retryDelays`, `endpoint`, `companionUrl`, `headers`, `cookiesRule`, and the
+whole `@uppy/aws-s3-multipart` package.
+
+## Resumable uploads, Companion, and Transloadit
+
+- `@uppy/tus` is Uppy’s tus client. It wraps `tus-js-client` and works with
+  `tusd`, `@tus/server`, Supabase Storage, and Transloadit. Use it instead of
+  calling `tus-js-client` yourself in a web app.
+- Companion is the server for remote sources (Google Drive, Dropbox, OneDrive,
+  URL import). Uppy 6 clients require Companion 7 or later, which hands OAuth
+  tokens over a WebSocket.
+- Companion 7 runs on Express 5, needs `corsOrigins` set explicitly (it throws
+  on a missing value or `'*'`; the standalone server reads
+  `COMPANION_CLIENT_ORIGINS`), and needs
+  `companion.socket(server, companionOptions)` with the same options object you
+  pass to `companion.app()`.
+- `@uppy/transloadit`: never ship `TRANSLOADIT_SECRET` or an unsigned template
+  in client code. Pass `assemblyOptions` as an async function that calls your
+  server, which returns signed `{ params, signature }`.
+
+```js
+import Transloadit from '@uppy/transloadit'
+
+uppy.use(Transloadit, {
+  async assemblyOptions() {
+    const res = await fetch('/api/transloadit-params', { method: 'POST' })
+    if (!res.ok) throw new Error(`Could not prepare upload (${res.status})`)
+    return res.json() // { params, signature }
+  },
+})
+```
+
+## Debugging checklist
+
+- `Package subpath './dist/style.min.css' is not defined`: switch to
+  `./css/style.min.css` (or `./css/style.css` for framework packages).
+- Uploads restart or files vanish on every render: the Uppy instance is being
+  recreated. Move it into a `useState` initializer.
+- S3 or R2 rejects the presigned `PUT` (`400`, `403`, or
+  `SignatureDoesNotMatch`): check the checksum setting above, the bucket CORS
+  rule, and that returned `headers` match exactly what the URL was signed with.
+- Multipart fails at the first part with `NoSuchUpload`: your server changed the
+  object key. Return the new `key` from the request that creates the upload and
+  sign later requests for the key they arrive with.
+- Companion CORS or OAuth popup never resolves: confirm `corsOrigins` includes
+  your app origin and that Companion is version 7 or later.
+
+## Reference
+
+- Documentation index for agents: [llms.txt](https://uppy.io/llms.txt)
+- [Next.js uploads to S3 or Cloudflare R2](https://uppy.io/docs/guides/nextjs-s3.md)
+- [Resumable uploads to Supabase Storage](https://uppy.io/docs/guides/supabase-storage.md)
+- [Direct uploads to Vercel Blob](https://uppy.io/docs/guides/vercel-blob.md)
+- [`@uppy/aws-s3`](https://uppy.io/docs/aws-s3.md)
+- [`@uppy/tus`](https://uppy.io/docs/tus.md)
+- [Uppy with Transloadit](https://uppy.io/docs/guides/uppy-transloadit.md)
+- [Migration guides](https://uppy.io/docs/guides/migration-guides.md)
