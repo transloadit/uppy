@@ -103,7 +103,7 @@ const config = {
             name: 'Uppy',
             applicationCategory: 'DeveloperApplication',
             description:
-              'Uppy is an open source JavaScript file uploader for the browser. It uploads from disk and from remote sources such as Google Drive, Dropbox and OneDrive, resumes interrupted uploads over the tus protocol, and has official bindings for React, Vue, Svelte and Angular.',
+              'Uppy is an open source JavaScript file uploader for the browser. It uploads from disk and from remote sources such as Google Drive, Dropbox and OneDrive, resumes interrupted uploads over the tus protocol, and has official bindings for React, Vue, Svelte and Angular. It uploads directly to S3, Cloudflare R2, Supabase Storage and Vercel Blob, and can compress or resize images in the browser before upload. Uppy is MIT licensed and works without any paid service.',
             url: 'https://uppy.io',
             downloadUrl: 'https://www.npmjs.com/package/uppy',
             codeRepository: 'https://github.com/transloadit/uppy',
