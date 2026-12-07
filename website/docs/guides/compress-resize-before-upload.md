@@ -94,7 +94,11 @@ uploads that can introduce stored XSS if served inline. See
 and the [Node S3 signing example](https://github.com/transloadit/uppy/blob/main/examples/aws-nodejs/routes/presign.ts)
 for a complete server handler, and
 [Bucket and CORS setup](/docs/aws-s3#bucket-and-cors-setup) for the required
-bucket CORS configuration.
+bucket CORS configuration. If uploads fail with CORS, signed-URL, or
+empty-MIME-type errors, see
+[Troubleshooting uploads](./troubleshooting-uploads.md). To style these headless
+components with Tailwind CSS or build a custom `shadcn/ui` uploader, see
+[Custom upload UI with Tailwind CSS and shadcn/ui](./headless-tailwind-shadcn.md).
 
 Common options passed through to Compressor.js:
 

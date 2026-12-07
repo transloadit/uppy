@@ -457,7 +457,9 @@ are for UX only and can be bypassed. See
 and the [Node S3 signing example](https://github.com/transloadit/uppy/blob/main/examples/aws-nodejs/routes/presign.ts)
 for the server route implementation, and
 [Bucket and CORS setup](/docs/aws-s3#bucket-and-cors-setup) for the required
-bucket CORS rules. If you only need single-request `PutObject` uploads in
+bucket CORS rules. If uploads fail with CORS, signed-URL, or body-limit errors,
+see [Troubleshooting uploads](./troubleshooting-uploads.md). If you only need
+single-request `PutObject` uploads in
 Next.js without multipart, see
 [Next.js uploads to S3 or Cloudflare R2](/docs/guides/nextjs-s3) for a minimal
 route handler and client setup. To use resumable uploads with
@@ -468,7 +470,9 @@ UI code needs to change.
 If you prefer a standalone file picker button over a dropzone, replace
 `useDropzone()` with `useFileInput()`, render `<input {...getInputProps()}
 tabIndex={-1} className="hidden" />` as a sibling outside the button (not nested
-inside it), and spread `getButtonProps()` onto a `shadcn/ui` `<Button>`.
+inside it), and spread `getButtonProps()` onto a `shadcn/ui` `<Button>`. To
+resize and compress images before upload in the same headless setup, see
+[Compress and resize images before upload](./compress-resize-before-upload.md).
 
 ## Vue and Svelte equivalents
 
