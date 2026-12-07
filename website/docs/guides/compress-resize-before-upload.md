@@ -83,6 +83,12 @@ export function PhotoUploader() {
 }
 ```
 
+The `/api/s3/sign` route receives Uppy’s `signRequest` payload (`method`, `key`,
+and optional `contentType`, `uploadId`, and `partNumber`) and returns a
+presigned URL; see [`@uppy/aws-s3` `signRequest`](/docs/aws-s3#signrequestrequest)
+and the [Node S3 signing example](https://github.com/transloadit/uppy/blob/main/examples/aws-nodejs/routes/presign.ts)
+for a complete server handler and bucket CORS configuration.
+
 Key options passed through to Compressor.js:
 
 - **`maxWidth` / `maxHeight`** (default `Infinity`): shrinks images that exceed
@@ -114,14 +120,14 @@ uppy.use(Compressor, {
 ```
 
 `@uppy/compressor` compresses up to **10 images in parallel by default**
-(`limit: 10`). Each concurrent compression decodes the full image into an
-uncompressed RGBA bitmap on an HTML `<canvas>` — a single 12-megapixel photo
-(4000 × 3000) expands to roughly 48 MB of raw pixel data, plus temporary canvas
-buffers during resizing and encoding. Decoding 4–5 high-megapixel phone photos
-at the same time can exhaust tab memory on iOS Safari and other mobile browsers.
+(`limit: 10`). For each active job, the browser decodes the full source image
+into an uncompressed RGBA bitmap in memory (roughly 48 MB for a single
+12-megapixel 4000 × 3000 photo) and allocates a `<canvas>` for the output image
+plus encoding buffers. Running 4–5 of those jobs at the same time can exhaust
+tab memory on iOS Safari and other mobile browsers.
 
-Setting `limit: 2` (or `limit: 1` for mobile-heavy flows) keeps memory usage
-predictable with little impact on total upload time.
+Setting `limit: 2` (or `limit: 1` for mobile-heavy flows) keeps peak memory
+bounded while photos compress one or two at a time before upload.
 
 ## Avatar flow: crop first, then compress
 
@@ -138,7 +144,7 @@ npm install @uppy/core @uppy/image-editor @uppy/compressor @uppy/react @uppy/aws
 
 import AwsS3 from '@uppy/aws-s3'
 import Compressor from '@uppy/compressor'
-import Uppy, { type UppyFile } from '@uppy/core'
+import Uppy, { type Body, type Meta, type UppyFile } from '@uppy/core'
 import ImageEditor from '@uppy/image-editor'
 import {
   Dropzone,
@@ -156,7 +162,7 @@ function AvatarCropModal({
   file,
   onClose,
 }: {
-  file: UppyFile<any, any>
+  file: UppyFile<Meta, Body>
   onClose: () => void
 }) {
   const editor = useImageEditor({ file })
@@ -176,7 +182,7 @@ function AvatarCropModal({
 
 export function AvatarUploader() {
   const [uppy, setUppy] = useState<Uppy | null>(null)
-  const [editing, setEditing] = useState<UppyFile<any, any> | null>(null)
+  const [editing, setEditing] = useState<UppyFile<Meta, Body> | null>(null)
 
   useEffect(() => {
     const instance = new Uppy({
@@ -189,6 +195,7 @@ export function AvatarUploader() {
         quality: 0.9,
         cropperOptions: {
           aspectRatio: 1,
+          initialAspectRatio: 1,
         },
       })
       .use(Compressor, {
@@ -243,7 +250,11 @@ export function AvatarUploader() {
 
 Set a higher `quality` on `ImageEditor` (such as `0.9`, compared to its `0.8`
 default) so the crop step does not introduce visible artifacts before
-`Compressor` performs the final resize and encode.
+`Compressor` performs the final resize and encode. Setting both `aspectRatio: 1`
+and `initialAspectRatio: 1` keeps the square crop locked even if the user clicks
+**Reset**. The `/api/s3/sign` handler follows the same
+[`signRequest`](/docs/aws-s3#signrequestrequest) contract as the photo uploader
+above.
 
 ### How pipeline and preprocessor ordering works
 
@@ -258,8 +269,8 @@ When `uppy.upload()` runs, Uppy executes three stages in order:
 3. Every registered postprocessor (`#postProcessors`)
 
 Uppy stores `#preProcessors` in a `Set` and awaits each function sequentially in
-insertion order. If you combine `@uppy/compressor` with another preprocessor —
-for example, a custom format converter or watermark plugin — register that
+insertion order. If you combine `@uppy/compressor` with another preprocessor
+(such as a custom format converter or watermark plugin), register that
 preprocessor with `.use(...)` or `uppy.addPreProcessor(...)` **before**
 `.use(Compressor)` so `@uppy/compressor` receives the transformed file.
 
@@ -271,7 +282,7 @@ In several cases Uppy uploads the original file unchanged (see
 in the Compressor reference):
 
 - **`strict: true` (the default):** When the compressed output is larger than
-  the original, Compressor.js silently returns the original file — provided
+  the original, Compressor.js silently returns the original file, provided
   `retainExif` is `false`, `mimeType` is unchanged, and none of these dimension
   overrides apply: `maxWidth` or `maxHeight` smaller than the image’s natural
   dimensions, or `width`, `height`, `minWidth`, or `minHeight` larger than its
@@ -279,8 +290,8 @@ in the Compressor reference):
   this guard.
 - **Canvas failure:** If `canvas.toBlob` returns `null`, Compressor.js returns
   the original file regardless of `strict`.
-- **Unsupported formats:** Formats the browser cannot decode natively — such as
-  HEIC in browsers without native HEIC support — cause Compressor.js to throw.
+- **Unsupported formats:** Formats the browser cannot decode natively (such as
+  HEIC in browsers without native HEIC support) cause Compressor.js to throw.
   `@uppy/compressor` catches the error, logs a warning, and leaves the original
   file in the upload.
 - **Remote files:** Files imported through [Companion](/docs/companion)
@@ -296,10 +307,10 @@ original file, and omits skipped or errored files.
 
 Although `retainExif` defaults to `false` (so canvas re-encoding drops EXIF tags
 when compression succeeds), any of the fallback cases above uploads the
-untouched original file with its EXIF metadata — including GPS coordinates —
-still intact. If privacy, security, or storage rules require stripped EXIF,
-maximum dimensions, or a specific image format, enforce and re-encode them on
-your server or processing pipeline.
+untouched original file with its EXIF metadata (including GPS coordinates) still
+intact. If privacy, security, or storage rules require stripped EXIF, maximum
+dimensions, or a specific image format, enforce and re-encode them on your
+server or processing pipeline.
 
 ## `@uppy/compressor` vs. `browser-image-compression`
 
@@ -312,12 +323,12 @@ infrastructure your app needs:
   offloading (`useWebWorker: true`), or want iterative re-encoding toward a
   target byte cap (`maxSizeMB`) without adopting an upload manager.
 - **Use `@uppy/compressor` inside Uppy** when you already want Uppy’s upload
-  pipeline — resumable transfers with [`@uppy/tus`](/docs/tus), direct presigned
+  pipeline: resumable transfers with [`@uppy/tus`](/docs/tus), direct presigned
   and multipart uploads to S3 or R2 with [`@uppy/aws-s3`](/docs/aws-s3),
   multi-file queues with per-file progress, restrictions, or interactive
   cropping with [`@uppy/image-editor`](/docs/image-editor).
 
-The two are not mutually exclusive: if you want Uppy’s upload pipeline together
-with `browser-image-compression`’s Web Worker or `maxSizeMB` behavior, you can
-call `browser-image-compression` inside a custom `uppy.addPreProcessor(...)`
-function instead of installing `@uppy/compressor`.
+If you want Uppy’s upload pipeline together with `browser-image-compression`’s
+Web Worker or `maxSizeMB` behavior, call `browser-image-compression` inside a
+custom `uppy.addPreProcessor(...)` function instead of installing
+`@uppy/compressor`.
