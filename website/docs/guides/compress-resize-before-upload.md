@@ -179,6 +179,13 @@ function AvatarCropModal({
   onClose: () => void
 }) {
   const editor = useImageEditor({ file })
+  const [saving, setSaving] = useState(false)
+  const rotateProps = editor.getRotateButtonProps(90)
+  const resetProps = editor.getResetButtonProps()
+  const cancelProps = editor.getCancelButtonProps({ onClick: onClose })
+  const saveProps = editor.getSaveButtonProps({
+    onClick: () => setSaving(true),
+  })
 
   return (
     <div>
@@ -189,12 +196,18 @@ function AvatarCropModal({
         />
       </div>
       <div>
-        <button {...editor.getRotateButtonProps(90)}>Rotate</button>
-        <button {...editor.getResetButtonProps()}>Reset</button>
-        <button {...editor.getCancelButtonProps({ onClick: onClose })}>
+        <button {...rotateProps} disabled={rotateProps.disabled || saving}>
+          Rotate
+        </button>
+        <button {...resetProps} disabled={resetProps.disabled || saving}>
+          Reset
+        </button>
+        <button {...cancelProps} disabled={cancelProps.disabled || saving}>
           Cancel
         </button>
-        <button {...editor.getSaveButtonProps()}>Save</button>
+        <button {...saveProps} disabled={saveProps.disabled || saving}>
+          {saving ? 'Saving…' : 'Save'}
+        </button>
       </div>
     </div>
   )
@@ -248,24 +261,34 @@ export function AvatarUploader() {
 
   return (
     <UppyContextProvider uppy={uppy}>
-      {editing && (
+      {editing ? (
         <AvatarCropModal
           key={editing.id}
           file={editing}
           onClose={() => setEditing(null)}
         />
+      ) : (
+        <>
+          <Dropzone />
+          <FilesList
+            imageThumbnail
+            editFile={(file) => {
+              if (Object.keys(uppy.getState().currentUploads).length > 0) {
+                return
+              }
+              const current = uppy.getFile(file.id)
+              if (
+                current &&
+                !current.progress?.uploadComplete &&
+                uppy.getPlugin('ImageEditor')?.canEditFile(current)
+              ) {
+                setEditing(current)
+              }
+            }}
+          />
+          <UploadButton />
+        </>
       )}
-      <Dropzone />
-      <FilesList
-        imageThumbnail
-        editFile={(file) => {
-          const current = uppy.getFile(file.id)
-          if (current && uppy.getPlugin('ImageEditor')?.canEditFile(current)) {
-            setEditing(current)
-          }
-        }}
-      />
-      <UploadButton />
     </UppyContextProvider>
   )
 }
@@ -284,9 +307,11 @@ above.
 `@uppy/image-editor` is an interactive editor, not a preprocessor: when the user
 clicks **Save**, `ImageEditor.save()` encodes the cropped canvas asynchronously
 via `canvas.toBlob`, replaces `file.data` in Uppy’s state with the cropped
-`File`, and emits `file-editor:complete`. Closing the crop modal on
-`file-editor:complete` (rather than synchronously inside the **Save** button’s
-`onClick`) ensures the cropped file is stored before `uppy.upload()` starts.
+`File`, and emits `file-editor:complete`. Replacing the upload controls with the
+crop modal while `editing` is set, disabling the modal buttons until
+`file-editor:complete` fires, and ignoring `editFile` while `currentUploads` is
+nonempty (or after `uploadComplete`) keeps cropping and uploading mutually
+exclusive so `uppy.upload()` always compresses and sends the cropped file.
 
 When `uppy.upload()` runs, Uppy executes three stages in order:
 
