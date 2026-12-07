@@ -49,6 +49,10 @@ const COMMON_TASKS = [
     task: 'Build a custom upload UI with headless components and hooks.',
   },
   {
+    route: '/docs/guides/headless-tailwind-shadcn',
+    task: 'Build a custom Tailwind CSS and shadcn/ui upload UI with headless components and hooks.',
+  },
+  {
     route: '/docs/compressor',
     task: 'Compress, resize or convert images in the browser before upload.',
   },
