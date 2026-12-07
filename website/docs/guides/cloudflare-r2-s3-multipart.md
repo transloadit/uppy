@@ -196,22 +196,26 @@ export async function signUppyS3Request(
   userPrefix: string,
   payload: PresignPayload,
 ): Promise<PresignResult | undefined> {
-  const { method, key, uploadId, partNumber, contentType } = payload
+  const { method, key, uploadId, partNumber } = payload
   if (typeof method !== 'string' || typeof key !== 'string' || !method || !key) {
     return undefined
   }
-  const safeContentType =
-    typeof contentType === 'string' && contentType
-      ? contentType
-      : 'application/octet-stream'
+  const normalizedPrefix = userPrefix.endsWith('/')
+    ? userPrefix
+    : `${userPrefix}/`
+  if (normalizedPrefix.includes('..')) {
+    return undefined
+  }
 
   // 1. Single-part upload: PutObject
+  // `@aws-sdk/s3-request-presigner` leaves `content-type` unsigned by default.
+  // To enforce an allowlisted Content-Type, set `ContentType` here, pass
+  // `signableHeaders: new Set(['content-type'])`, and return `headers`.
   if (method === 'PUT' && !uploadId && partNumber == null) {
-    const objectKey = buildObjectKey(userPrefix, key)
+    const objectKey = buildObjectKey(normalizedPrefix, key)
     const command = new PutObjectCommand({
       Bucket: bucket,
       Key: objectKey,
-      ContentType: safeContentType,
     })
     const url = await getSignedUrl(client, command, {
       expiresIn: EXPIRES_IN_SECONDS,
@@ -223,7 +227,7 @@ export async function signUppyS3Request(
   // Only rewrite the key here (and in PutObject above). Every later multipart
   // request arrives with this key and must be signed for it unchanged.
   if (method === 'POST' && !uploadId) {
-    const objectKey = buildObjectKey(userPrefix, key)
+    const objectKey = buildObjectKey(normalizedPrefix, key)
     const command = new CreateMultipartUploadCommand({
       Bucket: bucket,
       Key: objectKey,
@@ -235,12 +239,18 @@ export async function signUppyS3Request(
   }
 
   // Every remaining operation belongs to an in-flight multipart upload.
-  // Verify the caller owns the prefix and cannot traverse outside it.
+  // Verify the caller owns the prefix, supplies a non-empty object name,
+  // and cannot traverse outside it.
+  const suffix = key.startsWith(normalizedPrefix)
+    ? key.slice(normalizedPrefix.length)
+    : ''
   if (
     typeof uploadId !== 'string' ||
     !uploadId ||
-    !key.startsWith(userPrefix) ||
-    key.slice(userPrefix.length).includes('/') ||
+    !suffix ||
+    suffix.includes('/') ||
+    suffix === '.' ||
+    suffix === '..' ||
     key.includes('..')
   ) {
     return undefined
@@ -248,7 +258,12 @@ export async function signUppyS3Request(
 
   // 3. Upload a single part: UploadPart
   if (method === 'PUT' && partNumber != null) {
-    const parsedPart = Number.parseInt(String(partNumber), 10)
+    const parsedPart =
+      typeof partNumber === 'number'
+        ? partNumber
+        : typeof partNumber === 'string' && /^\d+$/.test(partNumber)
+          ? Number(partNumber)
+          : Number.NaN
     if (!Number.isInteger(parsedPart) || parsedPart < 1 || parsedPart > 10_000) {
       return undefined
     }
@@ -307,13 +322,16 @@ export async function signUppyS3Request(
 }
 ```
 
-Wire `signUppyS3Request` behind an authenticated `POST /api/s3/presign` route:
+Wire `signUppyS3Request` behind an authenticated `POST /api/s3/presign` route
+(on Cloudflare Workers, enable the `nodejs_compat` compatibility flag for
+`@aws-sdk/client-s3` and `node:*` imports, or sign with `aws4fetch` using `env`
+bindings instead of `process.env`):
 
 ```ts
 // Example Fetch-style route handler (works in Next.js, Hono, Workers, etc.)
 export async function POST(request: Request) {
   const userId = await getAuthenticatedUserId(request)
-  if (!userId) {
+  if (!userId || userId.includes('/') || userId.includes('..')) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
@@ -348,12 +366,22 @@ When customizing this route:
    `AbortMultipartUpload`, and ignores any `key` returned on those follow-up
    calls. If your server prefixes `key` again on follow-up requests, S3 and R2
    return `NoSuchUpload`.
-3. Return `headers` only on the request they were signed for. If you sign
-   `Content-Disposition` or a server-enforced `Content-Type` on `PutObject` or
-   `CreateMultipartUpload`, return it in `headers` on that response only and
-   allow it in CORS `AllowedHeaders`. Returning a `Content-Type` header on
-   `CompleteMultipartUpload` overwrites the `application/xml` header Uppy sends
-   for the parts manifest.
+3. Enforce signed `Content-Type` and return `headers` only on the request they
+   were signed for. `@aws-sdk/s3-request-presigner` marks `content-type`
+   unsignable by default, so passing `ContentType` to `PutObjectCommand` alone
+   does not bind the header in the signature. To enforce an allowlisted
+   `Content-Type`, pass `signableHeaders: new Set(['content-type'])` to
+   `getSignedUrl` alongside returning `headers: { 'Content-Type': ... }` on that
+   response only (and list any signed header in CORS `AllowedHeaders`). Never
+   return a `Content-Type` header on `CompleteMultipartUpload`, which would
+   overwrite the `application/xml` header Uppy sends for the parts manifest.
+4. Enforce size caps, quotas, and cleanup on the server and bucket. Presigned
+   `PUT` URLs do not cap upload size on their own: lower the maximum accepted
+   `partNumber` to match your file-size limit, use presigned `POST` with a
+   `content-length-range` policy when you need hard single-part size bounds,
+   verify stored object sizes and user quotas on completion before marking an
+   upload active, and add an `AbortIncompleteMultipartUpload` lifecycle rule on
+   your S3 or R2 bucket so abandoned multipart uploads are purged automatically.
 
 See [the Node.js presign example](https://github.com/transloadit/uppy/blob/main/examples/aws-nodejs/routes/presign.ts)
 for an Express version of this route.
@@ -420,9 +448,11 @@ When implementing your `/api/s3/credentials` endpoint:
     `s3:ListMultipartUploadParts`, and `s3:AbortMultipartUpload` on
     `arn:aws:s3:::<bucket>/<user-prefix>*`.
   - On Cloudflare R2, issue scoped temporary tokens via the
-    [R2 Temporary Access Credentials API](https://developers.cloudflare.com/r2/api/tokens/#temporary-access-credentials)
-    restricted to the target bucket and prefix (or stay on `signRequest` if you
-    prefer not to manage temporary R2 credentials).
+    [R2 Temporary Access Credentials API](https://developers.cloudflare.com/r2/api/s3/temporary-credentials/)
+    restricted to the target bucket and prefix. Note that the API’s
+    `object-read-write` permission also permits reading, listing, overwriting,
+    and deleting objects under that prefix; upload-only `actions` scoping
+    requires local JWT signing or staying on `signRequest`.
 
 For a full AWS STS backend example, see
 [`examples/aws-nodejs/routes/sts.ts`](https://github.com/transloadit/uppy/blob/main/examples/aws-nodejs/routes/sts.ts)
@@ -506,10 +536,11 @@ Tuning multipart behavior:
   trips by uploading in a single `PutObject`.
 - `getChunkSize(file)`: receives an object containing only `{ size }` (not the
   full `UppyFile`) and defaults to `file.size / 10_000`, floored at S3’s 5 MiB
-  minimum part size. In practice, default parts are 5 MiB for files up to
-  roughly 48.8 GiB and scale up above that to stay within the 10,000-part limit.
-  Larger parts reduce request count at the cost of re-uploading more bytes if a
-  part fails.
+  minimum part size (both S3 and R2 cap each part at 5 GiB, and R2 requires all
+  non-trailing parts in a multipart upload to have the exact same size). In
+  practice, default parts are 5 MiB for files up to roughly 48.8 GiB and scale
+  up above that to stay within the 10,000-part limit. Larger parts reduce
+  request count at the cost of re-uploading more bytes if a part fails.
 - Resuming across page reloads: add
   [`@uppy/golden-retriever`](/docs/golden-retriever) if you want interrupted
   multipart uploads to resume via `ListParts` after a tab refresh.
