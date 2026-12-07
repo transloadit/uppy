@@ -1,0 +1,424 @@
+---
+sidebar_position: 9
+description: Build a custom upload UI with Tailwind CSS and shadcn/ui using Uppy’s headless components and React hooks, without @uppy/dashboard.
+---
+
+# Custom upload UI with Tailwind CSS and shadcn/ui
+
+You do not need `@uppy/dashboard` to use Uppy. `@uppy/core` manages file state,
+restrictions, preprocessing, and retries on its own, and `@uppy/react` gives you
+two ways to put a Tailwind CSS or `shadcn/ui` interface on top of it:
+
+- **Option A — Style Uppy’s headless components** (`Dropzone`, `FilesList`,
+  `UploadButton`) using `data-uppy-element` and `data-state` attributes.
+- **Option B — Write your own Tailwind and `shadcn/ui` markup** using Uppy’s
+  React hooks (`UppyContextProvider`, `useDropzone`, `useUppyContext`,
+  `useUppyState`, `useUppyEvent`).
+
+Neither approach installs `@uppy/dashboard` or loads Dashboard styles.
+
+## Install
+
+Install Uppy Core, the React bindings, and one uploader plugin. The examples
+below use [`@uppy/aws-s3`](/docs/aws-s3) or [`@uppy/tus`](/docs/tus); swap in
+[`@uppy/xhr-upload`](/docs/xhr-upload) if you post files to a plain HTTP
+endpoint.
+
+```shell
+npm install @uppy/core @uppy/react @uppy/aws-s3
+```
+
+Or for resumable uploads with tus:
+
+```shell
+npm install @uppy/core @uppy/react @uppy/tus
+```
+
+## React StrictMode lifecycle
+
+Create and destroy the `Uppy` instance inside `useEffect`, and render `null` (or
+a placeholder) until the instance is ready:
+
+```tsx
+const [uppy, setUppy] = useState<Uppy | null>(null)
+
+useEffect(() => {
+  const instance = new Uppy()
+  setUppy(instance)
+  return () => instance.destroy()
+}, [])
+
+if (!uppy) return null
+```
+
+Do not call `new Uppy()` in a render body or inside a lazy `useState(() => new
+Uppy())` initializer. `new Uppy()` attaches `window` listeners and starts a
+timer, so React StrictMode’s double-invoked initializer leaks the discarded
+instance. In Next.js App Router, add `'use client'` at the top of any component
+that creates or uses an `Uppy` instance.
+
+## Option A: Style Uppy’s headless components
+
+Wrap `Dropzone`, `FilesList` (or `FilesGrid`), and `UploadButton` inside
+`UppyContextProvider`. Each component exposes stable `data-uppy-element`
+attributes, and `UploadButton` exposes `data-state` on its action buttons:
+
+| Component / control | `data-uppy-element` | `data-state` values |
+| --- | --- | --- |
+| `<Dropzone />` | `dropzone` | — |
+| `<FilesList />` | `files-list` | — |
+| `<FilesGrid />` | `files-grid` | — |
+| `<Thumbnail />` | `thumbnail` | — |
+| `<UploadButton />` primary button | `upload-button` | `init`, `ready`, `uploading`, `paused`, `error`, `complete` |
+| `<UploadButton />` pause/resume button (resumable uploaders only) | `pause-button` | `uploading`, `paused` |
+| `<UploadButton />` cancel button | `cancel-button` | `uploading`, `paused` |
+
+`@uppy/react/css/style.css` (note: `@uppy/react` has no `.min.css` export)
+provides baseline styles prefixed with `uppy:` inside CSS `@layer` rules so they
+do not reset the rest of your app. Importing it is optional:
+
+- **Import `@uppy/react/css/style.css`** when you want working defaults and only
+  want to override specific colors, borders, or state styles.
+- **Omit `@uppy/react/css/style.css`** when you want full control over every
+  rule. If you omit it with `<Dropzone />`, hide its internal file input
+  yourself (`[data-uppy-element='dropzone'] input[type='file'] { display: none; }`),
+  because the built-in `uppy:hidden` utility will not be loaded.
+
+```tsx title="HeadlessUploader.tsx"
+'use client'
+
+import Uppy from '@uppy/core'
+import {
+  Dropzone,
+  FilesList,
+  UploadButton,
+  UppyContextProvider,
+} from '@uppy/react'
+import Tus from '@uppy/tus'
+import { useEffect, useState } from 'react'
+
+// Optional: omit this import if you style every [data-uppy-element] yourself.
+import '@uppy/react/css/style.css'
+
+export function HeadlessUploader() {
+  const [uppy, setUppy] = useState<Uppy | null>(null)
+
+  useEffect(() => {
+    const instance = new Uppy({
+      restrictions: {
+        maxFileSize: 50 * 1024 * 1024,
+        maxNumberOfFiles: 5,
+      },
+    }).use(Tus, {
+      endpoint: 'https://tusd.tusdemo.net/files/',
+    })
+
+    setUppy(instance)
+    return () => instance.destroy()
+  }, [])
+
+  if (!uppy) return null
+
+  return (
+    <div
+      className={[
+        'mx-auto max-w-lg space-y-4',
+        '[&_[data-uppy-element=upload-button]]:rounded-md',
+        '[&_[data-uppy-element=upload-button]]:bg-primary',
+        '[&_[data-uppy-element=upload-button]]:text-primary-foreground',
+        '[&_[data-uppy-element=upload-button][data-state=init]]:opacity-50',
+        '[&_[data-uppy-element=upload-button][data-state=error]]:bg-destructive',
+        '[&_[data-uppy-element=upload-button][data-state=complete]]:bg-emerald-600',
+      ].join(' ')}
+    >
+      <UppyContextProvider uppy={uppy}>
+        <Dropzone note="Up to 5 files, 50 MB each" />
+        <FilesList imageThumbnail />
+        <UploadButton />
+      </UppyContextProvider>
+    </div>
+  )
+}
+```
+
+You can also place the attribute selectors in your global CSS file instead of
+Tailwind arbitrary selectors:
+
+```css title="uploader.css"
+[data-uppy-element='dropzone'] > div {
+  border-color: var(--border);
+  background-color: var(--muted);
+}
+
+[data-uppy-element='upload-button'][data-state='ready'] {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+[data-uppy-element='upload-button'][data-state='uploading'],
+[data-uppy-element='upload-button'][data-state='paused'] {
+  background-color: var(--secondary);
+  color: var(--secondary-foreground);
+}
+
+[data-uppy-element='upload-button'][data-state='error'] {
+  background-color: var(--destructive);
+}
+
+[data-uppy-element='upload-button'][data-state='complete'] {
+  background-color: #059669;
+}
+```
+
+## Option B: Copy-paste shadcn/ui uploader with hooks
+
+When you want complete control over DOM structure, accessibility labels, icons,
+and `shadcn/ui` primitives, skip the headless components and Uppy’s stylesheet
+altogether. Use Uppy’s hooks directly:
+
+- `UppyContextProvider` and `useUppyContext()` provide `{ uppy, status, progress }`.
+- `useDropzone(options)` wires drag-and-drop and click-to-browse handlers to
+  your own markup.
+- `useUppyState(uppy, selector)` subscribes to slices of Uppy’s store without
+  re-rendering on unrelated state changes.
+- `useUppyEvent(uppy, event)` subscribes to events such as `restriction-failed`
+  or `complete`.
+
+The component below uses `shadcn/ui`’s `Button` and `Progress` components along
+with standard `shadcn/ui` Tailwind tokens (`border-border`, `bg-muted`,
+`text-muted-foreground`, `text-destructive`). If you do not use `shadcn/ui`,
+replace `<Button>` and `<Progress>` with `<button>` and `<progress>` elements.
+
+```tsx title="components/FileUploader.tsx"
+'use client'
+
+import AwsS3 from '@uppy/aws-s3'
+import Uppy from '@uppy/core'
+import {
+  UppyContextProvider,
+  useDropzone,
+  useUppyContext,
+  useUppyEvent,
+  useUppyState,
+} from '@uppy/react'
+import { useEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
+
+function formatBytes(bytes: number | null) {
+  if (bytes == null) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function UploaderSurface() {
+  const { uppy, status, progress } = useUppyContext()
+  const [isDragging, setIsDragging] = useState(false)
+  const dragDepth = useRef(0)
+
+  // Select `state.files` directly so Object.is stays stable between updates.
+  const filesMap = useUppyState(uppy, (state) => state.files)
+  const files = Object.values(filesMap)
+
+  const [restrictionEvent, clearRestriction] = useUppyEvent(
+    uppy,
+    'restriction-failed',
+  )
+  const restrictionError = restrictionEvent[1]
+
+  const { getRootProps, getInputProps } = useDropzone({
+    onDragEnter() {
+      dragDepth.current += 1
+      setIsDragging(true)
+    },
+    onDragLeave() {
+      dragDepth.current = Math.max(0, dragDepth.current - 1)
+      if (dragDepth.current === 0) setIsDragging(false)
+    },
+    onDrop() {
+      dragDepth.current = 0
+      setIsDragging(false)
+      clearRestriction()
+    },
+    onFileInputChange() {
+      clearRestriction()
+    },
+  })
+
+  const isUploading = status === 'uploading' || status === 'paused'
+
+  return (
+    <div className="mx-auto w-full max-w-lg space-y-4">
+      <div
+        {...getRootProps()}
+        role="button"
+        tabIndex={0}
+        className={[
+          'flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed p-8 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          isDragging
+            ? 'border-primary bg-primary/5'
+            : 'border-border bg-muted/30 hover:bg-muted/60',
+        ].join(' ')}
+      >
+        <input {...getInputProps()} className="sr-only" />
+        <p className="text-sm font-medium">
+          Drop files here, or click to browse
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          PNG, JPEG, or WebP up to 10 MB (max 5 files)
+        </p>
+      </div>
+
+      {restrictionError && (
+        <p role="alert" className="text-sm text-destructive">
+          {restrictionError.message}
+        </p>
+      )}
+
+      {files.length > 0 && (
+        <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+          {files.map((file) => {
+            const pct = file.progress?.percentage ?? 0
+            return (
+              <li key={file.id} className="space-y-2 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{file.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatBytes(file.size)}
+                      {file.progress?.uploadComplete ? ' · Uploaded' : ''}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={isUploading}
+                    onClick={() => uppy.removeFile(file.id)}
+                  >
+                    Remove
+                  </Button>
+                </div>
+
+                {file.error ? (
+                  <p className="text-xs text-destructive">{file.error}</p>
+                ) : (
+                  <Progress value={pct} className="h-1.5" />
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          className="flex-1"
+          disabled={files.length === 0 || isUploading || status === 'complete'}
+          onClick={() => {
+            clearRestriction()
+            if (status === 'error') {
+              void uppy.retryAll()
+            } else {
+              void uppy.upload()
+            }
+          }}
+        >
+          {isUploading
+            ? `Uploading ${Math.round(progress)}%`
+            : status === 'error'
+              ? 'Retry failed uploads'
+              : status === 'complete'
+                ? 'Uploaded'
+                : `Upload ${files.length || ''} ${files.length === 1 ? 'file' : 'files'}`.trim()}
+        </Button>
+
+        {isUploading && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => uppy.cancelAll()}
+          >
+            Cancel
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function FileUploader() {
+  const [uppy, setUppy] = useState<Uppy | null>(null)
+
+  useEffect(() => {
+    const instance = new Uppy({
+      restrictions: {
+        maxFileSize: 10 * 1024 * 1024,
+        maxNumberOfFiles: 5,
+        allowedFileTypes: ['image/png', 'image/jpeg', 'image/webp'],
+      },
+    }).use(AwsS3, {
+      async signRequest(request) {
+        const res = await fetch('/api/s3/sign', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(request),
+        })
+        if (!res.ok) {
+          throw new Error(`Could not sign upload (${res.status})`)
+        }
+        return res.json() // { url, key?, headers? }
+      },
+    })
+
+    setUppy(instance)
+    return () => instance.destroy()
+  }, [])
+
+  if (!uppy) return null
+
+  return (
+    <UppyContextProvider uppy={uppy}>
+      <UploaderSurface />
+    </UppyContextProvider>
+  )
+}
+```
+
+### Key details in the hooks example
+
+- **Keep `useUppyState` selectors referentially stable.** `useUppyState` uses
+  `useSyncExternalStoreWithSelector`, which compares selector outputs with
+  `Object.is`. Return `state.files` from the selector and derive
+  `Object.values(filesMap)` outside it; calling `Object.values(state.files)`
+  inside the selector allocates a new array on every snapshot and causes an
+  infinite render loop.
+- **Swap the uploader without changing the UI.** The component above uses
+  [`@uppy/aws-s3`](/docs/aws-s3#signrequestrequest) with server-side signing
+  (see [Next.js uploads to S3 or Cloudflare R2](/docs/guides/nextjs-s3) for the
+  route handler and bucket CORS setup). To use resumable uploads with
+  [`@uppy/tus`](/docs/tus) instead, replace the `.use(AwsS3, ...)` call with
+  `.use(Tus, { endpoint: 'https://your-tus-server.example/files/' })`; none of
+  the UI code changes.
+- **Need a standalone button instead of a dropzone?** Use `useFileInput()` in
+  place of `useDropzone()` to attach Uppy’s file picker to any `shadcn/ui`
+  `<Button>`.
+
+## Vue and Svelte equivalents
+
+`@uppy/vue` and `@uppy/svelte` ship the same headless components
+(`UppyContextProvider`, `Dropzone`, `FilesList`, `FilesGrid`, `UploadButton`,
+`Thumbnail`, `ProviderIcon`), the same `data-uppy-element` and `data-state`
+attributes, the same optional `./css/style.css` stylesheet (with no `.min.css`),
+and the same shared hooks and composables (`useDropzone`, `useFileInput`,
+`useWebcam`, `useScreenCapture`, `useImageEditor`, `useRemoteSource`,
+`useGooglePicker`).
+
+`useUppyState`, `useUppyEvent`, and `useUppyContext` are React-only exports in
+`@uppy/react`. In Vue and Svelte, subscribe to `uppy.on(...)` or
+`uppy.store.subscribe(...)` directly and call `uppy.destroy()` when the
+component unmounts. See the [Vue docs](/docs/vue), [Svelte docs](/docs/svelte),
+and [Building your own UI with Uppy](/docs/guides/building-your-own-ui-with-uppy)
+for framework-specific examples.
