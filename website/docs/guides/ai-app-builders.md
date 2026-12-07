@@ -96,7 +96,9 @@ bucket and uploader setup.
 
 Generated apps often send files to a Next.js API route, Server Action, or edge
 function that forwards them to storage. Serverless hosts enforce request
-body-size limits, so larger files fail before reaching the bucket.
+body-size limits, so larger files fail before reaching the bucket (see
+[Troubleshooting uploads](./troubleshooting-uploads.md) for diagnosing `413`
+body-limit errors, CORS failures, and Supabase RLS policies).
 
 Point [`@uppy/tus`](/docs/tus) straight at Supabase Storage’s resumable
 endpoint (`https://<project-ref>.storage.supabase.co/storage/v1/upload/resumable`)
@@ -240,6 +242,8 @@ for large files.
 
 - [Resumable uploads to Supabase Storage](./supabase-storage.md): complete
   bucket, token refresh, and pause/resume setup.
+- [Troubleshooting uploads](./troubleshooting-uploads.md): CORS, signed URL,
+  body limit, and Supabase RLS fixes.
 - [`@uppy/compressor`](/docs/compressor): client-side image compression and
   resizing.
 - [`@uppy/tus`](/docs/tus): resumable upload protocol and plugin options.
