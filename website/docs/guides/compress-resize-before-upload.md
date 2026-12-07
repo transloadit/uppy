@@ -45,7 +45,7 @@ export function PhotoUploader() {
   useEffect(() => {
     const instance = new Uppy({
       restrictions: {
-        allowedFileTypes: ['image/*'],
+        allowedFileTypes: ['image/jpeg', 'image/png', 'image/webp'],
       },
     })
       .use(Compressor, {
@@ -85,7 +85,12 @@ export function PhotoUploader() {
 
 The `/api/s3/sign` route receives Uppy’s `signRequest` payload (`method`, `key`,
 and optional `contentType`, `uploadId`, and `partNumber`) and returns a
-presigned URL. See [`@uppy/aws-s3` `signRequest`](/docs/aws-s3#signrequestrequest)
+presigned URL. Authenticate requests to `/api/s3/sign` and validate object keys,
+MIME types, and file sizes on your server; Uppy’s client-side `restrictions` are
+for UX only, and restricting to explicit raster types (`image/jpeg`,
+`image/png`, `image/webp`) instead of `image/*` avoids accepting `image/svg+xml`
+uploads that can introduce stored XSS if served inline. See
+[`@uppy/aws-s3` `signRequest`](/docs/aws-s3#signrequestrequest)
 and the [Node S3 signing example](https://github.com/transloadit/uppy/blob/main/examples/aws-nodejs/routes/presign.ts)
 for a complete server handler, and
 [Bucket and CORS setup](/docs/aws-s3#bucket-and-cors-setup) for the required
@@ -95,7 +100,9 @@ Common options passed through to Compressor.js:
 
 - `maxWidth` / `maxHeight` (default `Infinity`): shrinks images that exceed the
   limit while preserving aspect ratio and leaving smaller images untouched.
-- `quality` (default `0.6`): applies to `image/jpeg` and `image/webp`. A value
+- `quality` (default `0.6`): applies to `image/jpeg` and `image/webp` (note that
+  Safari’s `canvas.toBlob(..., 'image/webp')` falls back to lossless PNG, so
+  `quality` has no effect for WebP encoding in Safari). A value
   between `0.75` and `0.85` is a practical starting point for user photos; test
   with your own images to pick the right trade-off between visual fidelity and
   file size.
@@ -146,7 +153,7 @@ npm install @uppy/core @uppy/image-editor @uppy/compressor @uppy/react @uppy/aws
 
 import AwsS3 from '@uppy/aws-s3'
 import Compressor from '@uppy/compressor'
-import Uppy, { type Body, type Meta, type UppyFile } from '@uppy/core'
+import Uppy, { type UppyFile } from '@uppy/core'
 import ImageEditor from '@uppy/image-editor'
 import {
   Dropzone,
@@ -164,27 +171,34 @@ function AvatarCropModal({
   file,
   onClose,
 }: {
-  file: UppyFile<Meta, Body>
+  file: UppyFile<any, any>
   onClose: () => void
 }) {
   const editor = useImageEditor({ file })
 
   return (
     <div>
-      <img {...editor.getImageProps()} style={{ maxWidth: '100%' }} />
-      <button {...editor.getRotateButtonProps(90)}>Rotate</button>
-      <button {...editor.getResetButtonProps()}>Reset</button>
-      <button {...editor.getCancelButtonProps({ onClick: onClose })}>
-        Cancel
-      </button>
-      <button {...editor.getSaveButtonProps({ onClick: onClose })}>Save</button>
+      <div>
+        <img
+          {...editor.getImageProps()}
+          style={{ display: 'block', maxWidth: '100%' }}
+        />
+      </div>
+      <div>
+        <button {...editor.getRotateButtonProps(90)}>Rotate</button>
+        <button {...editor.getResetButtonProps()}>Reset</button>
+        <button {...editor.getCancelButtonProps({ onClick: onClose })}>
+          Cancel
+        </button>
+        <button {...editor.getSaveButtonProps()}>Save</button>
+      </div>
     </div>
   )
 }
 
 export function AvatarUploader() {
   const [uppy, setUppy] = useState<Uppy | null>(null)
-  const [editing, setEditing] = useState<UppyFile<Meta, Body> | null>(null)
+  const [editing, setEditing] = useState<UppyFile<any, any> | null>(null)
 
   useEffect(() => {
     const instance = new Uppy({
@@ -219,6 +233,8 @@ export function AvatarUploader() {
           return res.json()
         },
       })
+
+    instance.on('file-editor:complete', () => setEditing(null))
 
     setUppy(instance)
     return () => instance.destroy()
@@ -262,8 +278,11 @@ above.
 ### How pipeline and preprocessor ordering works
 
 `@uppy/image-editor` is an interactive editor, not a preprocessor: when the user
-clicks **Save**, it replaces `file.data` in Uppy’s state with the cropped `File`
-and emits `file-editor:complete`, before `uppy.upload()` starts.
+clicks **Save**, `ImageEditor.save()` encodes the cropped canvas asynchronously
+via `canvas.toBlob`, replaces `file.data` in Uppy’s state with the cropped
+`File`, and emits `file-editor:complete`. Closing the crop modal on
+`file-editor:complete` (rather than synchronously inside the **Save** button’s
+`onClick`) ensures the cropped file is stored before `uppy.upload()` starts.
 
 When `uppy.upload()` runs, Uppy executes three stages in order:
 
