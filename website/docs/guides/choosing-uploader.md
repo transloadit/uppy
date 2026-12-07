@@ -37,7 +37,7 @@ language. You can store files on the Tus server itself, but you can also use
 service integrations (such as S3) to store files externally.
 
 In a web app, use [`@uppy/tus`][]. It wraps [`tus-js-client`][] and adds file
-selection, restrictions, retries, and pause/resume.
+selection, restrictions, previews, multi-file progress, and pause/resume UI.
 
 If you want reliable, resumable uploads: use [`@uppy/tus`][] to connect to your
 Tus server in a few lines of code.

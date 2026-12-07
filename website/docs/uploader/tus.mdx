@@ -16,8 +16,8 @@ resumable uploads, consider sponsoring it.
 
 :::info Uploading with tus from a web app
 
-`@uppy/tus` adds file selection, restrictions, previews, multi-file progress,
-retries, and pause/resume on top of `tus-js-client`, with the
+`@uppy/tus` adds file selection, restrictions, previews, multi-file progress, and
+pause/resume controls on top of `tus-js-client`, with the
 [Dashboard](/docs/dashboard) or your own
 [headless UI](/docs/guides/building-your-own-ui-with-uppy). With
 [Companion](/docs/companion/), users can also pick files from Google Drive,
@@ -371,11 +371,11 @@ more requests are needed for the flow to work.
 ### Should I use tus-js-client or Uppy?
 
 Use [`tus-js-client`][] directly when you only need the tus protocol and want to
-build file selection, progress UI, and retries yourself.
+build file selection, progress UI, and multi-file orchestration yourself.
 
-Use `@uppy/tus` when you also want Uppy’s UI, restrictions, and remote sources.
-It runs `tus-js-client` under the hood, so protocol and server support are the
-same.
+Use `@uppy/tus` when you also want Uppy’s UI, restrictions, previews, multi-file
+upload management, and remote sources. It runs `tus-js-client` under the hood,
+so protocol, automatic retries, and server support are the same.
 
 ### Migrating from tus-js-client
 

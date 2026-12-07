@@ -16,5 +16,8 @@
     "@aws-sdk/s3-request-presigner": "^3.1175.0",
     "body-parser": "^2.4.0",
     "express": "^5.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.1"
   }
 }

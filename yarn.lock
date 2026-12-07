@@ -13234,6 +13234,7 @@ __metadata:
     "@aws-sdk/client-s3": "npm:^3.1175.0"
     "@aws-sdk/client-sts": "npm:^3.1175.0"
     "@aws-sdk/s3-request-presigner": "npm:^3.1175.0"
+    "@types/node": "npm:^22.20.1"
     body-parser: "npm:^2.4.0"
     express: "npm:^5.2.1"
   languageName: unknown
