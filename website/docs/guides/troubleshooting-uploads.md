@@ -1,14 +1,14 @@
 ---
 sidebar_position: 8
-description: Most browser upload errors come down to bucket CORS, bad or expired signed URLs, host body limits, multipart configuration, storage RLS policies, or large files on flaky connections.
+description: Most upload errors stem from bucket CORS, bad or expired signed URLs, host body limits, multipart setup, storage RLS, or large files on flaky networks.
 ---
 
 # Troubleshooting uploads
 
-Most browser upload errors come down to bucket CORS, bad or expired signed URLs,
-host body limits, multipart configuration, storage RLS policies, or large files
-on flaky connections. Each fix below works with or without Uppy; where Uppy
-helps, the relevant plugin or option is noted.
+Most upload errors stem from bucket CORS, bad or expired signed URLs, host body
+limits, multipart setup, storage RLS, or large files on flaky networks. Each fix
+below works with or without Uppy; where Uppy helps, the relevant plugin or
+option is noted.
 
 ## “Blocked by CORS policy” uploading straight to S3, R2, or GCS
 
@@ -58,22 +58,26 @@ set and required IAM permissions.
 
 ## “SignatureDoesNotMatch” or `403` on a presigned URL
 
-The upload `PUT` or `POST` fails with HTTP `403 Forbidden` and an XML error body
-containing `SignatureDoesNotMatch`, `AccessDenied`, or `RequestTimeTooSkewed`.
+The upload `PUT` or `POST` fails with HTTP `403 Forbidden` (or `400 Bad Request`)
+and an XML error body containing `SignatureDoesNotMatch`, `AccessDenied`,
+`BadDigest`, or `RequestTimeTooSkewed`.
 
 A SigV4 presigned URL signs the exact HTTP method, path, query parameters, and
-signed headers. If the browser sends anything different, storage rejects the
-request. Four causes account for most `403` responses:
+signed headers, so any mismatch causes storage to reject the request:
 
-- **Signed `Content-Type` mismatch.** The server signed `ContentType: 'image/png'`,
-  while the browser sent a different `Content-Type` or omitted it.
+- **Signed `Content-Type` mismatch.** The server signed
+  `ContentType: 'image/png'`, while the browser sent a different `Content-Type`
+  or omitted it.
 - **AWS SDK v3 (`>=3.729.0`) default CRC32 checksum.** Since
-  `@aws-sdk/client-s3` 3.729.0, `getSignedUrl` adds an `x-amz-checksum-crc32`
+  `@aws-sdk/client-s3` 3.729.0, `getSignedUrl` from
+  `@aws-sdk/s3-request-presigner` inherits a default `x-amz-checksum-crc32`
   query parameter computed on the server without the file bytes. The uploaded
-  bytes cannot match that checksum, so S3 and R2 reject the request.
+  bytes cannot match that checksum, so S3 and R2 reject the request (often with
+  `403` or `400 BadDigest`).
 - **Expired URL or clock skew.** The `X-Amz-Expires` window elapsed before the
   request reached storage, or the signing server’s clock drifted from NTP time
-  (AWS rejects skew over 15 minutes with `RequestTimeTooSkewed`).
+  (AWS rejects skew over 15 minutes with `RequestTimeTooSkewed`, or `403`
+  `AccessDenied` on a skewed presigned URL).
 - **Wrong region or missing IAM permission.** The signer used the wrong region
   (Cloudflare R2 expects `'auto'`), or the signing role lacks `s3:PutObject`.
 
@@ -104,7 +108,7 @@ route.
 ## Presigned URL expired in the middle of a large upload
 
 Small files succeed, while large files or slow connections fail partway through
-with HTTP `403` and `AccessDenied` (`Request has expired`) or `ExpiredToken`.
+with `403 AccessDenied` (`Request has expired`) or `400 ExpiredToken`.
 
 An AWS presigned URL can live for at most 7 days when signed with long-lived IAM
 user credentials, and it expires earlier when signed with temporary STS
@@ -128,10 +132,11 @@ on multi-hour uploads. In [`getCredentials`](/docs/aws-s3#getcredentials) mode,
 Uppy caches temporary credentials and automatically refreshes them and retries
 once when S3 answers with `ExpiredToken` or `InvalidAccessKeyId`.
 
-## “Body exceeded 1mb limit” or `413` on Vercel
+## “Body exceeded 1 MB limit” or `413` on Vercel
 
-Next.js Server Actions fail with `Body exceeded 1mb limit`, or a Route Handler
-or serverless API endpoint on Vercel returns `413 Payload Too Large`
+Next.js Server Actions fail with `Body exceeded 1 MB limit`, Pages Router API
+routes report `Body exceeded 1mb limit`, and a Route Handler or serverless API
+endpoint on Vercel returns `413 Payload Too Large`
 (`FUNCTION_PAYLOAD_TOO_LARGE`).
 
 Application frameworks and serverless hosts cap request bodies to protect memory
@@ -162,7 +167,8 @@ Each part upload returns `200 OK`, then completion fails with `EntityTooSmall`,
 `InvalidPart`, `NoSuchUpload`, or a client error reporting a missing `ETag`. In
 some setups no error is surfaced, yet the object never appears in the bucket.
 
-S3-compatible multipart uploads fail at assembly for four common reasons:
+S3-compatible multipart uploads require every part and its metadata to line up
+before storage will assemble the object:
 
 - **Missing `ETag` in CORS `ExposeHeaders`.** JavaScript must read the `ETag`
   response header from every `UploadPart` request and pass all
@@ -242,8 +248,8 @@ Move large uploads onto a chunked, resumable protocol:
 With Uppy:
 
 - Use [`@uppy/tus`](/docs/tus) for resumable uploads with automatic retries
-  (`retryDelays` defaults to `[0, 1000, 3000, 5000]` ms) and offset-based resume
-  after network drops.
+  (`retryDelays` defaults to `[100, 1000, 3000, 5000]` ms) and offset-based
+  resume after network drops.
 - Use [`@uppy/aws-s3`](/docs/aws-s3) multipart uploads for S3 and R2; resuming
   calls `ListParts` and sends only missing parts.
 - If a single-request [`@uppy/xhr-upload`](/docs/xhr-upload) stalls at 100%
@@ -253,8 +259,10 @@ With Uppy:
   files and upload state after an accidental refresh, closed tab, or browser
   crash. Its IndexedDB store caps files at 10 MiB each and 300 MiB total; to
   recover larger files across refreshes or closed tabs, enable
-  `serviceWorker: true` (service worker references do not survive a full browser
-  restart).
+  `serviceWorker: true` and bundle and register
+  `@uppy/golden-retriever/lib/ServiceWorker.js` (see
+  [Enabling Service Worker](/docs/golden-retriever#enabling-service-worker);
+  service worker references do not survive a full browser restart).
 
 Uppy is built for web browsers. For native mobile apps (including React Native)
 or Apache Cordova, use [`tus-js-client`](https://github.com/tus/tus-js-client)
@@ -266,7 +274,8 @@ The upload returns `200 OK`, but the saved file is 0 bytes, corrupted with
 multipart boundary markers (`------WebKitFormBoundary…`), or stored as
 `application/octet-stream` or `text/plain` instead of its real MIME type.
 
-Three mismatches cause most of these issues:
+The upload completes because storage or the server accepted the request body as
+sent, even though the payload or headers were wrong:
 
 - **`FormData` sent to a raw `PUT` endpoint, or a broken `Content-Type` on
   `FormData`.** Presigned S3, R2, and GCS `PUT` URLs expect raw file bytes as
