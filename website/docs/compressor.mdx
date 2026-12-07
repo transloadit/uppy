@@ -10,8 +10,9 @@ import UppyCdnExample from '@site/src/components/UppyCdnExample'
 # Compressor
 
 The `@uppy/compressor` plugin optimizes images (JPEG, PNG, and any other format
-supported by the client’s browser) before upload, saving up to 60% in size
-(roughly 18 MB for 10 images). It uses [Compressor.js][] library under the hood.
+supported by the client’s browser) before upload, saving around 60% in size in
+our sample of 10 photos (roughly 18 MB); actual savings vary by format and
+content. It uses [Compressor.js][] library under the hood.
 
 ## When should I use it?
 
@@ -63,8 +64,30 @@ new Uppy()
 ```
 
 No action is needed from the user — Uppy will automatically optimize images,
-show an [Informer](/docs/informer) message with saved bytes, and then begin the
-upload as usual.
+show a message with saved bytes through
+[`uppy.info()`](/docs/uppy#infomessage-type-duration) (when compression saves
+more than 1 KB), and then begin the upload as usual.
+
+### When you get the original file back
+
+In these cases, Uppy uploads the original file instead of a compressed one:
+
+1. **`strict: true` (default) size guard:** the re-encoded output is larger
+   than the original, `retainExif` is `false`, `mimeType` is unchanged, and no
+   width or height resize applied.
+2. **Canvas returns `null`:** if `canvas.toBlob` yields `null`, Compressor.js
+   returns the original file regardless of `strict`.
+3. **Compression throws:** for example an unsupported format such as HEIC on a
+   browser without native HEIC decoding. Uppy logs a warning and uploads the
+   original file unchanged.
+4. **Remote files (`file.isRemote`):** files imported through
+   [Companion](/docs/companion) are skipped.
+5. **Non-image files:** files whose MIME type does not start with `image/` are
+   skipped.
+
+[`compressor:complete`](#compressorcomplete) includes files from cases 1 and 2,
+where Compressor.js resolved with the original file, and omits skipped or
+errored files (cases 3–5).
 
 ## API
 
@@ -75,6 +98,18 @@ upload as usual.
 You can also pass any of the [Compressor.js options][] here as well.
 
 :::
+
+Commonly used pass-through options, with defaults from
+[`compressorjs@1.4.0`][compressor.js 1.4.0 options] (verified December 2026):
+
+| Option                         | Default                     | Description                                                                                                                                                              |
+| ------------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `maxWidth` / `maxHeight`       | `Infinity`                  | Shrink images larger than these dimensions.                                                                                                                              |
+| `mimeType`                     | `'auto'`                    | Output MIME type (such as `'image/webp'` or `'image/jpeg'`). `'auto'` keeps the original type.                                                                           |
+| `convertTypes` / `convertSize` | `['image/png']` / `5000000` | PNGs over 5 MB convert to JPEG by default; set `convertSize: Infinity` to keep PNG.                                                                                      |
+| `retainExif`                   | `false`                     | Preserves EXIF metadata when `true` (JPEG only). Setting `retainExif: true` disables the `strict` fallback to the original file when the re-encoded image is larger.     |
+| `strict`                       | `true`                      | When `true` (and `retainExif` is `false`, `mimeType` is unchanged, and no resize forces output), returns the original file untouched if the compressed result is larger. |
+| `checkOrientation`             | `true`                      | Auto-rotates JPEGs using EXIF orientation.                                                                                                                               |
 
 #### `id`
 
@@ -121,5 +156,12 @@ export default {
 The event is emitted when all files are compressed. You can use it for side
 effects or custom UI notifications.
 
+The event receives the list of files that Compressor.js processed, including
+files for which it returned the original file unchanged. Files that were
+skipped, or that failed to compress, are not included. See
+[When you get the original file back](#when-you-get-the-original-file-back).
+
 [compressor.js]: https://github.com/fengyuanchen/compressorjs
 [compressor.js options]: https://github.com/fengyuanchen/compressorjs#options
+[compressor.js 1.4.0 options]:
+  https://github.com/fengyuanchen/compressorjs/tree/v1.4.0#options

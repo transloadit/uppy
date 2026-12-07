@@ -26,6 +26,10 @@ S3 or GCS) of your liking. All with minimal effort.
 
 ### I want reliable, resumable uploads
 
+Using tus in a web app? [`@uppy/tus`][] is Uppy’s tus client: it wraps
+[`tus-js-client`][] and adds file selection, restrictions, retries, and
+pause/resume.
+
 [Tus][tus] is a new open protocol for resumable uploads built on HTTP. This
 means accidentally closing your tab or losing connection let’s you continue, for
 instance, your 10GB upload instead of starting all over.
@@ -89,3 +93,4 @@ For Vercel Blob, see [Direct uploads to Vercel Blob with Next.js](./vercel-blob.
 [`@uppy/xhr-upload`]: /docs/xhr-upload
 [tus]: https://tus.io/
 [tus-implementations]: https://tus.io/implementations.html
+[`tus-js-client`]: https://github.com/tus/tus-js-client

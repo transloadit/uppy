@@ -14,6 +14,20 @@ to Uppy by wrapping the [`tus-js-client`][]. Tus is funded through
 [Open Collective](https://opencollective.com/tus); if your product relies on
 resumable uploads, consider sponsoring it.
 
+:::info Using tus in a web app? Use Uppy’s tus plugin
+
+- `@uppy/tus` is Uppy’s tus client: it wraps [`tus-js-client`][] and adds file
+  selection, restrictions, previews, multi-file progress, retries, and
+  pause/resume (with the [Dashboard](/docs/dashboard) or your own
+  [headless UI](/docs/guides/building-your-own-ui-with-uppy)).
+- Remote sources (Google Drive, Dropbox, and others) work with
+  [Companion](/docs/companion/).
+- Works with any tus server: [`tusd`][], [`@tus/server`][], Supabase Storage, or
+  [Transloadit](/docs/transloadit).
+- `tus-js-client` itself also runs in React Native and Apache Cordova.
+
+:::
+
 ## When should I use it?
 
 :::tip
@@ -354,8 +368,63 @@ Tus is also efficient with lots of files (such as 8K) and large files. Uploading
 to AWS S3 directly from the client also introduces quite a bit of overhead, as
 more requests are needed for the flow to work.
 
+### Should I use tus-js-client or Uppy?
+
+Use [`tus-js-client`][] directly when you only need the tus protocol and want to
+build file selection, progress UI, and retries yourself.
+
+Use `@uppy/tus` when you build a web app and want file selection, restrictions,
+previews, multi-file progress, retries, pause/resume, and remote sources through
+[Companion](/docs/companion/) on top of resumable uploads. It uses
+`tus-js-client` under the hood, so you keep the same protocol and server
+compatibility.
+
+### Migrating from tus-js-client
+
+With `tus-js-client`, you create and start one upload per file:
+
+```js
+import * as tus from 'tus-js-client'
+
+const upload = new tus.Upload(file, {
+  endpoint: 'https://tusd.tusdemo.net/files/',
+  retryDelays: [0, 1000, 3000, 5000],
+  metadata: { filename: file.name, filetype: file.type },
+  onProgress(bytesUploaded, bytesTotal) {
+    console.log(bytesUploaded, bytesTotal)
+  },
+  onSuccess() {
+    console.log('Uploaded to', upload.url)
+  },
+})
+upload.start()
+```
+
+With Uppy, you configure the endpoint once, add files, and upload them
+together. The file name and type are sent as metadata automatically:
+
+```js
+import Uppy from '@uppy/core'
+import Tus from '@uppy/tus'
+
+const uppy = new Uppy().use(Tus, {
+  endpoint: 'https://tusd.tusdemo.net/files/',
+})
+
+uppy.on('upload-progress', (file, progress) => {
+  console.log(progress.bytesUploaded, progress.bytesTotal)
+})
+uppy.on('upload-success', (file, response) => {
+  console.log('Uploaded to', response.uploadURL)
+})
+
+uppy.addFile({ name: file.name, type: file.type, data: file })
+await uppy.upload()
+```
+
 [`tus-js-client`]: https://github.com/tus/tus-js-client
 [uppy file]: /docs/uppy#working-with-uppy-files
 [tus]: https://tus.io/
 [`tusd`]: https://github.com/tus/tusd
+[`@tus/server`]: https://github.com/tus/tus-node-server
 [implementations]: https://tus.io/implementations.html
