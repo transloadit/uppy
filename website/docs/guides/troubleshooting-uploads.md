@@ -7,8 +7,7 @@ description: Most upload errors stem from bucket CORS, bad or expired signed URL
 
 Most upload errors stem from bucket CORS, bad or expired signed URLs, host body
 limits, multipart setup, storage RLS, or large files on flaky networks. Each fix
-below works with or without Uppy; where Uppy helps, the relevant plugin or
-option is noted.
+works with or without Uppy, followed by the relevant Uppy plugin or option.
 
 ## “Blocked by CORS policy” uploading straight to S3, R2, or GCS
 
@@ -65,20 +64,19 @@ and an XML error body containing `SignatureDoesNotMatch`, `AccessDenied`,
 A SigV4 presigned URL signs the exact HTTP method, path, query parameters, and
 signed headers, so any mismatch causes storage to reject the request:
 
-- **Signed `Content-Type` mismatch.** The server signed
-  `ContentType: 'image/png'`, while the browser sent a different `Content-Type`
-  or omitted it.
-- **AWS SDK v3 (`>=3.729.0`) default CRC32 checksum.** Since
+- Signed `Content-Type` mismatch: the server signed `ContentType: 'image/png'`,
+  while the browser sent a different `Content-Type` or omitted it.
+- AWS SDK v3 (`>=3.729.0`) default CRC32 checksum: since
   `@aws-sdk/client-s3` 3.729.0, `getSignedUrl` from
   `@aws-sdk/s3-request-presigner` inherits a default `x-amz-checksum-crc32`
   query parameter computed on the server without the file bytes. The uploaded
   bytes cannot match that checksum, so S3 and R2 reject the request (often with
   `403` or `400 BadDigest`).
-- **Expired URL or clock skew.** The `X-Amz-Expires` window elapsed before the
+- Expired URL or clock skew: the `X-Amz-Expires` window elapsed before the
   request reached storage, or the signing server’s clock drifted from NTP time
   (AWS rejects skew over 15 minutes with `RequestTimeTooSkewed`, or `403`
   `AccessDenied` on a skewed presigned URL).
-- **Wrong region or missing IAM permission.** The signer used the wrong region
+- Wrong region or missing IAM permission: the signer used the wrong region
   (Cloudflare R2 expects `'auto'`), or the signing role lacks `s3:PutObject`.
 
 Disable automatic checksums on your AWS SDK v3 client when presigning browser
@@ -117,14 +115,13 @@ credentials expire, the URL stops working regardless of `expiresIn`. Pre-signing
 every part of a large file up front before uploading leaves later parts sitting
 in a queue until their URLs or tokens expire.
 
-Keep presigned URLs short-lived (minutes rather than hours), use multipart
-uploads for large files, and sign each part right before uploading it instead of
-pre-signing all parts ahead of time. If the browser signs directly with
-temporary STS credentials, catch `ExpiredToken`, fetch fresh credentials, and
-retry the part.
+Keep presigned URLs short-lived (a few minutes), use multipart uploads for large
+files, and sign each part right before uploading it instead of pre-signing all
+parts up front. If the browser signs directly with temporary STS credentials,
+catch `ExpiredToken`, fetch fresh credentials, and retry the part.
 
-With Uppy, [`@uppy/aws-s3`](/docs/aws-s3) switches to multipart uploads
-automatically for files larger than 100 MiB (the default for
+[`@uppy/aws-s3`](/docs/aws-s3) switches to multipart uploads automatically for
+files larger than 100 MiB (the default for
 [`shouldUseMultipart`](/docs/aws-s3#shouldusemultipartfile)). In
 [`signRequest`](/docs/aws-s3#signrequestrequest) mode, Uppy calls `signRequest`
 on demand as each part is ready to upload, so every part gets a fresh URL even
@@ -140,9 +137,10 @@ endpoint on Vercel returns `413 Payload Too Large`
 (`FUNCTION_PAYLOAD_TOO_LARGE`).
 
 Application frameworks and serverless hosts cap request bodies to protect memory
-and concurrency. As of December 2026, Next.js Server Actions default to a 1 MB
-body limit (`serverActions.bodySizeLimit`), and Vercel Functions enforce a
-4.5 MB request payload limit that cannot be raised in `next.config.js`. Reverse
+and concurrency. Next.js Server Actions default to a 1 MB body limit
+(`serverActions.bodySizeLimit`), and Vercel Functions default to a 4.5 MB
+request payload limit (with a public-beta opt-in up to 20 MiB on Pro and
+Enterprise Node.js Functions) that cannot be raised in `next.config.js`. Reverse
 proxies such as Nginx (`client_max_body_size`) and CDNs such as Cloudflare also
 impose body limits of their own.
 
@@ -165,24 +163,25 @@ chunk large files automatically where supported:
 
 Each part upload returns `200 OK`, then completion fails with `EntityTooSmall`,
 `InvalidPart`, `NoSuchUpload`, or a client error reporting a missing `ETag`. In
-some setups no error is surfaced, yet the object never appears in the bucket.
+some setups the client shows no error, yet the object never appears in the
+bucket.
 
 S3-compatible multipart uploads require every part and its metadata to line up
 before storage will assemble the object:
 
-- **Missing `ETag` in CORS `ExposeHeaders`.** JavaScript must read the `ETag`
+- Missing `ETag` in CORS `ExposeHeaders`: JavaScript must read the `ETag`
   response header from every `UploadPart` request and pass all
   `{ PartNumber, ETag }` pairs to `CompleteMultipartUpload`. Without
   `"ExposeHeaders": ["ETag"]` on the bucket, the browser hides the header.
-- **Part size below the store’s minimum.** S3 requires every part except the
-  last to be at least 5 MiB and caps uploads at 10,000 parts. Sending a
-  non-final part under 5 MiB returns `EntityTooSmall`.
-- **Bad key or incomplete `CompleteMultipartUpload`.** A multipart upload does
-  not become an object until `CompleteMultipartUpload` succeeds with every part
-  in ascending order. Re-prefixing or regenerating the key on requests that carry
+- Part size below the store’s minimum: S3 requires every part except the last to
+  be at least 5 MiB and caps uploads at 10,000 parts. Sending a non-final part
+  under 5 MiB returns `EntityTooSmall`.
+- Bad key or incomplete `CompleteMultipartUpload`: a multipart upload does not
+  become an object until `CompleteMultipartUpload` succeeds with every part in
+  ascending order. Re-prefixing or regenerating the key on requests that carry
   an `uploadId` causes `NoSuchUpload`.
-- **Abandoned uploads left in the bucket.** Parts from cancelled or crashed
-  uploads stay billed in storage until aborted.
+- Abandoned uploads left in the bucket: parts from cancelled or crashed uploads
+  stay billed in storage until aborted.
 
 Expose `ETag` in your bucket’s CORS rules, keep non-final parts at least 5 MiB,
 send every uploaded part’s `PartNumber` and `ETag` to `CompleteMultipartUpload`
@@ -217,7 +216,7 @@ signed-in user’s current `Authorization: Bearer <access_token>` header on ever
 request. Never place a secret key or the legacy `service_role` key in browser
 code.
 
-With Uppy, read `supabase.auth.getSession()` inside `@uppy/tus`’s
+In Uppy, read `supabase.auth.getSession()` inside `@uppy/tus`’s
 `onBeforeRequest` hook so later chunks pick up refreshed tokens, and keep
 `chunkSize` at `6 * 1024 * 1024` (6 MiB) as Supabase’s resumable endpoint
 requires. See [Resumable uploads to Supabase Storage](./supabase-storage.md) for
@@ -277,16 +276,16 @@ multipart boundary markers (`------WebKitFormBoundary…`), or stored as
 The upload completes because storage or the server accepted the request body as
 sent, even though the payload or headers were wrong:
 
-- **`FormData` sent to a raw `PUT` endpoint, or a broken `Content-Type` on
-  `FormData`.** Presigned S3, R2, and GCS `PUT` URLs expect raw file bytes as
-  the body; wrapping the file in `FormData` writes the multipart envelope into
-  the object itself. Conversely, manually setting
+- `FormData` sent to a raw `PUT` endpoint, or a broken `Content-Type` on
+  `FormData`: presigned S3, R2, and GCS `PUT` URLs expect raw file bytes as the
+  body; wrapping the file in `FormData` writes the multipart envelope into the
+  object itself. Conversely, manually setting
   `Content-Type: multipart/form-data` on a `FormData` `POST` drops the boundary
   parameter, so the server parses an empty upload.
-- **Missing or wrong `Content-Type` on `PUT`.** Omitting `Content-Type` on a
-  direct `PUT` causes storage to save a generic media type, which breaks
-  in-browser previews and downloads.
-- **Empty `file.type` from the browser.** Browsers infer `File.type` from the
+- Missing or wrong `Content-Type` on `PUT`: omitting `Content-Type` on a direct
+  `PUT` causes storage to save a generic media type, which breaks in-browser
+  previews and downloads.
+- Empty `file.type` from the browser: browsers infer `File.type` from the
   operating system’s extension map, leaving uncommon extensions empty. Firefox
   also creates blobs with an empty `type` when users drop a folder. Any code
   that reads `blob.type` directly then sends an empty type or fails.
@@ -298,21 +297,25 @@ manually so the browser generates the boundary. When `file.type` is empty,
 derive the MIME type from the filename extension on the client and validate
 magic bytes on the server if you rely on the real format.
 
-With Uppy, set `method: 'PUT'` and `formData: false` on
-[`@uppy/xhr-upload`](/docs/xhr-upload) when uploading raw bytes to a presigned
-URL (see [Direct uploads to Vercel Blob with Next.js](./vercel-blob.md)). Uppy
+For raw `PUT` uploads with [`@uppy/xhr-upload`](/docs/xhr-upload), set
+`method: 'PUT'` and `formData: false` (see
+[Direct uploads to Vercel Blob with Next.js](./vercel-blob.md)). If the endpoint
+returns an empty success body (such as an S3 or R2 presigned `PUT`), also pass
+`getResponseData: () => ({})` so `@uppy/xhr-upload` does not fail trying to
+parse empty text as JSON, or use [`@uppy/aws-s3`](/docs/aws-s3) instead. Uppy
 infers `file.type` from the filename extension when the browser leaves it blank,
-and [`@uppy/aws-s3`](/docs/aws-s3) sends that type as `Content-Type` (falling
-back to `application/octet-stream`). When [`@uppy/compressor`](/docs/compressor)
-is enabled, it also works around Firefox’s empty-type folder blobs by slicing
-the `Blob` with Uppy’s detected `file.type` before compressing.
+and `@uppy/aws-s3` sends that type as `Content-Type` (falling back to
+`application/octet-stream`). When [`@uppy/compressor`](/docs/compressor) is
+enabled, it also works around Firefox’s empty-type folder blobs by slicing the
+`Blob` with Uppy’s detected `file.type` before compressing.
 
 ## Still stuck?
 
 Before asking for help, export a HAR file from the browser DevTools Network tab
 and note the failing HTTP status, response body, and browser/OS version. Redact
-cookies, `Authorization` headers, and presigned URL signatures before sharing
-logs or HAR files.
+cookies, `Authorization` headers, presigned URL signatures, and credential or
+token endpoint response bodies (such as temporary STS keys returned by
+`/s3/sts`) before sharing logs or HAR files.
 
 - Ask setup and integration questions on the
   [Transloadit community forum](https://community.transloadit.com).
