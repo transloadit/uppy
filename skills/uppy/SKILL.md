@@ -1,6 +1,6 @@
 ---
 name: uppy
-description: Integrate, configure, migrate, or debug Uppy v6, the open source JavaScript file uploader, in React, Next.js, Vue, Svelte, Angular, or vanilla JS. Use when adding file uploads to an app - direct browser uploads to Amazon S3, Cloudflare R2, or MinIO with @uppy/aws-s3, resumable tus uploads to tusd or Supabase Storage with @uppy/tus, Vercel Blob or plain HTTP uploads with @uppy/xhr-upload, the Dashboard UI, headless components and hooks, Companion remote sources such as Google Drive and Dropbox, image compression before upload, or Transloadit processing. Also use when upgrading from Uppy 5, or when fixing missing CSS exports, removed @uppy/aws-s3 options, presigned URL failures, or Companion CORS errors.
+description: Integrate, configure, migrate, or debug Uppy v6, the open source JavaScript file uploader, in React, Next.js, Vue, Svelte, Angular, or vanilla JS. Use when adding file uploads to an app, such as direct browser uploads to Amazon S3, Cloudflare R2, or MinIO with @uppy/aws-s3, resumable tus uploads to tusd or Supabase Storage with @uppy/tus, Vercel Blob or plain HTTP uploads with @uppy/xhr-upload, the Dashboard UI, headless components and hooks, Companion remote sources such as Google Drive and Dropbox, image compression before upload, or Transloadit processing. Also use when upgrading from Uppy 5, or when fixing missing CSS exports, removed @uppy/aws-s3 options, presigned URL failures, or Companion CORS errors.
 license: MIT
 ---
 
@@ -8,12 +8,12 @@ license: MIT
 
 Uppy is a modular, MIT-licensed file uploader for the browser. You create one
 `Uppy` instance, add exactly one uploader plugin, and add UI or source plugins
-around it. This skill covers Uppy 6. Many examples online target Uppy 3–5 and
+around it. This skill covers Uppy 6. Many examples online target Uppy 3 to 5 and
 use APIs that no longer exist; prefer the rules below over older snippets.
 
 ## Choose packages
 
-Pick **one** uploader:
+Pick one uploader:
 
 | Goal                                                          | Package             |
 | ------------------------------------------------------------- | ------------------- |
@@ -22,7 +22,7 @@ Pick **one** uploader:
 | Plain HTTP `POST`/`PUT` to your server, Vercel Blob, PHP      | `@uppy/xhr-upload`  |
 | Upload and process (resize, transcode, thumbnails) via a host | `@uppy/transloadit` |
 
-- `@uppy/aws-s3` is the **uploader** for S3 and S3-compatible storage. `@uppy/s3`
+- `@uppy/aws-s3` is the uploader for S3 and S3-compatible storage. `@uppy/s3`
   (experimental) only browses and imports existing files from a bucket. Do not
   install `@uppy/s3` when you want to upload.
 - `@uppy/aws-s3-multipart` is gone. Multipart is built into `@uppy/aws-s3` and
@@ -45,7 +45,7 @@ Import only paths that exist in each package’s `exports` map:
 - Never use legacy `/dist/` paths. `@uppy/core/dist/style.min.css` is not
   exported and fails to resolve.
 - Headless and framework packages (`@uppy/components`, `@uppy/react`,
-  `@uppy/vue`, `@uppy/svelte`) export **only** `./css/style.css` and
+  `@uppy/vue`, `@uppy/svelte`) export only `./css/style.css` and
   `./css/image-editor.css`. There is no `.min.css` in these packages.
 - `@uppy/angular` exports no CSS. Import `@uppy/core/css/style.css` and
   `@uppy/dashboard/css/style.css` in your global styles.
@@ -173,7 +173,7 @@ When you presign with AWS SDK v3 (`>=3.729.0`), set
 `requestChecksumCalculation: 'WHEN_REQUIRED'` on `new S3Client(...)`. Otherwise
 `getSignedUrl` adds a CRC32 checksum parameter that cannot match the bytes the
 browser sends, and the `PUT` fails. The bucket also needs a CORS rule that
-allows your origin, the `PUT` method, and exposes the `ETag` header.
+allows your origin and the `PUT` method and exposes the `ETag` header.
 
 Removed in Uppy 6 (do not generate these): `getUploadParameters`,
 `createMultipartUpload`, `signPart`, `listParts`, `completeMultipartUpload`,
@@ -194,9 +194,10 @@ whole `@uppy/aws-s3-multipart` package.
   `COMPANION_CLIENT_ORIGINS`), and needs
   `companion.socket(server, companionOptions)` with the same options object you
   pass to `companion.app()`.
-- `@uppy/transloadit`: never ship `TRANSLOADIT_SECRET` or an unsigned template
-  in client code. Pass `assemblyOptions` as an async function that calls your
-  server, which returns signed `{ params, signature }`.
+- `@uppy/transloadit`: never put `TRANSLOADIT_SECRET` in client code, and don’t
+  send unsigned assembly params from the browser. Pass `assemblyOptions` as an
+  async function that calls your server, which returns signed
+  `{ params, signature }`.
 
 ```js
 import Transloadit from '@uppy/transloadit'

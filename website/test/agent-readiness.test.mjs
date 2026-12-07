@@ -505,6 +505,14 @@ describe('build output', {
       ]) {
         assert.ok(app[f], `SoftwareApplication is missing ${f}`)
       }
+      // The capability summary in llms.txt and the JSON-LD must not drift.
+      const summary = read('llms.txt')
+        .split('\n\n')
+        .slice(2, 4)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+      assert.match(summary, /^Uppy is an open source JavaScript file uploader/)
+      assert.equal(app.description, summary)
       // A dangling @id reference gets silently dropped by consumers.
       const ids = new Set(graph.map((n) => n['@id']))
       assert.ok(ids.has(app.author['@id']), 'author @id does not resolve')
