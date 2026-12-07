@@ -26,17 +26,22 @@ toward current Uppy 6 imports and direct Supabase Storage uploads:
 Add direct browser file uploads to Supabase Storage using Uppy 6, following
 https://uppy.io/docs/guides/supabase-storage/:
 
-1. Install @uppy/core, @uppy/dashboard, @uppy/tus, @uppy/react, and
-   @uppy/compressor (plus @supabase/supabase-js if not already installed).
+1. Install `@uppy/core`, `@uppy/dashboard`, `@uppy/tus`, `@uppy/react`, and
+   `@uppy/compressor` (plus `@supabase/supabase-js` if not already installed).
 2. Upload straight from the browser to Supabase Storage's Tus endpoint
-   (https://<project-ref>.storage.supabase.co/storage/v1/upload/resumable)
-   with chunkSize: 6 * 1024 * 1024 and the signed-in user's access token from
-   supabase.auth.getSession() in onBeforeRequest. Do not proxy file bytes
-   through an API route, Server Action, or edge function, and never put a
-   secret or service_role key in client code.
-3. Add a Supabase Storage INSERT policy on storage.objects for authenticated
-   users scoped to their own folder:
-   (storage.foldername(name))[1] = (select auth.uid()::text).
+   (`https://<project-ref>.storage.supabase.co/storage/v1/upload/resumable`)
+   with `chunkSize: 6 * 1024 * 1024`, `uploadDataDuringCreation: true`,
+   `removeFingerprintOnSuccess: true`,
+   `allowedMetaFields: ['bucketName', 'objectName', 'contentType']`, and the
+   signed-in user's access token from `supabase.auth.getSession()` in
+   `onBeforeRequest`. On `file-added`, set `file.meta` with
+   `bucketName: 'uploads'`, `objectName` set to `<user-id>/<uuid>` (using
+   `crypto.randomUUID()`), and `contentType: file.type || 'application/octet-stream'`.
+   Do not proxy file bytes through an API route, Server Action, or edge
+   function, and never put a secret or `service_role` key in client code.
+3. Add a Supabase Storage `INSERT` policy on `storage.objects` for
+   `authenticated` users scoped to their own folder:
+   `(storage.foldername(name))[1] = (select auth.uid()::text)`.
 4. Render the UI with `import Dashboard from '@uppy/react/dashboard'` (never
    `{ Dashboard } from '@uppy/react'`). Import CSS from
    `@uppy/core/css/style.min.css` and `@uppy/dashboard/css/style.min.css`
@@ -47,8 +52,9 @@ https://uppy.io/docs/guides/supabase-storage/:
    in Next.js / v0 apps.
 6. If configuring progress details on `<Dashboard />`, use
    `hideProgressDetails` (not `showProgressDetails`).
-7. Compress images before upload with `@uppy/compressor`
-   (for example `maxWidth: 2048` and `quality: 0.8`).
+7. Compress images before upload with `@uppy/compressor` (for example
+   `maxWidth: 2048`, `quality: 0.8`, and `convertSize: Infinity` so large PNGs
+   keep the `contentType` sent to Supabase Storage).
 ```
 
 ## Fix 1: Add the Storage INSERT policy
@@ -72,7 +78,7 @@ with check (
 This policy grants upload access only; add read policies or signed download
 links if users need to view uploaded files. See
 [Resumable uploads to Supabase Storage](./supabase-storage.md) for the complete
-bucket and auth setup.
+bucket and uploader setup.
 
 ## Fix 2: Upload straight to Storage (bypass function limits)
 
@@ -82,9 +88,11 @@ body-size limits, so larger files fail before reaching the bucket.
 
 Point [`@uppy/tus`](/docs/tus) straight at Supabase Storage’s resumable
 endpoint (`https://<project-ref>.storage.supabase.co/storage/v1/upload/resumable`)
-with a 6 MiB `chunkSize` and the signed-in user’s Supabase access token. Keep
-your project’s publishable (or legacy `anon`) key in client code, and never
-expose a secret or `service_role` key.
+with a 6 MiB `chunkSize` and the signed-in user’s Supabase access token. Even if
+an AI builder already calls `supabase.storage.from().upload()` directly from the
+browser, switching to `@uppy/tus` adds chunked, resumable uploads for large
+files and unstable connections. Keep your project’s publishable (or legacy
+`anon`) key in client code, and never expose a secret or `service_role` key.
 
 Alongside any bucket-level cap you set, Supabase applies a
 [global file size limit](https://supabase.com/docs/guides/storage/uploads/file-limits)
@@ -104,27 +112,30 @@ import Compressor from '@uppy/compressor'
 uppy.use(Compressor, {
   maxWidth: 2048,
   quality: 0.8,
+  convertSize: Infinity,
 })
 ```
 
-By default, `@uppy/compressor` converts PNGs over 5 MB to JPEG. If you want to
-keep the original MIME type aligned with `contentType` metadata in Supabase
-Storage, pass `convertSize: Infinity` (or update `contentType` on
-`compressor:complete`). See [`@uppy/compressor`](/docs/compressor) for all
-options.
+Passing `convertSize: Infinity` prevents `@uppy/compressor` from converting PNGs
+over 5 MB to JPEG, so the file’s MIME type stays aligned with the `contentType`
+metadata sent to Supabase Storage (if you do convert formats, read the updated
+type from `uppy.getFile(file.id).type` before upload). See
+[`@uppy/compressor`](/docs/compressor) for all options.
 
 ## Minimal React component
 
-Install the Uppy packages and the Supabase client:
+Install the Uppy packages and the Supabase client (omit `@uppy/compressor` if
+you skip Fix 3):
 
 ```shell
-npm install @uppy/core @uppy/dashboard @uppy/tus @uppy/react @supabase/supabase-js
+npm install @uppy/core @uppy/dashboard @uppy/tus @uppy/react @uppy/compressor @supabase/supabase-js
 ```
 
 Render this component once the user is signed in (`'use client'` is required in
 v0 and Next.js App Router, and harmless in Vite apps from Lovable or Bolt). You
-can chain `.use(Compressor, { maxWidth: 2048, quality: 0.8 })` on the same
-instance.
+can chain
+`.use(Compressor, { maxWidth: 2048, quality: 0.8, convertSize: Infinity })` on
+the same instance.
 
 ```tsx
 'use client'
@@ -172,6 +183,9 @@ export function SupabaseUploader({ supabase, projectRef, userId }: Props) {
 }
 ```
 
+Pass a stable (for example module-level) `supabase` client prop so parent
+re-renders do not re-run `useEffect` and cancel active uploads.
+
 Watch out for stale options when an AI builder pulls from older Uppy examples:
 
 - **CSS imports:** use `@uppy/core/css/style.min.css` and
@@ -182,7 +196,7 @@ Watch out for stale options when an AI builder pulls from older Uppy examples:
   peer dependency.
 - **Progress details prop:** `<Dashboard />` uses `hideProgressDetails` (default
   `false`, which shows remaining size and time). Do not copy
-  `showProgressDetails: true` from older snippets—that option belongs only to
+  `showProgressDetails: true` from older snippets. That option belongs only to
   standalone [`@uppy/status-bar`](/docs/status-bar).
 
 ## Building for Expo or React Native?
