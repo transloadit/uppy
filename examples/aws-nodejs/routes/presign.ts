@@ -69,8 +69,10 @@ export interface PresignRequest {
 
 export interface PresignCommand {
   command: $Command<any, any, any>
-  // Set only when this request creates an object. It's returned to Uppy,
-  // which then uses it for every later request of the same upload.
+  /**
+   * Set only when this request creates an object. Returned to Uppy, which
+   * reuses it for every later request of the same upload.
+   */
   objectKey?: string
 }
 

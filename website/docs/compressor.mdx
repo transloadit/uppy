@@ -73,8 +73,11 @@ than 1 KB), and then begin the upload as usual.
 In these cases, Uppy uploads the original file instead of a compressed one:
 
 1. The compressed file is larger than the original, `strict` is `true` (the
-   default), `retainExif` is `false`, `mimeType` is unchanged, and no resize was
-   applied.
+   default), `retainExif` is `false`, `mimeType` is unchanged, and none of these
+   dimension overrides apply: `maxWidth` or `maxHeight` smaller than the image’s
+   natural dimensions, or `width`, `height`, `minWidth`, or `minHeight` larger
+   than its natural dimensions. Downscaling with `width` or `height` alone does
+   not bypass this guard.
 2. `canvas.toBlob` returns `null`. Compressor.js then returns the original
    whatever `strict` is set to.
 3. Compression throws, for example on HEIC in a browser that can’t decode it.
@@ -100,14 +103,14 @@ You can also pass any of the [Compressor.js options][] here as well.
 Common pass-through options and their
 [`compressorjs@1.4.0`][compressor.js 1.4.0 options] defaults:
 
-| Option                         | Default                     | Description                                                                                                                                                              |
-| ------------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `maxWidth` / `maxHeight`       | `Infinity`                  | Shrink images larger than these dimensions.                                                                                                                              |
-| `mimeType`                     | `'auto'`                    | Output MIME type (such as `'image/webp'` or `'image/jpeg'`). `'auto'` keeps the original type.                                                                           |
-| `convertTypes` / `convertSize` | `['image/png']` / `5000000` | PNGs over 5 MB convert to JPEG by default; set `convertSize: Infinity` to keep PNG.                                                                                      |
-| `retainExif`                   | `false`                     | Preserves EXIF metadata when `true` (JPEG only). Setting `retainExif: true` disables the `strict` fallback to the original file when the re-encoded image is larger.     |
-| `strict`                       | `true`                      | When `true` (and `retainExif` is `false`, `mimeType` is unchanged, and no resize forces output), returns the original file untouched if the compressed result is larger. |
-| `checkOrientation`             | `true`                      | Auto-rotates JPEGs using EXIF orientation.                                                                                                                               |
+| Option                         | Default                     | Description                                                                                                                                                                                                           |
+| ------------------------------ | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maxWidth` / `maxHeight`       | `Infinity`                  | Shrink images larger than these dimensions.                                                                                                                                                                           |
+| `mimeType`                     | `'auto'`                    | Output MIME type (such as `'image/webp'` or `'image/jpeg'`). `'auto'` keeps the original type.                                                                                                                        |
+| `convertTypes` / `convertSize` | `['image/png']` / `5000000` | PNGs over 5 MB convert to JPEG by default; set `convertSize: Infinity` to keep PNG.                                                                                                                                   |
+| `retainExif`                   | `false`                     | Preserves EXIF metadata when `true` (JPEG only). Setting `retainExif: true` disables the `strict` fallback to the original file when the re-encoded image is larger.                                                  |
+| `strict`                       | `true`                      | When `true` (and `retainExif` is `false`, `mimeType` is unchanged, and no `maxWidth`/`maxHeight` below or `width`/`height`/`minWidth`/`minHeight` above natural size applies), returns the original file if larger. |
+| `checkOrientation`             | `true`                      | Auto-rotates JPEGs using EXIF orientation.                                                                                                                                                                            |
 
 #### `id`
 
