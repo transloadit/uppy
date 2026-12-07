@@ -1,6 +1,6 @@
 {
   "name": "@uppy/tus",
-  "description": "Resumable tus uploads in the browser: Uppy's tus client, built on tus-js-client. Works with tusd, @tus/server, Supabase Storage and Transloadit.",
+  "description": "Uppy's tus client for resumable browser uploads, built on tus-js-client. It works with tusd, @tus/server, Supabase Storage and Transloadit.",
   "version": "6.0.1",
   "license": "MIT",
   "type": "module",
