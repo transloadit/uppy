@@ -7,7 +7,7 @@ description: Direct browser multipart uploads to Cloudflare R2, AWS S3, or MinIO
 
 If you only need single-request `PutObject` uploads for small files in Next.js,
 start with [Next.js uploads to S3 or Cloudflare R2](./nextjs-s3.md). This guide
-covers **direct-to-bucket multipart uploads for large files** to Cloudflare R2,
+covers direct-to-bucket multipart uploads for large files to Cloudflare R2,
 Amazon S3, MinIO, or any S3-compatible object store without running Companion in
 the upload path.
 
@@ -17,17 +17,17 @@ Use [`@uppy/aws-s3`](/docs/aws-s3) to upload files to S3-compatible buckets. Do
 not install the experimental `@uppy/s3` package for uploads; `@uppy/s3` is a
 source plugin for browsing and importing files that already live in a bucket.
 
-Three things to know about `@uppy/aws-s3` in Uppy 6:
+In Uppy 6, `@uppy/aws-s3` handles local uploads and signing like this:
 
-- **No Companion required for local uploads.** Companion was optional for S3 in
-  5.x too, and in Uppy 6 local browser uploads still go directly from the
-  browser to R2, S3, or MinIO.
-- **One `signRequest` callback instead of six.** The old `getUploadParameters`,
+- No Companion required for local uploads: Companion was optional for S3 in 5.x
+  too, and in Uppy 6 local browser uploads still go directly from the browser to
+  R2, S3, or MinIO.
+- One `signRequest` callback instead of six: the old `getUploadParameters`,
   `createMultipartUpload`, `listParts`, `signPart`, `abortMultipartUpload`, and
   `completeMultipartUpload` callbacks are gone. Uppy runs the S3 multipart state
   machine itself; your code only supplies presigned URLs or short-lived
   credentials.
-- **Three mutually exclusive signing modes.** Pass exactly one of:
+- Three mutually exclusive signing modes: pass exactly one of:
   - `signRequest`: your server returns a presigned URL per S3 operation
     (recommended default; credentials stay on your backend).
   - `getCredentials`: your server issues temporary credentials and the browser
@@ -71,24 +71,24 @@ target bucket. Multipart uploads use `PUT` and `POST` in the normal path,
 ]
 ```
 
-- **`AllowedOrigins`**: list each app origin as scheme, host, and optional port
-  with no path or trailing slash (for example `http://localhost:3000` in
-  development and `https://my-app.com` in production).
-- **`AllowedMethods`**: `PUT` sends `PutObject` and `UploadPart`, `POST` runs
+- `AllowedOrigins`: list each app origin as scheme, host, and optional port with
+  no path or trailing slash (for example `http://localhost:3000` in development
+  and `https://my-app.com` in production).
+- `AllowedMethods`: `PUT` sends `PutObject` and `UploadPart`, `POST` runs
   `CreateMultipartUpload` and `CompleteMultipartUpload`, `DELETE` runs
   `AbortMultipartUpload` on cancellation, and `GET` runs `ListParts` when
   resuming an upload.
-- **`AllowedHeaders`**: include `content-type` plus any additional header your
+- `AllowedHeaders`: include `content-type` plus any additional header your
   signer signs and returns in `headers` (for example `content-disposition`).
-- **`ExposeHeaders`**: `ETag` is mandatory; without it the browser can’t read
-  part ETags and `UploadPart` fails immediately on the first part
+- `ExposeHeaders`: `ETag` is mandatory; without it the browser can’t read part
+  ETags and `UploadPart` fails immediately on the first part
   (`Missing ETag in uploadPart response headers`) before
   `CompleteMultipartUpload` is ever reached. `Location` is included to match
   Uppy’s standard S3 CORS rule, though `@uppy/aws-s3` itself never reads a
   `Location` response header.
 
-In Cloudflare R2, paste the same JSON into the bucket’s **Settings → CORS
-Policy** editor (see
+In Cloudflare R2, paste the same JSON into the bucket’s CORS Policy editor under
+Settings (see
 [Cloudflare R2 CORS](https://developers.cloudflare.com/r2/buckets/cors/)). For
 AWS S3 permissions and dual-rule setups, see
 [Bucket and CORS setup](/docs/aws-s3#bucket-and-cors-setup).
@@ -148,7 +148,7 @@ can’t match the bytes the browser uploads, so S3 and R2 reject the `PUT`.
 
 The server helper below maps all six Uppy `signRequest` payloads to their AWS
 SDK commands, pins the bucket on the server, scopes every object under the
-authenticated user’s prefix, and rewrites `key` **only** on `PutObject` and
+authenticated user’s prefix, and rewrites `key` only on `PutObject` and
 `CreateMultipartUpload`:
 
 ```ts
@@ -336,19 +336,19 @@ export async function POST(request: Request) {
 }
 ```
 
-Three rules to follow when customizing this route:
+When customizing this route:
 
-1. **Authenticate and authorize every call.** Never expose an unauthenticated
+1. Authenticate and authorize every call. Never expose an unauthenticated
    presign route and never sign arbitrary client-chosen buckets, prefixes, or
    operations. Check that any request carrying an `uploadId` targets a key the
    current user is allowed to modify or abort.
-2. **Rewrite `key` only when creating the object.** Return `{ url, key }` from
+2. Rewrite `key` only when creating the object. Return `{ url, key }` from
    `PutObject` and `CreateMultipartUpload`. Uppy reuses that returned `key` on
    `UploadPart`, `ListParts`, `CompleteMultipartUpload`, and
    `AbortMultipartUpload`, and ignores any `key` returned on those follow-up
    calls. If your server prefixes `key` again on follow-up requests, S3 and R2
    return `NoSuchUpload`.
-3. **Return `headers` only on the request they were signed for.** If you sign
+3. Return `headers` only on the request they were signed for. If you sign
    `Content-Disposition` or a server-enforced `Content-Type` on `PutObject` or
    `CreateMultipartUpload`, return it in `headers` on that response only and
    allow it in CORS `AllowedHeaders`. Returning a `Content-Type` header on
@@ -403,24 +403,23 @@ const uppy = new Uppy<Record<string, unknown>, AwsBody>().use(AwsS3, {
 
 When implementing your `/api/s3/credentials` endpoint:
 
-- **`region` is required on `CredentialsResponse` to type-check.** Even though
-  the plugin’s `region` option defaults to `'auto'`, your `getCredentials`
-  callback must return `region` alongside `credentials` (`'auto'` for Cloudflare
-  R2, or the bucket’s real region on AWS S3).
-- **Map AWS STS keys to camelCase.** AWS STS returns `AccessKeyId`,
+- `region` is required on `CredentialsResponse` to type-check: even though the
+  plugin’s `region` option defaults to `'auto'`, your `getCredentials` callback
+  must return `region` alongside `credentials` (`'auto'` for Cloudflare R2, or
+  the bucket’s real region on AWS S3).
+- Map AWS STS keys to camelCase: AWS STS returns `AccessKeyId`,
   `SecretAccessKey`, `SessionToken`, and `Expiration` in PascalCase; map them to
   `accessKeyId`, `secretAccessKey`, `sessionToken`, and `expiration`.
-- **Caching and refresh are built in.** Uppy caches the credentials for the
-  lifetime of the plugin and automatically clears the cache, calls
-  `getCredentials` again, and retries once if S3 returns `ExpiredToken` or
-  `InvalidAccessKeyId`.
-- **Scope temporary credentials tightly.** Because the browser holds these
+- Uppy caches temporary credentials for the lifetime of the plugin and
+  automatically clears the cache, calls `getCredentials` again, and retries once
+  if S3 returns `ExpiredToken` or `InvalidAccessKeyId`.
+- Scope temporary credentials tightly: because the browser holds these
   credentials directly, keep lifetimes short and align `generateObjectKey` with
   the allowed key prefix:
-  - On **AWS S3** (STS), attach an IAM policy granting only `s3:PutObject`,
+  - On AWS S3 (STS), attach an IAM policy granting only `s3:PutObject`,
     `s3:ListMultipartUploadParts`, and `s3:AbortMultipartUpload` on
     `arn:aws:s3:::<bucket>/<user-prefix>*`.
-  - On **Cloudflare R2**, issue scoped temporary tokens via the
+  - On Cloudflare R2, issue scoped temporary tokens via the
     [R2 Temporary Access Credentials API](https://developers.cloudflare.com/r2/api/tokens/#temporary-access-credentials)
     restricted to the target bucket and prefix (or stay on `signRequest` if you
     prefer not to manage temporary R2 credentials).
@@ -432,7 +431,7 @@ and the [`getCredentials` API reference](/docs/aws-s3#getcredentials).
 ## Client setup in React
 
 Create the Uppy instance inside `useEffect` and destroy it in the cleanup
-function. Do **not** call `new Uppy()` in the component body (that creates a new
+function. Do not call `new Uppy()` in the component body (that creates a new
 instance on every render) or leave `useState(() => new Uppy())` without cleanup
 (that leaks event listeners and leaves in-flight multipart uploads running on
 unmount and under React StrictMode’s double-invocation). Include `'use client'`
@@ -502,16 +501,16 @@ export default function MultipartUploader() {
 
 Tuning multipart behavior:
 
-- **`shouldUseMultipart`**: defaults to files larger than 100&nbsp;MiB. Small
-  files avoid multipart’s extra `CreateMultipartUpload` and
-  `CompleteMultipartUpload` round trips by uploading in a single `PutObject`.
-- **`getChunkSize(file)`**: receives an object containing only `{ size }` (not
-  the full `UppyFile`) and defaults to `file.size / 10_000`, floored at S3’s
-  5&nbsp;MiB minimum part size. In practice, default parts are 5&nbsp;MiB for
-  files up to roughly 48.8&nbsp;GiB and scale up above that to stay within the
-  10,000-part limit. Larger parts reduce request count at the cost of
-  re-uploading more bytes if a part fails.
-- **Resuming across page reloads**: add
+- `shouldUseMultipart`: defaults to files larger than 100 MiB. Small files avoid
+  multipart’s extra `CreateMultipartUpload` and `CompleteMultipartUpload` round
+  trips by uploading in a single `PutObject`.
+- `getChunkSize(file)`: receives an object containing only `{ size }` (not the
+  full `UppyFile`) and defaults to `file.size / 10_000`, floored at S3’s 5 MiB
+  minimum part size. In practice, default parts are 5 MiB for files up to
+  roughly 48.8 GiB and scale up above that to stay within the 10,000-part limit.
+  Larger parts reduce request count at the cost of re-uploading more bytes if a
+  part fails.
+- Resuming across page reloads: add
   [`@uppy/golden-retriever`](/docs/golden-retriever) if you want interrupted
   multipart uploads to resume via `ListParts` after a tab refresh.
 
