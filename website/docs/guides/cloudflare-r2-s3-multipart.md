@@ -183,6 +183,39 @@ export interface PresignResult {
 
 const EXPIRES_IN_SECONDS = 900 // 15 minutes
 
+const ALLOWED_TYPES_BY_EXT: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.pdf': 'application/pdf',
+  '.mp4': 'video/mp4',
+}
+
+const ALLOWED_CONTENT_TYPES = new Set(Object.values(ALLOWED_TYPES_BY_EXT))
+
+function resolveAllowedContentType(
+  proposedKey: string,
+  requestedType?: string,
+): string | undefined {
+  const ext = path.posix.extname(proposedKey).toLowerCase()
+  const typeFromExt = ALLOWED_TYPES_BY_EXT[ext]
+  if (
+    typeof requestedType === 'string' &&
+    requestedType &&
+    requestedType !== 'application/octet-stream'
+  ) {
+    if (!ALLOWED_CONTENT_TYPES.has(requestedType)) {
+      return undefined
+    }
+    if (typeFromExt && typeFromExt !== requestedType) {
+      return undefined
+    }
+    return requestedType
+  }
+  return typeFromExt
+}
+
 function buildObjectKey(prefix: string, proposedKey: string): string {
   const safeName = path.posix
     .basename(proposedKey)
@@ -198,7 +231,7 @@ export async function signUppyS3Request(
   userPrefix: string,
   payload: PresignPayload,
 ): Promise<PresignResult | undefined> {
-  const { method, key, uploadId, partNumber } = payload
+  const { method, key, uploadId, partNumber, contentType: requestedType } = payload
   if (typeof method !== 'string' || typeof key !== 'string' || !method || !key) {
     return undefined
   }
@@ -210,34 +243,56 @@ export async function signUppyS3Request(
   }
 
   // 1. Single-part upload: PutObject
-  // `@aws-sdk/s3-request-presigner` leaves `content-type` unsigned by default.
-  // To enforce an allowlisted Content-Type, set `ContentType` here, pass
-  // `signableHeaders: new Set(['content-type'])`, and return `headers`.
+  // `@aws-sdk/s3-request-presigner` leaves `content-type` unsigned by default,
+  // so pass `signableHeaders: new Set(['content-type'])` and return `headers`
+  // to bind the allowlisted Content-Type in the signature.
   if (method === 'PUT' && !uploadId && partNumber == null) {
+    const contentType = resolveAllowedContentType(key, requestedType)
+    if (!contentType) {
+      return undefined
+    }
     const objectKey = buildObjectKey(normalizedPrefix, key)
     const command = new PutObjectCommand({
       Bucket: bucket,
       Key: objectKey,
+      ContentType: contentType,
     })
     const url = await getSignedUrl(client, command, {
       expiresIn: EXPIRES_IN_SECONDS,
+      signableHeaders: new Set(['content-type']),
     })
-    return { url, key: objectKey }
+    return {
+      url,
+      key: objectKey,
+      headers: { 'Content-Type': contentType },
+    }
   }
 
   // 2. Start multipart upload: CreateMultipartUpload
-  // Only rewrite the key here (and in PutObject above). Every later multipart
-  // request arrives with this key and must be signed for it unchanged.
+  // Uppy sends `{ method: 'POST', key }` without `contentType`, so derive and
+  // allowlist the Content-Type from the key's extension (returning `headers`
+  // makes Uppy send the exact signed header). Only rewrite the key here and in
+  // PutObject above; later multipart requests must be signed for it unchanged.
   if (method === 'POST' && !uploadId) {
+    const contentType = resolveAllowedContentType(key)
+    if (!contentType) {
+      return undefined
+    }
     const objectKey = buildObjectKey(normalizedPrefix, key)
     const command = new CreateMultipartUploadCommand({
       Bucket: bucket,
       Key: objectKey,
+      ContentType: contentType,
     })
     const url = await getSignedUrl(client, command, {
       expiresIn: EXPIRES_IN_SECONDS,
+      signableHeaders: new Set(['content-type']),
     })
-    return { url, key: objectKey }
+    return {
+      url,
+      key: objectKey,
+      headers: { 'Content-Type': contentType },
+    }
   }
 
   // Every remaining operation belongs to an in-flight multipart upload.
@@ -370,13 +425,17 @@ When customizing this route:
    return `NoSuchUpload`.
 3. Enforce signed `Content-Type` and return `headers` only on the request they
    were signed for. `@aws-sdk/s3-request-presigner` marks `content-type`
-   unsignable by default, so passing `ContentType` to `PutObjectCommand` alone
-   does not bind the header in the signature. To enforce an allowlisted
-   `Content-Type`, pass `signableHeaders: new Set(['content-type'])` to
-   `getSignedUrl` alongside returning `headers: { 'Content-Type': ... }` on that
-   response only (and list any signed header in CORS `AllowedHeaders`). Never
-   return a `Content-Type` header on `CompleteMultipartUpload`, which would
-   overwrite the `application/xml` header Uppy sends for the parts manifest.
+   unsignable by default, so passing `ContentType` to `PutObjectCommand` or
+   `CreateMultipartUploadCommand` alone does not bind the header in the
+   signature; pass `signableHeaders: new Set(['content-type'])` alongside
+   returning `headers: { 'Content-Type': contentType }` on those two responses
+   only (and list any signed header in CORS `AllowedHeaders`). Because Uppy’s
+   `CreateMultipartUpload` `signRequest` payload carries only
+   `{ method: 'POST', key }` without `contentType`, the helper derives the
+   allowlisted type from the key’s file extension and returns it in `headers`
+   so Uppy sends that exact signed value. Never return a `Content-Type` header
+   on `CompleteMultipartUpload`, which would overwrite the `application/xml`
+   header Uppy sends for the parts manifest.
 4. Enforce size caps, quotas, and cleanup on the server and bucket. Presigned
    `PUT` URLs do not cap upload size on their own: lower the maximum accepted
    `partNumber` to match your file-size limit, use presigned `POST` with a
@@ -493,9 +552,11 @@ export default function MultipartUploader() {
       // retries and parallel part uploads on smaller files.
       shouldUseMultipart: (file) => (file.size ?? 0) > 10 * 2 ** 20,
 
-      // Receives `{ size }`. S3 and R2 enforce a 5 MiB minimum part size
-      // and at most 10,000 parts; Uppy clamps values outside those bounds.
-      getChunkSize: (file) => Math.max(8 * 2 ** 20, Math.ceil(file.size / 1000)),
+      // Receives `{ size }`. S3 and R2 enforce a 5 MiB–5 GiB part size
+      // and at most 10,000 parts; Uppy enforces the 5 MiB minimum and
+      // 10,000-part limit, so cap custom chunk sizes at 5 GiB.
+      getChunkSize: (file) =>
+        Math.min(5 * 2 ** 30, Math.max(8 * 2 ** 20, Math.ceil(file.size / 1000))),
 
       // Default is 6 concurrent requests to S3.
       limit: 6,
