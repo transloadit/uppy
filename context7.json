@@ -53,6 +53,6 @@
     "@uppy/golden-retriever keeps local file contents in IndexedDB only up to 10 MiB per file and 300 MiB in total. Larger local files need its serviceWorker option and a service worker.",
     "@uppy/drag-drop and @uppy/status-bar are published for Uppy 6 and in the CDN bundle as DragDrop and StatusBar. In React, Vue and Svelte, the Dropzone component or useDropzone hook replaces drag-drop.",
     "@uppy/aws-s3 is the uploader plugin for Amazon S3 and S3-compatible storage (Cloudflare R2, MinIO, Spaces). @uppy/s3 (experimental) is a bucket browser/importer (and optional headless file manager via mode: 'manager'), not an uploader; do not install @uppy/s3 when you want to upload.",
-    "Create the Uppy instance once (in React, create and destroy it in useEffect or lift it to a provider, and never construct new Uppy() during render). Mark Next.js App Router components that use Uppy with 'use client'. Import Dashboard, DashboardModal and StatusBar from subpaths such as @uppy/react/dashboard, @uppy/vue/dashboard or @uppy/svelte/dashboard."
+    "Create the Uppy instance once (in React, create and destroy it in useEffect or lift it to a provider, and never construct new Uppy() during render). Mark Next.js App Router components that use Uppy with 'use client'. Import Dashboard from /dashboard, DashboardModal from /dashboard-modal and StatusBar from /status-bar on @uppy/react, @uppy/vue or @uppy/svelte (for example @uppy/react/dashboard, @uppy/react/dashboard-modal and @uppy/react/status-bar)."
   ]
 }
