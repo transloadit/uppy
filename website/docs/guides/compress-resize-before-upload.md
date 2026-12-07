@@ -85,9 +85,11 @@ export function PhotoUploader() {
 
 The `/api/s3/sign` route receives Uppy’s `signRequest` payload (`method`, `key`,
 and optional `contentType`, `uploadId`, and `partNumber`) and returns a
-presigned URL; see [`@uppy/aws-s3` `signRequest`](/docs/aws-s3#signrequestrequest)
+presigned URL. See [`@uppy/aws-s3` `signRequest`](/docs/aws-s3#signrequestrequest)
 and the [Node S3 signing example](https://github.com/transloadit/uppy/blob/main/examples/aws-nodejs/routes/presign.ts)
-for a complete server handler and bucket CORS configuration.
+for a complete server handler, and
+[Bucket and CORS setup](/docs/aws-s3#bucket-and-cors-setup) for the required
+bucket CORS configuration.
 
 Key options passed through to Compressor.js:
 
@@ -237,8 +239,9 @@ export function AvatarUploader() {
       <FilesList
         imageThumbnail
         editFile={(file) => {
-          if (uppy.getPlugin('ImageEditor')?.canEditFile(file)) {
-            setEditing(file)
+          const current = uppy.getFile(file.id)
+          if (current && uppy.getPlugin('ImageEditor')?.canEditFile(current)) {
+            setEditing(current)
           }
         }}
       />

@@ -76,17 +76,20 @@ attributes, and `UploadButton` exposes `data-state` on its action buttons:
 One nuance with `data-state`: Uppy’s context adapter sets `complete` whenever
 the `complete` event fires with at least one successful or failed file, whereas
 `error` only reflects global Uppy `error` events (not per-file `upload-error`
-events). Keep that in mind when styling `[data-state='complete']`, or use
-Option B when you want a dedicated retry state driven by per-file `file.error`.
+events). In addition, clicking the built-in `<UploadButton />` only calls
+`uppy.upload()` when `data-state` is `ready`, so it is a no-op outside `ready`
+and does not retry failed files on its own. Keep that in mind when styling
+`[data-state='complete']`, or use Option B when you want a dedicated retry state
+driven by per-file `file.error`.
 
 `@uppy/react/css/style.css` (note that `@uppy/react` has no `.min.css` export)
 provides baseline styles prefixed with `uppy:` inside CSS `@layer` rules so they
 do not reset the rest of your app. Importing it is optional:
 
 - **Import `@uppy/react/css/style.css`** when you want working defaults and only
-  want to override specific colors, borders, or state styles. Because Uppy puts
-  its defaults inside `@layer utilities`, include hover overrides (such as
-  `:hover`) when replacing default button colors like `uppy:hover:bg-blue-600`.
+  want to override specific colors, borders, or state styles. In Tailwind v4,
+  Uppy’s defaults sit inside `@layer utilities`, so include `:hover` overrides
+  when replacing default button colors like `uppy:hover:bg-blue-600`.
 - **Omit `@uppy/react/css/style.css`** when you want full control over every
   rule. If you omit it with `<Dropzone />`, hide its internal file input
   yourself (`[data-uppy-element='dropzone'] input[type='file'] { display: none; }`),
@@ -138,7 +141,7 @@ export function HeadlessUploader() {
         'mx-auto max-w-lg space-y-4',
         '[&_[data-uppy-element=upload-button]]:rounded-md',
         '[&_[data-uppy-element=upload-button]]:bg-primary',
-        '[&_[data-uppy-element=upload-button]:hover]:bg-primary/90',
+        '[&_[data-uppy-element=upload-button][data-state=ready]:hover]:bg-primary/90',
         '[&_[data-uppy-element=upload-button]]:text-primary-foreground',
         '[&_[data-uppy-element=upload-button][data-state=init]]:opacity-50',
         '[&_[data-uppy-element=upload-button][data-state=error]]:bg-destructive',
@@ -259,8 +262,6 @@ function UploaderSurface() {
       if (dragDepth.current === 0) setIsDragging(false)
     },
     onDrop() {
-      dragDepth.current = 0
-      setIsDragging(false)
       clearRestriction()
     },
     onFileInputChange() {
@@ -278,6 +279,11 @@ function UploaderSurface() {
     <div className="mx-auto w-full max-w-lg space-y-4">
       <div
         {...getRootProps()}
+        onDropCapture={() => {
+          // Runs on non-file drops too (useDropzone's onDrop only fires for files).
+          dragDepth.current = 0
+          setIsDragging(false)
+        }}
         role="button"
         tabIndex={0}
         className={[
@@ -345,11 +351,7 @@ function UploaderSurface() {
           disabled={files.length === 0 || isUploading || allUploaded}
           onClick={() => {
             clearRestriction()
-            if (hasFailed) {
-              void uppy.retryAll()
-            } else {
-              void uppy.upload()
-            }
+            void uppy.upload()
           }}
         >
           {isUploading
@@ -419,21 +421,24 @@ Return `state.files` directly from `useUppyState` and call
 `Object.values(filesMap)` outside the selector. `useUppyState` wraps
 `useSyncExternalStoreWithSelector`, which compares selector results with
 `Object.is`; allocating a new array inside the selector bypasses that check and
-causes the component to re-render on unrelated store updates (such as
-`totalProgress` or plugin state changes).
+causes the component to re-render on unrelated store updates (such as `info`
+notifications or plugin state changes).
 
-Deriving `hasFailed` and `allUploaded` from `files` lets the button recover from
-per-file failures with `uppy.retryAll()`. Because Uppy’s `complete` event fires
-even when a batch contains failed files, checking `file.error` and
-`file.progress?.uploadComplete` avoids mistaking a failed upload for a finished
-one.
+Deriving `hasFailed` and `allUploaded` from `files` lets the button show a retry
+label when any file fails. Calling `uppy.upload()` handles both retrying failed
+files and uploading any newly added files in the same batch. Because Uppy’s
+`complete` event fires even when a batch contains failed files, checking
+`file.error` and `file.progress?.uploadComplete` avoids mistaking a failed
+upload for a finished one.
 
 The `/api/s3/sign` endpoint receives the `signRequest` payload (`method`, `key`,
 and optional `contentType`, `uploadId`, and `partNumber`) and returns a
-presigned URL; see [`@uppy/aws-s3` `signRequest`](/docs/aws-s3#signrequestrequest)
+presigned URL. See [`@uppy/aws-s3` `signRequest`](/docs/aws-s3#signrequestrequest)
 and the [Node S3 signing example](https://github.com/transloadit/uppy/blob/main/examples/aws-nodejs/routes/presign.ts)
-for the full route implementation and bucket CORS rules. If you only need
-single-request `PutObject` uploads in Next.js without multipart, see
+for the server route implementation, and
+[Bucket and CORS setup](/docs/aws-s3#bucket-and-cors-setup) for the required
+bucket CORS rules. If you only need single-request `PutObject` uploads in
+Next.js without multipart, see
 [Next.js uploads to S3 or Cloudflare R2](/docs/guides/nextjs-s3) for a minimal
 route handler and client setup. To use resumable uploads with
 [`@uppy/tus`](/docs/tus) instead, replace `.use(AwsS3, ...)` with
@@ -441,7 +446,8 @@ route handler and client setup. To use resumable uploads with
 UI code needs to change.
 
 If you prefer a standalone file picker button over a dropzone, replace
-`useDropzone()` with `useFileInput()` and spread `getButtonProps()` onto a
+`useDropzone()` with `useFileInput()`, render `<input {...getInputProps()}
+tabIndex={-1} className="sr-only" />`, and spread `getButtonProps()` onto a
 `shadcn/ui` `<Button>`.
 
 ## Vue and Svelte equivalents
@@ -449,10 +455,9 @@ If you prefer a standalone file picker button over a dropzone, replace
 `@uppy/vue` and `@uppy/svelte` ship the same headless components
 (`UppyContextProvider`, `Dropzone`, `FilesList`, `FilesGrid`, `UploadButton`,
 `Thumbnail`, `ProviderIcon`), the same `data-uppy-element` and `data-state`
-attributes, the same optional `./css/style.css` stylesheet (with no `.min.css`),
-and the same shared hooks and composables (`useDropzone`, `useFileInput`,
-`useWebcam`, `useScreenCapture`, `useImageEditor`, `useRemoteSource`,
-`useGooglePicker`).
+attributes, the same optional `./css/style.css` stylesheet, and the same shared
+hooks and composables (`useDropzone`, `useFileInput`, `useWebcam`,
+`useScreenCapture`, `useImageEditor`, `useRemoteSource`, `useGooglePicker`).
 
 `useUppyState`, `useUppyEvent`, `useUppyContext`, and the experimental
 `useS3Manager` are React-only exports in `@uppy/react`. In Vue and Svelte,
