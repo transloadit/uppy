@@ -91,7 +91,9 @@ In Cloudflare R2, paste the same JSON into the bucket’s CORS Policy editor und
 Settings (see
 [Cloudflare R2 CORS](https://developers.cloudflare.com/r2/buckets/cors/)). For
 AWS S3 permissions and dual-rule setups, see
-[Bucket and CORS setup](/docs/aws-s3#bucket-and-cors-setup).
+[Bucket and CORS setup](/docs/aws-s3#bucket-and-cors-setup). If uploads fail
+with CORS, `SignatureDoesNotMatch`, or `EntityTooSmall` errors, see
+[Troubleshooting uploads](./troubleshooting-uploads.md).
 
 ## Sign on your server with `signRequest`
 
