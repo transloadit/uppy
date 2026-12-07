@@ -31,8 +31,9 @@ packages, following https://uppy.io/docs/guides/supabase-storage/:
 2. Create `new Uppy({ id: 'supabase-uploads-' + userId })` and upload straight
    from the browser to Supabase Storage's Tus endpoint
    (`https://<project-ref>.storage.supabase.co/storage/v1/upload/resumable`)
-   with `chunkSize: 6 * 1024 * 1024`, `uploadDataDuringCreation: true`,
-   `removeFingerprintOnSuccess: true`, and
+   with `headers: { apikey: publishableKey }` (using your project's publishable
+   or legacy `anon` key), `chunkSize: 6 * 1024 * 1024`,
+   `uploadDataDuringCreation: true`, `removeFingerprintOnSuccess: true`, and
    `allowedMetaFields: ['bucketName', 'objectName', 'contentType']`. In
    `onBeforeRequest`, call `supabase.auth.getSession()`, verify the session
    matches `userId`, and call
@@ -102,11 +103,12 @@ body-limit errors, CORS failures, and Supabase RLS policies).
 
 Point [`@uppy/tus`](/docs/tus) straight at Supabase Storage’s resumable
 endpoint (`https://<project-ref>.storage.supabase.co/storage/v1/upload/resumable`)
-with a 6 MiB `chunkSize` and the signed-in user’s Supabase access token. Even if
-an AI builder already calls `supabase.storage.from().upload()` directly from the
-browser, switching to `@uppy/tus` adds chunked, resumable uploads for large
-files and unstable connections. Keep your project’s publishable (or legacy
-`anon`) key in client code, and never expose a secret or `service_role` key.
+with a 6 MiB `chunkSize`, your project’s publishable (or legacy `anon`) key in
+the `apikey` header, and the signed-in user’s Supabase access token in
+`Authorization`. Even if an AI builder already calls
+`supabase.storage.from().upload()` directly from the browser, switching to
+`@uppy/tus` adds chunked, resumable uploads for large files and unstable
+connections. Never expose a secret or `service_role` key in client code.
 
 Alongside any bucket-level cap you set, Supabase applies a
 [global file size limit](https://supabase.com/docs/guides/storage/uploads/file-limits)
@@ -169,14 +171,25 @@ import { useEffect, useState } from 'react'
 import '@uppy/core/css/style.min.css'
 import '@uppy/dashboard/css/style.min.css'
 
-type Props = { supabase: SupabaseClient; projectRef: string; userId: string }
+type Props = {
+  supabase: SupabaseClient
+  projectRef: string
+  publishableKey: string
+  userId: string
+}
 
-export function SupabaseUploader({ supabase, projectRef, userId }: Props) {
+export function SupabaseUploader({
+  supabase,
+  projectRef,
+  publishableKey,
+  userId,
+}: Props) {
   const [uppy, setUppy] = useState<Uppy | null>(null)
 
   useEffect(() => {
     const instance = new Uppy({ id: `supabase-uploads-${userId}` }).use(Tus, {
       endpoint: `https://${projectRef}.storage.supabase.co/storage/v1/upload/resumable`,
+      headers: { apikey: publishableKey },
       chunkSize: 6 * 1024 * 1024,
       uploadDataDuringCreation: true,
       removeFingerprintOnSuccess: true,
@@ -205,16 +218,17 @@ export function SupabaseUploader({ supabase, projectRef, userId }: Props) {
     })
     setUppy(instance)
     return () => instance.destroy()
-  }, [supabase, projectRef, userId])
+  }, [supabase, projectRef, publishableKey, userId])
 
   return uppy ? (
-    <Dashboard key={`${projectRef}:${userId}`} uppy={uppy} />
+    <Dashboard key={`${projectRef}:${publishableKey}:${userId}`} uppy={uppy} />
   ) : null
 }
 ```
 
-Pass a stable (for example module-level) `supabase` client prop so parent
-re-renders do not re-run `useEffect` and cancel active uploads.
+Pass your project’s publishable (or legacy `anon`) key as `publishableKey` and a
+stable (for example module-level) `supabase` client prop so parent re-renders do
+not re-run `useEffect` and cancel active uploads.
 
 AI builders often pull stale options from older Uppy examples:
 
