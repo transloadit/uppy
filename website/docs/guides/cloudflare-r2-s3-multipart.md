@@ -17,7 +17,7 @@ Use [`@uppy/aws-s3`](/docs/aws-s3) to upload files to S3-compatible buckets. Do
 not install the experimental `@uppy/s3` package for uploads; `@uppy/s3` is a
 source plugin for browsing and importing files that already live in a bucket.
 
-If you last used Uppy 3 through 5, the `@uppy/aws-s3` API changed in Uppy 6:
+Three things to know about `@uppy/aws-s3` in Uppy 6:
 
 - **No Companion required for local uploads.** Companion was optional for S3 in
   5.x too, and in Uppy 6 local browser uploads still go directly from the
@@ -81,10 +81,11 @@ target bucket. Multipart uploads use `PUT` and `POST` in the normal path,
 - **`AllowedHeaders`**: include `content-type` plus any additional header your
   signer signs and returns in `headers` (for example `content-disposition`).
 - **`ExposeHeaders`**: `ETag` is mandatory; without it the browser can’t read
-  part ETags and `CompleteMultipartUpload` fails. `Location` matches Uppy’s
-  standard S3 CORS rule if you also read the `Location` response header yourself
-  (for direct `PutObject` and multipart uploads, Uppy derives `location` from
-  the upload URL and the `CompleteMultipartUpload` XML body).
+  part ETags and `UploadPart` fails immediately on the first part
+  (`Missing ETag in uploadPart response headers`) before
+  `CompleteMultipartUpload` is ever reached. `Location` is included to match
+  Uppy’s standard S3 CORS rule, though `@uppy/aws-s3` itself never reads a
+  `Location` response header.
 
 In Cloudflare R2, paste the same JSON into the bucket’s **Settings → CORS
 Policy** editor (see
@@ -108,8 +109,7 @@ operation, Uppy calls `signRequest(request)` with one of six request shapes:
 
 ### Configure `S3Client` for Cloudflare R2 or AWS S3
 
-Create one `S3Client` on your server and **always set
-`requestChecksumCalculation: 'WHEN_REQUIRED'`**:
+Configure one `S3Client` on your server for Cloudflare R2 or AWS S3:
 
 ```ts
 import { S3Client } from '@aws-sdk/client-s3'
@@ -133,12 +133,11 @@ export const s3Client = new S3Client({
 ```
 
 For MinIO or another self-hosted S3-compatible store that expects path-style
-URLs, pass `endpoint`, `region`, `credentials`, `forcePathStyle: true`, and
-`requestChecksumCalculation: 'WHEN_REQUIRED'`.
+URLs, also pass `endpoint`, `credentials`, and `forcePathStyle: true`.
 
 :::caution
 
-Do not omit `requestChecksumCalculation: 'WHEN_REQUIRED'`. Since
+Always set `requestChecksumCalculation: 'WHEN_REQUIRED'`. Since
 `@aws-sdk/client-s3` 3.729.0, the SDK computes a default CRC32 checksum over an
 empty body and bakes `x-amz-checksum-crc32` into presigned URLs. That checksum
 can’t match the bytes the browser uploads, so S3 and R2 reject the `PUT`.
@@ -186,6 +185,7 @@ function buildObjectKey(prefix: string, proposedKey: string): string {
   const safeName = path.posix
     .basename(proposedKey)
     .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/\.{2,}/g, '.')
     .slice(0, 120)
   return `${prefix}${randomUUID()}-${safeName || 'file'}`
 }
@@ -235,11 +235,12 @@ export async function signUppyS3Request(
   }
 
   // Every remaining operation belongs to an in-flight multipart upload.
-  // Verify the caller owns the prefix before signing the key as-is.
+  // Verify the caller owns the prefix and cannot traverse outside it.
   if (
     typeof uploadId !== 'string' ||
     !uploadId ||
     !key.startsWith(userPrefix) ||
+    key.slice(userPrefix.length).includes('/') ||
     key.includes('..')
   ) {
     return undefined
@@ -335,7 +336,7 @@ export async function POST(request: Request) {
 }
 ```
 
-Keep three details in mind when customizing this route:
+Three rules to follow when customizing this route:
 
 1. **Authenticate and authorize every call.** Never expose an unauthenticated
    presign route and never sign arbitrary client-chosen buckets, prefixes, or
@@ -381,23 +382,26 @@ const uppy = new Uppy<Record<string, unknown>, AwsBody>().use(AwsS3, {
   async getCredentials({ signal } = {}) {
     const response = await fetch('/api/s3/credentials', { signal })
     if (!response.ok) throw new Error('Failed to fetch temporary credentials')
-    const data = await response.json()
+    const { credentials, region } = await response.json()
 
     return {
       credentials: {
-        accessKeyId: data.accessKeyId,
-        secretAccessKey: data.secretAccessKey,
-        sessionToken: data.sessionToken,
-        expiration: data.expiration,
+        // Matches examples/aws-nodejs/routes/sts.ts (AWS STS PascalCase) and
+        // backends that return camelCase credentials under `{ credentials }`.
+        accessKeyId: credentials.AccessKeyId ?? credentials.accessKeyId,
+        secretAccessKey:
+          credentials.SecretAccessKey ?? credentials.secretAccessKey,
+        sessionToken: credentials.SessionToken ?? credentials.sessionToken,
+        expiration: credentials.Expiration ?? credentials.expiration,
       },
       // Required on CredentialsResponse to type-check; use 'auto' for R2.
-      region: data.region ?? 'auto',
+      region: region ?? 'auto',
     }
   },
 })
 ```
 
-Keep these `getCredentials` details in mind:
+When implementing your `/api/s3/credentials` endpoint:
 
 - **`region` is required on `CredentialsResponse` to type-check.** Even though
   the plugin’s `region` option defaults to `'auto'`, your `getCredentials`
@@ -462,7 +466,7 @@ export default function MultipartUploader() {
       // and at most 10,000 parts; Uppy clamps values outside those bounds.
       getChunkSize: (file) => Math.max(8 * 2 ** 20, Math.ceil(file.size / 1000)),
 
-      // Default is 6 concurrent requests per host.
+      // Default is 6 concurrent requests to S3.
       limit: 6,
 
       async signRequest(request) {
@@ -516,11 +520,12 @@ Tuning multipart behavior:
 You never need [Companion](/docs/companion) for local browser uploads to
 Cloudflare R2, AWS S3, MinIO, or any other S3-compatible store.
 
-Add Companion (and switch `@uppy/aws-s3` to `companionEndpoint`) only when users
-need to import files from remote cloud providers such as Google Drive, Dropbox,
-OneDrive, Box, or remote URLs, where Companion fetches the remote file on the
-server and streams it into your bucket without routing the file through the
-user’s browser.
+Add Companion only when users need to import files from remote cloud providers
+such as Google Drive, Dropbox, OneDrive, Box, or remote URLs, where Companion
+fetches the remote file on the server and streams it into your bucket without
+routing the file through the user’s browser. Remote files route through each
+provider’s Companion client regardless of how `@uppy/aws-s3` signs local
+uploads, so switching `@uppy/aws-s3` to `companionEndpoint` is optional.
 
 If you prefer a resumable upload protocol backed by your own upload server
 instead of direct S3 multipart uploads, see the [Tus uploader](/docs/tus).
