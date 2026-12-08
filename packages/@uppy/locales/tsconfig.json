@@ -2,6 +2,7 @@
   "extends": "@uppy-dev/tsconfig",
   "references": [{ "path": "./tsconfig.build.json" }],
   "compilerOptions": {
+    "module": "nodenext",
     "types": ["node"]
   }
 }

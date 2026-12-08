@@ -18,7 +18,7 @@ const englishLocalePath = path.join(localesPath, 'src', 'en_US.ts')
 async function getLocalesAndCombinedLocale(): Promise<
   Record<string, string | Record<number, string>>
 > {
-  const locales = await getLocales(`${root}/packages/@uppy/*/src/locale.ts`)
+  const locales = await getLocales(`${root}packages/@uppy/*/src/locale.ts`)
 
   const combinedLocale: Record<string, string | Record<number, string>> = {}
   for (const [, locale] of Object.entries(locales)) {
