@@ -5,15 +5,19 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch index.ts",
-    "start": "node index.ts"
+    "start": "node index.ts",
+    "test": "node --test routes/presign.test.ts"
   },
   "private": true,
   "license": "MIT",
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1173.0",
-    "@aws-sdk/client-sts": "^3.1173.0",
-    "@aws-sdk/s3-request-presigner": "^3.1173.0",
+    "@aws-sdk/client-s3": "^3.1175.0",
+    "@aws-sdk/client-sts": "^3.1175.0",
+    "@aws-sdk/s3-request-presigner": "^3.1175.0",
     "body-parser": "^2.4.0",
     "express": "^5.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.1"
   }
 }

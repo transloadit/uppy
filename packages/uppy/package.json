@@ -26,7 +26,11 @@
     "google drive",
     "dropbox",
     "box",
-    "webcam"
+    "webcam",
+    "react",
+    "vue",
+    "svelte",
+    "angular"
   ],
   "homepage": "https://uppy.io",
   "bugs": {
@@ -76,7 +80,7 @@
     "typecheck": "tsc --build"
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "^3.1173.0",
+    "@aws-sdk/client-s3": "^3.1175.0",
     "@npmcli/arborist": "^10.0.1",
     "adm-zip": "^0.6.1",
     "concat-stream": "^2.0.0",
@@ -88,7 +92,7 @@
     "postcss": "^8.5.32",
     "postcss-cli": "^12.0.0",
     "sass": "^1.89.2",
-    "tar": "^7.5.21",
+    "tar": "^8.0.2",
     "typescript": "^7.0.2"
   }
 }

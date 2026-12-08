@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, test } from 'node:test'
@@ -16,6 +17,7 @@ import worker, {
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const buildDir = path.join(root, 'build')
+const skillSource = path.join(root, '..', 'skills', 'uppy', 'SKILL.md')
 
 // Each test pins one failure mode found by review or audit; asserts for the
 // same mode are grouped rather than split into micro-tests.
@@ -167,10 +169,169 @@ describe('build output', {
     }
   })
 
+  test('llms.txt leads with common tasks that all resolve', () => {
+    const llms = read('llms.txt')
+    const tasks = llms.indexOf('\n## Common tasks\n')
+    const docs = llms.indexOf('\n## Documentation\n')
+    assert.ok(tasks !== -1, 'llms.txt has no Common tasks section')
+    assert.ok(tasks < docs, 'Common tasks must come before Documentation')
+    const section = llms.slice(tasks, docs)
+    const links = [
+      ...section.matchAll(
+        /^- \[[^\]]+\]\(https:\/\/uppy\.io(\/\S+?\.md)\): .+$/gm,
+      ),
+    ].map(([, route]) => route)
+    assert.equal(
+      links.length,
+      section.split('\n').filter((line) => line.startsWith('- ')).length,
+      'every Common tasks entry must be a Markdown twin link with a task',
+    )
+    for (const route of [
+      '/docs/guides/nextjs-s3.md',
+      '/docs/guides/supabase-storage.md',
+      '/docs/guides/vercel-blob.md',
+      '/docs/tus.md',
+      '/docs/guides/building-your-own-ui-with-uppy.md',
+      '/docs/compressor.md',
+    ]) {
+      assert.ok(links.includes(route), `Common tasks is missing ${route}`)
+    }
+    for (const route of links) {
+      assert.ok(
+        fs.existsSync(path.join(buildDir, route.replace(/^\//, ''))),
+        `Common tasks links to ${route} but no such file was built`,
+      )
+    }
+  })
+
+  test('llms.txt tells @uppy/aws-s3 apart from @uppy/s3', () => {
+    assert.match(
+      read('llms.txt'),
+      /^`@uppy\/aws-s3` is the uploader for S3 and S3-compatible storage\.\n`@uppy\/s3` \(experimental\) browses, imports, and optionally manages files in a bucket; it is not an uploader\.$/m,
+    )
+  })
+
+  test('llms.txt lists Agent Skills and keeps Transloadit last', () => {
+    const llms = read('llms.txt')
+    const optional = llms.slice(llms.indexOf('\n## Optional\n'))
+    const lines = optional.split('\n').filter((line) => line.startsWith('- '))
+    assert.ok(
+      lines.includes(
+        '- [Agent Skills](https://uppy.io/.well-known/skills/index.json): Official Uppy Agent Skill for coding agents.',
+      ),
+    )
+    assert.ok(
+      lines.includes(
+        '- [Agent Skills (v0.2.0)](https://uppy.io/.well-known/agent-skills/index.json): Agent Skills Discovery index with SHA-256 digest.',
+      ),
+    )
+    assert.match(
+      lines.at(-1),
+      /^- \[Transloadit\]\(https:\/\/transloadit\.com\/\)/,
+    )
+    assert.match(llms, /`npx -y skills add transloadit\/uppy`/)
+  })
+
+  test('Agent Skills are published byte-for-byte with a verified digest', () => {
+    const source = fs.readFileSync(skillSource)
+    const digest = `sha256:${crypto.createHash('sha256').update(source).digest('hex')}`
+    for (const prefix of ['.well-known/skills', '.well-known/agent-skills']) {
+      const served = fs.readFileSync(
+        path.join(buildDir, prefix, 'uppy', 'SKILL.md'),
+      )
+      assert.ok(
+        served.equals(source),
+        `${prefix}/uppy/SKILL.md differs from skills/uppy/SKILL.md`,
+      )
+    }
+
+    const cli = JSON.parse(read('.well-known/skills/index.json'))
+    assert.deepEqual(
+      cli.skills.map(({ name }) => name),
+      ['uppy'],
+    )
+    const [cliSkill] = cli.skills
+    assert.deepEqual(cliSkill.files, ['SKILL.md'])
+    assert.ok(
+      cliSkill.description.length > 0 && cliSkill.description.length <= 1024,
+    )
+    assert.match(source.toString('utf8'), /^---\nname: uppy\n/)
+
+    const rfc = JSON.parse(read('.well-known/agent-skills/index.json'))
+    assert.equal(
+      rfc.$schema,
+      'https://schemas.agentskills.io/discovery/0.2.0/schema.json',
+    )
+    assert.deepEqual(rfc.skills, [
+      {
+        name: 'uppy',
+        type: 'skill-md',
+        description: cliSkill.description,
+        url: 'https://uppy.io/.well-known/agent-skills/uppy/SKILL.md',
+        digest,
+      },
+    ])
+    // The digest covers the bytes behind its own URL.
+    const servedPath = new URL(rfc.skills[0].url).pathname.slice(1)
+    assert.equal(
+      `sha256:${crypto
+        .createHash('sha256')
+        .update(fs.readFileSync(path.join(buildDir, servedPath)))
+        .digest('hex')}`,
+      rfc.skills[0].digest,
+    )
+
+    const spec = JSON.parse(read('openapi.json'))
+    for (const p of [
+      '/.well-known/skills/index.json',
+      '/.well-known/agent-skills/index.json',
+    ]) {
+      assert.deepEqual(
+        spec.paths[p]?.get?.tags,
+        ['indexes'],
+        `spec is missing GET ${p}`,
+      )
+    }
+  })
+
   test('llms-full.txt inlines the documentation body', () => {
     const full = read('llms-full.txt')
     assert.ok(full.length > 400_000, `expected full docs, got ${full.length}`)
     assert.match(full, /^Source: https:\/\/uppy\.io\/docs\//m)
+  })
+
+  test('examples are discoverable without loading the interactive demos', () => {
+    const html = read('examples/index.html')
+    const markdown = read('examples.md')
+    const llms = read('llms.txt')
+    const spec = JSON.parse(read('openapi.json'))
+    assert.match(html, /<h1[^>]*>Examples<\/h1>/)
+    assert.doesNotMatch(html, /<iframe\b/)
+    assert.match(markdown, /^# Examples\n/)
+    assert.match(llms, /\(https:\/\/uppy\.io\/examples\.md\)/)
+    assert.ok(spec.paths['/examples/']?.get)
+    assert.ok(spec.paths['/examples.md']?.get)
+    const catalog = JSON.parse(
+      fs.readFileSync(path.join(root, 'src', 'examples.json'), 'utf8'),
+    )
+    const entries = [...catalog.headless, ...catalog.more]
+    for (const { directory, title, guide } of entries) {
+      const source = `${catalog.repository}/${directory}`
+      assert.ok(html.includes(`href="${source}"`))
+      assert.ok(markdown.includes(`(${source})`))
+      assert.ok(llms.includes(`(${source})`))
+      if (guide) {
+        const route = `${guide.route}.md`
+        const link = `[${title}](https://uppy.io${route})`
+        assert.ok(markdown.includes(link))
+        assert.ok(llms.includes(link))
+        assert.match(
+          read(route.slice(1)),
+          /^```(?:js|jsx|ts|tsx|javascript|typescript|vue|svelte|html)\b/m,
+          `${route} should include an upload code example`,
+        )
+      }
+    }
   })
 
   test('twins are clean markdown: no frontmatter, preamble, or dup title', () => {
@@ -247,7 +408,7 @@ describe('build output', {
     assert.ok(react.includes('`<Dashboard />`'), 'inline code span mangled')
     assert.match(
       read('docs/angular.md'),
-      /```typescript[\s\S]*?^import \{ NgModule \}/m,
+      /^```typescript\b[^`]*?^import \{ DashboardComponent \} from '@uppy\/angular'/m,
     )
     assert.match(
       read('docs/google-drive-picker.md'),
@@ -344,6 +505,14 @@ describe('build output', {
       ]) {
         assert.ok(app[f], `SoftwareApplication is missing ${f}`)
       }
+      // The capability summary in llms.txt and the JSON-LD must not drift.
+      const summary = read('llms.txt')
+        .split('\n\n')
+        .slice(2, 4)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+      assert.match(summary, /^Uppy is an open source JavaScript file uploader/)
+      assert.equal(app.description, summary)
       // A dangling @id reference gets silently dropped by consumers.
       const ids = new Set(graph.map((n) => n['@id']))
       assert.ok(ids.has(app.author['@id']), 'author @id does not resolve')
@@ -394,6 +563,16 @@ describe('worker request handling', () => {
       return new Response('<svg/>', {
         status: 200,
         headers: { 'content-type': 'image/svg+xml' },
+      })
+    if (pathname === '/.well-known/skills/index.json')
+      return new Response('{"skills":[]}\n', {
+        status: 200,
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+      })
+    if (pathname === '/.well-known/skills/uppy/SKILL.md')
+      return new Response('---\nname: uppy\n---\n', {
+        status: 200,
+        headers: { 'content-type': 'text/markdown; charset=utf-8' },
       })
     if (pathname === '/not-modified/')
       return new Response(null, { status: 304 })
@@ -489,5 +668,25 @@ describe('worker request handling', () => {
     const post = await call('/does-not-exist/', 'application/json', 'POST')
     assert.equal(post.status, 404)
     assert.equal((await post.json()).error.code, 'not_found')
+  })
+
+  test('Agent Skills discovery files pass through untouched', async () => {
+    for (const accept of ['application/json', 'text/markdown', undefined]) {
+      const index = await call('/.well-known/skills/index.json', accept)
+      assert.equal(index.status, 200)
+      assert.equal(
+        index.headers.get('content-type'),
+        'application/json; charset=utf-8',
+      )
+      assert.deepEqual(await index.json(), { skills: [] })
+
+      const skill = await call('/.well-known/skills/uppy/SKILL.md', accept)
+      assert.equal(skill.status, 200)
+      assert.equal(
+        skill.headers.get('content-type'),
+        'text/markdown; charset=utf-8',
+      )
+      assert.equal(await skill.text(), '---\nname: uppy\n---\n')
+    }
   })
 })

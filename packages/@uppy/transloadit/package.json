@@ -21,7 +21,9 @@
     "resize",
     "watermark",
     "uppy",
-    "uppy-plugin"
+    "uppy-plugin",
+    "video transcoding",
+    "thumbnails"
   ],
   "homepage": "https://uppy.io",
   "bugs": {

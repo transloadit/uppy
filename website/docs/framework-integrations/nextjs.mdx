@@ -53,9 +53,7 @@ Checkout the [`@uppy/tus` docs](/docs/tus) for more information.
 'use client'
 
 import Uppy from '@uppy/core'
-// For now, if you do not want to install UI components you
-// are not using import from lib directly.
-import Dashboard from '@uppy/react/lib/Dashboard'
+import Dashboard from '@uppy/react/dashboard'
 import Tus from '@uppy/tus'
 import { useState } from 'react'
 
@@ -227,7 +225,7 @@ export async function POST(request: NextRequest) {
 
   <TabItem value="pages" label="Pages Router">
 
-`/pages/api/transloadit/params.ts`
+`/pages/api/transloadit.ts`
 
 ```ts
 import type { NextApiRequest, NextApiResponse } from 'next'
@@ -292,7 +290,16 @@ want to send values from React state along to your endpoint, for instance to add
 can use in your template as global variables.
 
 ```js
-// ...
+'use client'
+
+import Uppy from '@uppy/core'
+import Dashboard from '@uppy/react/dashboard'
+import Transloadit from '@uppy/transloadit'
+import { useEffect, useState } from 'react'
+
+import '@uppy/core/css/style.min.css'
+import '@uppy/dashboard/css/style.min.css'
+
 function createUppy() {
   const uppy = new Uppy()
   uppy.use(Transloadit, {
@@ -301,14 +308,19 @@ function createUppy() {
       // https://transloadit.com/docs/topics/assembly-instructions/#form-fields-in-instructions
       const { meta } = uppy.getState()
       const body = JSON.stringify({ customValue: meta.customValue })
-      const res = await fetch('/transloadit-params', { method: 'POST', body })
-      return response.json()
+      const res = await fetch('/api/transloadit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      })
+      if (!res.ok) throw new Error(`Could not prepare upload (${res.status})`)
+      return res.json()
     },
   })
   return uppy
 }
 
-function Component({ customValue }) {
+export default function Component({ customValue }) {
   // IMPORTANT: passing an initializer function to prevent the state from recreating.
   const [uppy] = useState(createUppy)
 
@@ -317,6 +329,8 @@ function Component({ customValue }) {
       uppy.setOptions({ meta: { customValue } })
     }
   }, [uppy, customValue])
+
+  return <Dashboard uppy={uppy} />
 }
 ```
 
@@ -325,50 +339,31 @@ function Component({ customValue }) {
 If you want to handle uploads yourself, in Next.js or another server in any
 language, you can use [`@uppy/xhr-upload`](/docs/xhr-upload).
 
-:::warning
-
-The server-side examples are simplified for demonstration purposes and assume a
-regular file upload while `@uppy/xhr-upload` can also send `FormData` through
-the `formData` or `bundle` options.
-
-:::
+The Dashboard sends each file as a multipart request with a `file` field.
+These examples save uploads to a local `uploads` directory using generated
+filenames. Use persistent storage when deploying to a host with an ephemeral
+filesystem.
 
 <Tabs>
   <TabItem value="app" label="App Router" default>
 
-```ts
-import { NextRequest, NextResponse } from 'next/server'
-import { writeFile } from 'node:fs/promises'
+```ts title="app/api/upload/route.ts"
+import { randomUUID } from 'node:crypto'
+import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-export const config = {
-  api: {
-    bodyParser: false,
-  },
-}
-
-export async function POST(request: NextRequest) {
-  const formData = await request.formData()
-  const file = formData.get('file') as File | null
-
-  if (!file) {
-    return NextResponse.json({ error: 'No file uploaded' }, { status: 400 })
+export async function POST(request: Request) {
+  const data = await request.formData()
+  const file = data.get('file')
+  if (!(file instanceof File)) {
+    return Response.json({ error: 'No file uploaded' }, { status: 400 })
   }
 
-  const buffer = Buffer.from(await file.arrayBuffer())
-  const filename = file.name.replace(/\s/g, '-')
-  const filepath = path.join(process.cwd(), 'public', 'uploads', filename)
-
-  try {
-    await writeFile(filepath, buffer)
-    return NextResponse.json({
-      message: 'File uploaded successfully',
-      filename,
-    })
-  } catch (error) {
-    console.error('Error saving file:', error)
-    return NextResponse.json({ error: 'Error saving file' }, { status: 500 })
-  }
+  const directory = path.join(process.cwd(), 'uploads')
+  await mkdir(directory, { recursive: true })
+  const filename = randomUUID()
+  await writeFile(path.join(directory, filename), Buffer.from(await file.arrayBuffer()))
+  return Response.json({ filename }, { status: 201 })
 }
 ```
 
@@ -376,38 +371,35 @@ export async function POST(request: NextRequest) {
 
   <TabItem value="pages" label="Pages Router">
 
-```ts
+Install `formidable` to parse multipart requests and `@types/formidable` for
+its TypeScript declarations:
+
+```shell
+npm install formidable
+npm install --save-dev @types/formidable
+```
+
+```ts title="pages/api/upload.ts"
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { createWriteStream } from 'fs'
-import { pipeline } from 'stream/promises'
-import path from 'path'
+import { mkdir } from 'node:fs/promises'
+import path from 'node:path'
+import formidable from 'formidable'
 
-export const config = {
-  api: {
-    bodyParser: false,
-  },
-}
+export const config = { api: { bodyParser: false } }
 
-export default async function handler(
-  req: NextApiRequest,
-  res: NextApiResponse,
-) {
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method Not Allowed' })
+    res.setHeader('Allow', 'POST')
+    return res.status(405).end()
   }
 
-  try {
-    const filename = `file-${Date.now()}.txt`
-    const filepath = path.join(process.cwd(), 'public', 'uploads', filename)
-    const writeStream = createWriteStream(filepath)
-
-    await pipeline(req, writeStream)
-
-    res.status(200).json({ message: 'File uploaded successfully', filename })
-  } catch (error) {
-    console.error('Error saving file:', error)
-    res.status(500).json({ error: 'Error saving file' })
-  }
+  const uploadDir = path.join(process.cwd(), 'uploads')
+  await mkdir(uploadDir, { recursive: true })
+  const form = formidable({ uploadDir, maxFiles: 1, filter: part => part.name === 'file' })
+  const [, files] = await form.parse(req)
+  const file = files.file?.[0]
+  if (!file) return res.status(400).json({ error: 'No file uploaded' })
+  return res.status(201).json({ filename: file.newFilename })
 }
 ```
 
@@ -418,9 +410,7 @@ export default async function handler(
 'use client'
 
 import Uppy from '@uppy/core'
-// For now, if you do not want to install UI components you
-// are not using import from lib directly.
-import Dashboard from '@uppy/react/lib/Dashboard'
+import Dashboard from '@uppy/react/dashboard'
 import Xhr from '@uppy/xhr-upload'
 import { useState } from 'react'
 
@@ -441,6 +431,9 @@ export default function UppyDashboard() {
 
 ## Next steps
 
+- [Upload directly to Vercel Blob](../guides/vercel-blob.md) with Uppy and a signed PUT URL.
+- Upload straight to S3 or Cloudflare R2 with a URL signed in a route handler.
+  See [Next.js uploads to S3 or Cloudflare R2](../guides/nextjs-s3.md).
 - Add client-side file [restrictions](/docs/uppy/#restrictions).
 - Upload files together with other form fields with [`@uppy/form`](/docs/form).
 - Use your [language of choice](/docs/locales) instead of English.

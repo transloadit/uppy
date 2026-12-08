@@ -17,6 +17,7 @@
     "@uppy/angular": "*",
     "@uppy/core": "*",
     "@uppy/dashboard": "*",
+    "@uppy/status-bar": "*",
     "@uppy/tus": "*",
     "@uppy/webcam": "*",
     "rxjs": "~7.8.0",

@@ -1,9 +1,142 @@
 const { simplematter } = require('simplematter')
+const crypto = require('node:crypto')
 const fs = require('node:fs/promises')
 const path = require('node:path')
+const examples = require('../examples.json')
 
 const DOCS_DIR = 'docs'
 const ROUTE_BASE = '/docs'
+const EXAMPLES_ROUTE = '/examples'
+
+// Agent Skills live in the repository root (`skills/<name>/SKILL.md`), so
+// `npx skills add transloadit/uppy` installs them straight from GitHub. The
+// build republishes the same bytes under both discovery conventions:
+// `/.well-known/skills/` (the `skills` CLI's v0.1.0 index with a `files`
+// list) and `/.well-known/agent-skills/` (Agent Skills Discovery v0.2.0, with
+// a SHA-256 digest of the exact SKILL.md bytes).
+const SKILLS_DIR = 'skills'
+const WELL_KNOWN_SKILLS = '/.well-known/skills'
+const WELL_KNOWN_AGENT_SKILLS = '/.well-known/agent-skills'
+const AGENT_SKILLS_SCHEMA =
+  'https://schemas.agentskills.io/discovery/0.2.0/schema.json'
+
+// Hand-ordered task entry points for llms.txt. A route is only listed once it
+// has been built, so guides that are not published yet are skipped instead of
+// becoming dead links.
+const COMMON_TASKS = [
+  {
+    route: '/docs/guides/nextjs-s3',
+    task: 'Upload from the browser straight to S3 or Cloudflare R2 with presigned URLs.',
+  },
+  {
+    route: '/docs/guides/cloudflare-r2-s3-multipart',
+    task: 'Upload large files straight to Cloudflare R2 or AWS S3 with multipart uploads and no Companion server.',
+  },
+  {
+    route: '/docs/guides/supabase-storage',
+    task: '`@uppy/tus` sends each request with the user’s Supabase access token, so Storage policies apply.',
+  },
+  {
+    route: '/docs/guides/vercel-blob',
+    task: 'A Next.js route checks the session and returns a signed URL; XHR Upload sends the file to Blob.',
+  },
+  {
+    route: '/docs/tus',
+    task: 'Resume large uploads after network failures with the tus protocol.',
+  },
+  {
+    route: '/docs/guides/building-your-own-ui-with-uppy',
+    task: 'Build a custom upload UI with headless components and hooks.',
+  },
+  {
+    route: '/docs/guides/headless-tailwind-shadcn',
+    task: 'Build a custom Tailwind CSS and shadcn/ui upload UI with headless components and hooks.',
+  },
+  {
+    route: '/docs/compressor',
+    task: 'Compress, resize or convert images in the browser before upload.',
+  },
+  {
+    route: '/docs/guides/troubleshooting-uploads',
+    task: 'Diagnose failing uploads.',
+  },
+  {
+    route: '/docs/guides/compress-resize-before-upload',
+    task: 'Compress and resize images before upload.',
+  },
+  {
+    route: '/docs/guides/heic-to-jpeg',
+    task: 'Convert HEIC photos to JPEG before upload.',
+  },
+  {
+    route: '/docs/guides/ai-app-builders',
+    task: 'Add uploads to apps built with AI app builders.',
+  },
+]
+
+// Reads every `skills/<name>/SKILL.md`, validates its frontmatter, and writes
+// it byte-for-byte under both well-known prefixes together with their indexes.
+async function emitAgentSkills(siteDir, outDir, site) {
+  const skillsRoot = path.resolve(siteDir, '..', SKILLS_DIR)
+  const skills = []
+  for (const entry of await fs.readdir(skillsRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const source = path.join(skillsRoot, entry.name, 'SKILL.md')
+    // Raw bytes: the digest must match exactly what is served.
+    const raw = await fs.readFile(source)
+    const [frontmatter] = simplematter(raw.toString('utf8'))
+    const { name, description } = frontmatter ?? {}
+    if (name !== entry.name || typeof description !== 'string') {
+      throw new Error(
+        `[agent-readiness] ${path.relative(skillsRoot, source)} needs frontmatter with \`name: ${entry.name}\` and a \`description\``,
+      )
+    }
+    skills.push({
+      name,
+      description,
+      raw,
+      digest: `sha256:${crypto.createHash('sha256').update(raw).digest('hex')}`,
+    })
+  }
+  skills.sort((a, b) => a.name.localeCompare(b.name))
+  if (!skills.length) {
+    throw new Error(`[agent-readiness] no skills found in ${skillsRoot}`)
+  }
+
+  for (const prefix of [WELL_KNOWN_SKILLS, WELL_KNOWN_AGENT_SKILLS]) {
+    for (const { name, raw } of skills) {
+      const dir = path.join(outDir, prefix.replace(/^\//, ''), name)
+      await fs.mkdir(dir, { recursive: true })
+      await fs.writeFile(path.join(dir, 'SKILL.md'), raw)
+    }
+  }
+
+  const json = (value) => `${JSON.stringify(value, null, 2)}\n`
+  await fs.writeFile(
+    path.join(outDir, WELL_KNOWN_SKILLS.replace(/^\//, ''), 'index.json'),
+    json({
+      skills: skills.map(({ name, description }) => ({
+        name,
+        description,
+        files: ['SKILL.md'],
+      })),
+    }),
+  )
+  await fs.writeFile(
+    path.join(outDir, WELL_KNOWN_AGENT_SKILLS.replace(/^\//, ''), 'index.json'),
+    json({
+      $schema: AGENT_SKILLS_SCHEMA,
+      skills: skills.map(({ name, description, digest }) => ({
+        name,
+        type: 'skill-md',
+        description,
+        url: `${site}${WELL_KNOWN_AGENT_SKILLS}/${name}/SKILL.md`,
+        digest,
+      })),
+    }),
+  )
+  return skills
+}
 
 async function walk(dir) {
   const out = []
@@ -218,7 +351,8 @@ function buildOpenApi(siteConfig, site, pages) {
   // `/` (a generated client would percent-encode it), so enum-ing them under
   // {slug} would document requests that 404.
   const allSlugs = pages
-    .map((p) => p.route.replace(/^\/docs\/?/, ''))
+    .filter(({ route }) => route.startsWith(`${ROUTE_BASE}/`))
+    .map(({ route }) => route.slice(ROUTE_BASE.length + 1))
     .filter(Boolean)
   const slugs = allSlugs.filter((slug) => !slug.includes('/'))
   const nested = allSlugs.filter((slug) => slug.includes('/'))
@@ -251,10 +385,10 @@ function buildOpenApi(siteConfig, site, pages) {
   })
 
   const literalPaths = {}
-  const rootPage = pages.find(({ route }) => route === '/docs')
-  if (rootPage) {
-    literalPaths['/docs/'] = literalPage('/docs/', rootPage.title)
-    literalPaths['/docs.md'] = literalMd('/docs.md', rootPage.title)
+  for (const { route, title } of pages) {
+    if (route.startsWith(`${ROUTE_BASE}/`)) continue
+    literalPaths[`${route}/`] = literalPage(`${route}/`, title)
+    literalPaths[`${route}.md`] = literalMd(`${route}.md`, title)
   }
   for (const slug of nested) {
     literalPaths[`/docs/${slug}/`] = literalPage(`/docs/${slug}/`, `"${slug}"`)
@@ -411,6 +545,39 @@ function buildOpenApi(siteConfig, site, pages) {
           responses: { 200: plainText('A robots.txt naming the sitemap.') },
         },
       },
+      [`${WELL_KNOWN_SKILLS}/index.json`]: {
+        get: {
+          tags: ['indexes'],
+          operationId: 'getSkillsIndex',
+          summary:
+            'Agent Skills index for the `skills` CLI (v0.1.0 format, `files` list).',
+          responses: {
+            200: {
+              description:
+                'Lists each skill with its name, description and files, served next to the index.',
+              content: {
+                'application/json': { schema: { type: 'object' } },
+              },
+            },
+          },
+        },
+      },
+      [`${WELL_KNOWN_AGENT_SKILLS}/index.json`]: {
+        get: {
+          tags: ['indexes'],
+          operationId: 'getAgentSkillsIndex',
+          summary: 'Agent Skills Discovery index (v0.2.0).',
+          responses: {
+            200: {
+              description:
+                'Lists each skill with its SKILL.md URL and a SHA-256 digest of its bytes.',
+              content: {
+                'application/json': { schema: { type: 'object' } },
+              },
+            },
+          },
+        },
+      },
     },
   }
 }
@@ -418,6 +585,14 @@ function buildOpenApi(siteConfig, site, pages) {
 module.exports = function agentReadiness(context) {
   const { siteDir, siteConfig } = context
   const site = siteConfig.url.replace(/\/$/, '')
+  const exampleLinks = [...examples.headless, ...examples.more].map(
+    ({ directory, title, description, guide }) => {
+      const source = `${examples.repository}/${directory}`
+      return guide
+        ? `- [${title}](${site}${guide.route}.md): ${description} [Example source](${source}).`
+        : `- [${title}](${source}): ${description}`
+    },
+  )
 
   return {
     name: 'agent-readiness',
@@ -501,6 +676,23 @@ module.exports = function agentReadiness(context) {
         })
       }
 
+      await fs.access(path.join(outDir, 'examples', 'index.html'))
+      pages.push({
+        route: EXAMPLES_ROUTE,
+        title: examples.title,
+        description: examples.description,
+        body: [
+          `# ${examples.title}`,
+          '',
+          examples.description,
+          'Browse the source projects and follow the setup guides for code examples.',
+          '',
+          ...exampleLinks,
+          '',
+          `[Try the interactive demos](${site}${EXAMPLES_ROUTE}/).`,
+        ].join('\n'),
+      })
+
       // Quick start is the entry point agents should read first; everything
       // else reads better alphabetically than in file-path order.
       pages.sort((a, b) => {
@@ -523,6 +715,16 @@ module.exports = function agentReadiness(context) {
         )
       }
 
+      const skills = await emitAgentSkills(siteDir, outDir, site)
+
+      const pageByRoute = new Map(pages.map((p) => [p.route, p]))
+      const commonTasks = COMMON_TASKS.filter(({ route }) =>
+        pageByRoute.has(route),
+      ).map(
+        ({ route, task }) =>
+          `- [${pageByRoute.get(route).title}](${site}${route}.md): ${task}`,
+      )
+
       // Keep this capability summary synchronized with the SoftwareApplication
       // JSON-LD in docusaurus.config.js and the supported integration docs.
       const index = [
@@ -535,23 +737,46 @@ module.exports = function agentReadiness(context) {
         'and OneDrive, resumes interrupted uploads over the tus protocol, and has',
         'official bindings for React, Vue, Svelte and Angular.',
         '',
+        'It uploads directly to S3, Cloudflare R2, Supabase Storage and Vercel',
+        'Blob, and can compress or resize images in the browser before upload.',
+        'Uppy is MIT licensed and works without any paid service.',
+        '',
+        '`@uppy/aws-s3` is the uploader for S3 and S3-compatible storage.',
+        '`@uppy/s3` (experimental) browses, imports, and optionally manages files in a bucket; it is not an uploader.',
+        '',
+        'Agent Skill: install it with `npx -y skills add transloadit/uppy`, or',
+        `fetch the [skills index](${site}${WELL_KNOWN_SKILLS}/index.json).`,
+        '',
         'For a Markdown twin, replace the HTML URL’s trailing slash with `.md`',
         '(`/docs/quick-start/` becomes `/docs/quick-start.md`).',
         '',
+        ...(commonTasks.length
+          ? ['## Common tasks', '', ...commonTasks, '']
+          : []),
         '## Documentation',
         '',
-        ...pages.map(
-          (p) =>
-            `- [${p.title}](${site}${p.route}.md)${p.description ? `: ${p.description}` : ''}`,
-        ),
+        ...pages
+          .filter(({ route }) => route !== EXAMPLES_ROUTE)
+          .map(
+            (p) =>
+              `- [${p.title}](${site}${p.route}.md)${p.description ? `: ${p.description}` : ''}`,
+          ),
+        '',
+        '## Examples',
+        '',
+        `- [Examples index](${site}${EXAMPLES_ROUTE}.md): ${examples.description}`,
+        ...exampleLinks,
         '',
         '## Optional',
         '',
         `- [OpenAPI](${site}/openapi.json): Machine-readable description of the documentation content API.`,
-        `- [Examples](${site}/examples): Live, runnable Uppy demos.`,
         `- [Blog](${site}/blog): Release notes and announcements.`,
         `- [Sitemap](${site}/sitemap.xml): Every URL on this site.`,
         `- [Source](https://github.com/transloadit/uppy): The Uppy monorepo on GitHub.`,
+        `- [Agent Skills](${site}${WELL_KNOWN_SKILLS}/index.json): Official Uppy Agent Skill for coding agents.`,
+        `- [Agent Skills (v0.2.0)](${site}${WELL_KNOWN_AGENT_SKILLS}/index.json): Agent Skills Discovery index with SHA-256 digest.`,
+        // Transloadit stays last: it is optional, and Uppy works without it.
+        `- [Transloadit](https://transloadit.com/): The company that maintains Uppy; optional hosted file processing.`,
         '',
       ].join('\n')
 
@@ -578,7 +803,7 @@ module.exports = function agentReadiness(context) {
       )
 
       console.log(
-        `[agent-readiness] ${pages.length} pages -> llms.txt, llms-full.txt, openapi.json, .md twins`,
+        `[agent-readiness] ${pages.length} pages -> llms.txt, llms-full.txt, openapi.json, .md twins; ${skills.length} agent skill(s) -> ${WELL_KNOWN_SKILLS}, ${WELL_KNOWN_AGENT_SKILLS}`,
       )
       // `_`-prefixed files are partials, consumed by inlinePartials above;
       // them having no route of their own is expected. Anything else

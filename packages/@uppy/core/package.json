@@ -17,7 +17,9 @@
   "keywords": [
     "file uploader",
     "uppy",
-    "uppy-plugin"
+    "uppy-plugin",
+    "file upload",
+    "resumable uploads"
   ],
   "homepage": "https://uppy.io",
   "bugs": {
@@ -59,7 +61,7 @@
     "classnames": "^2.5.1",
     "lodash": "^4.18.1",
     "mime-match": "^1.0.2",
-    "nanoid": "^6.0.1",
+    "nanoid": "^6.0.2",
     "p-queue": "^9.3.3",
     "p-retry": "^8.0.0",
     "preact": "^10.29.2",
