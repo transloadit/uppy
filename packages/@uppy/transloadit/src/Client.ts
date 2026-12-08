@@ -187,7 +187,16 @@ export default class Client<M extends Meta, B extends Body> {
     await this.#fetchWithNetworkError(url, {
       method: 'DELETE',
       headers: this.#headers,
-    }).catch((err) => this.#reportError(err, { url, type: 'API_ERROR' }))
+    })
+      .then((response) => {
+        if (!response.ok) {
+          const serverError = new Error(response.statusText)
+          // @ts-expect-error statusCode is not a standard property
+          serverError.statusCode = response.status
+          throw serverError
+        }
+      })
+      .catch((err) => this.#reportError(err, { url, type: 'API_ERROR' }))
   }
 
   /**

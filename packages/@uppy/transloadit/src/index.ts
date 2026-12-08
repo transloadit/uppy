@@ -132,6 +132,9 @@ type AssemblyUse<M extends Meta, B extends Body> = {
   uploadID?: string
   watcher: AssemblyWatcher<M, B>
   imports: Promise<void>[]
+  importedFiles: Set<string>
+  restored?: boolean
+  completed?: boolean
 }
 
 declare module '@uppy/core' {
@@ -304,6 +307,27 @@ export default class Transloadit<
    */
   #inUse = new Set<AssemblyUse<M, B>>()
 
+  /**
+   * Assemblies created during `#prepareUpload` that are still reserving files
+   * (`#reserveFiles`) before entering `#inUse`. Tracked so `cancelAll()` and
+   * `uninstall()` can cancel them on the server immediately rather than wait
+   * for a pending reservation request to settle.
+   */
+  #pendingAssemblies = new Set<Assembly>()
+
+  /**
+   * Uploads interrupted by `uninstall()` while `importFromUploadURLs` still
+   * had files not yet imported into their Assembly, mapped to the file IDs
+   * that had already started importing.
+   */
+  #uninstalledImports = new Map<string, Set<string>>()
+
+  /** Cancels an in-flight `#onRestored` status wait on `cancelAll()` / `uninstall()`. */
+  #restoredCancel: (() => void) | null = null
+
+  /** The Tus plugin instance installed by this plugin (when not importing). */
+  #tusPlugin?: BasePlugin<any, M, B, any>
+
   completedFiles: Record<string, boolean>
 
   restored: Promise<void> | null = null
@@ -408,9 +432,11 @@ export default class Transloadit<
       filename: file.name,
       fieldname: 'file',
     }
-    // Add Assembly-specific Tus endpoint.
+    // Add Assembly-specific Tus endpoint, dropping any resume URL left over
+    // from a previous Assembly so a retry uploads to this new Assembly.
+    const { uploadUrl: _previousUploadUrl, ...restTus } = file.tus ?? {}
     const tus = {
-      ...file.tus,
+      ...restTus,
       endpoint: tusEndpoint,
       // Include X-Request-ID headers for better debugging.
       addRequestId: true,
@@ -455,7 +481,21 @@ export default class Transloadit<
     }
     // Only configure the Tus plugin if we are uploading straight to Transloadit (the default).
     if (!this.opts.importFromUploadURLs) {
-      Object.assign(newFile, { meta, tus, remote })
+      // A file entering a newly created Assembly in Tus mode must be uploaded
+      // to it, even if its upload to a previous failed Assembly had completed.
+      const resetUpload = file.progress.uploadComplete
+        ? {
+            uploadURL: undefined,
+            progress: {
+              ...file.progress,
+              uploadComplete: false,
+              uploadStarted: null,
+              bytesUploaded: 0,
+              percentage: 0,
+            },
+          }
+        : {}
+      Object.assign(newFile, { meta, tus, remote, ...resetUpload })
     }
     return newFile
   }
@@ -464,7 +504,8 @@ export default class Transloadit<
     fileIDs: string[],
     assemblyOptions: OptionsWithRestructuredFields,
     cancelled: () => boolean,
-  ) {
+    getCurrentFileIDs: () => string[],
+  ): Promise<{ assembly: Assembly; fileIDs: string[] } | null> {
     this.uppy.log('[Transloadit] Create Assembly')
 
     try {
@@ -473,14 +514,32 @@ export default class Transloadit<
         expectedFiles: fileIDs.length,
       })
 
+      const latestFileIDs = getCurrentFileIDs()
       const files = this.uppy
         .getFiles()
-        .filter(({ id }) => fileIDs.includes(id))
+        .filter(({ id }) => latestFileIDs.includes(id))
 
       if ((files.length === 0 && fileIDs.length !== 0) || cancelled()) {
         // All files have been removed, or the upload was cancelled: cancelling.
         await this.client.cancelAssembly(newAssembly)
         return null
+      }
+
+      // A concurrent retry can move one of this upload's files into its own
+      // upload while `createAssembly` is in flight: abandon this Assembly
+      // (its `expectedFiles` is now wrong) and create one for the files still
+      // owned by this upload.
+      const membershipChanged =
+        latestFileIDs.length !== fileIDs.length ||
+        latestFileIDs.some((id) => !fileIDs.includes(id))
+      if (membershipChanged) {
+        await this.client.cancelAssembly(newAssembly)
+        return this.#createAssembly(
+          latestFileIDs,
+          assemblyOptions,
+          cancelled,
+          getCurrentFileIDs,
+        )
       }
 
       const assembly = new Assembly(newAssembly, this.#rateLimitedQueue)
@@ -499,10 +558,10 @@ export default class Transloadit<
         },
       })
 
-      this.uppy.emit('transloadit:assembly-created', status, fileIDs)
+      this.uppy.emit('transloadit:assembly-created', status, latestFileIDs)
 
       this.uppy.log(`[Transloadit] Created Assembly ${assemblyID}`)
-      return assembly
+      return { assembly, fileIDs: latestFileIDs }
     } catch (e) {
       const err = toError(e)
       // TODO: use AssemblyError?
@@ -530,6 +589,8 @@ export default class Transloadit<
     const watcher = new AssemblyWatcher(this.uppy, ids)
 
     watcher.on('assembly-complete', (id: string) => {
+      const use = this.#inUseWithId(id)
+      if (use) use.completed = true
       const files = this.getAssemblyFiles(id)
       for (const file of files) {
         this.completedFiles[file.id] = true
@@ -537,13 +598,25 @@ export default class Transloadit<
       }
     })
 
-    watcher.on('assembly-error', (id: string, error: Error) => {
-      // Its upload ends with the error, so nothing waits for it any more. A
-      // late error of an older (cancelled) Assembly finds nothing in use.
-      const use = this.#inUseWithId(id)
-      if (use) this.#release(use)
-      this.#reportAssemblyError(id, error)
-    })
+    watcher.on(
+      'assembly-error',
+      (id: string, error: Error, importFileID?: string) => {
+        // Its upload ends with the error, so nothing waits for it any more. A
+        // late error of an older (cancelled) Assembly finds nothing in use.
+        const use = this.#inUseWithId(id)
+        if (use) {
+          this.#release(use)
+          // An import failure leaves the Assembly short of its expected files:
+          // cancel it on the server, matching `#onTusError`.
+          if (importFileID != null) {
+            this.#cancelAssembly(use.assembly).catch((cancelError) =>
+              this.uppy.log(cancelError),
+            )
+          }
+        }
+        this.#reportAssemblyError(id, error, importFileID)
+      },
+    )
 
     return watcher
   }
@@ -575,11 +648,9 @@ export default class Transloadit<
     use.watcher.stop()
     if (this.assembly === use.assembly) {
       const next = this.#inUse.values().next().value?.assembly
-      const { error } = this.getPluginState()
-      this.assembly = next
       // Showing another upload's Assembly is no new run: the error this one
-      // just failed with stays.
-      if (next && error) this.setPluginState({ error })
+      // just failed with stays without a transient clear.
+      this.#setAssembly(next, { preserveError: true })
     }
   }
 
@@ -590,18 +661,30 @@ export default class Transloadit<
     // to each remaining Assembly in turn.
     this.#inUse.clear()
     for (const use of uses) this.#release(use)
-    this.assembly?.close()
-    this.assembly = undefined
+    if (this.assembly) {
+      this.assembly.close()
+      this.assembly = undefined
+    }
   }
 
   /** Fails the files of Assembly `id` and reports the error. */
-  #reportAssemblyError(id: string, error: Error) {
-    // Clear postprocessing state for all our files.
-    const filesFromAssembly = this.getAssemblyFiles(id)
+  #reportAssemblyError(id: string, error: Error, importFileID?: string) {
+    // Clear postprocessing state for all our files. For an import failure in
+    // `importFromUploadURLs` mode, leave siblings still uploading to their
+    // uploader (failing them mid-transfer lets a retry upload them a second
+    // time); they fail once their upload finishes (`#onFileUploadURLAvailable`).
+    const filesFromAssembly = this.getAssemblyFiles(id).filter(
+      (file) =>
+        importFileID == null ||
+        file.id === importFileID ||
+        file.progress.uploadComplete,
+    )
     for (const file of filesFromAssembly) {
       // TODO Maybe make a postprocess-error event here?
 
-      this.uppy.emit('upload-error', file, error)
+      if (importFileID == null || !file.error) {
+        this.uppy.emit('upload-error', file, error)
+      }
       this.uppy.emit('postprocess-complete', file)
     }
 
@@ -610,10 +693,16 @@ export default class Transloadit<
     // re-use the old one. See: https://github.com/transloadit/uppy/issues/4412
     // and `onReceiveUploadUrl` in @uppy/tus
     const files = { ...this.uppy.getState().files }
+    let changed = false
     for (const file of filesFromAssembly) {
-      delete files[file.id].tus
+      if (!files[file.id] || !('tus' in files[file.id])) continue
+      const { tus: _deleted, ...rest } = files[file.id]
+      files[file.id] = rest as UppyFile<M, B>
+      changed = true
     }
-    this.uppy.setState({ files })
+    if (changed) {
+      this.uppy.setState({ files })
+    }
 
     this.uppy.emit('error', error)
   }
@@ -659,10 +748,10 @@ export default class Transloadit<
     })
   }
 
-  get assembly() {
-    return this.#assembly
-  }
-  set assembly(newAssembly: Assembly | undefined) {
+  #setAssembly(
+    newAssembly: Assembly | undefined,
+    { preserveError = false } = {},
+  ) {
     // Detach unconditionally. Only unsubscribing when clearing left the old
     // assembly attached whenever one live assembly replaced another, so its
     // later failure would write over the new run's status, and assigning the
@@ -670,7 +759,7 @@ export default class Transloadit<
     this.assembly?.off('status', this.#handleAssemblyStatusUpdate)
     this.#assembly = newAssembly
 
-    if (newAssembly) {
+    if (newAssembly && !preserveError) {
       // A new run starts clean. Write this before the status so no
       // subscriber sees the new status next to the previous run's error.
       this.setPluginState({ error: undefined })
@@ -679,6 +768,13 @@ export default class Transloadit<
     this.#handleAssemblyStatusUpdate(newAssembly?.status)
 
     newAssembly?.on('status', this.#handleAssemblyStatusUpdate)
+  }
+
+  get assembly() {
+    return this.#assembly
+  }
+  set assembly(newAssembly: Assembly | undefined) {
+    this.#setAssembly(newAssembly)
   }
 
   /**
@@ -705,6 +801,9 @@ export default class Transloadit<
       return
     }
 
+    if (use.importedFiles.has(file.id)) return
+    use.importedFiles.add(file.id)
+
     const { status } = use.assembly
 
     use.imports.push(
@@ -712,6 +811,9 @@ export default class Transloadit<
         () => {},
         (err) => {
           this.uppy.log(err)
+          // Cancelled or let go of while the import was in flight: do not emit
+          // a late import-error for an Assembly that already ended.
+          if (!this.#inUse.has(use)) return
           this.uppy.emit('transloadit:import-error', status, file.id, err)
         },
       ),
@@ -723,11 +825,18 @@ export default class Transloadit<
     for (let i = 0; i < files.length; i++) {
       const file = files[i]
       // Completed file upload.
-      if (file.uploadURL === uploadedFile.tus_upload_url) {
+      if (
+        uploadedFile.tus_upload_url &&
+        file.uploadURL === uploadedFile.tus_upload_url
+      ) {
         return file
       }
       // In-progress file upload.
-      if (file.tus && file.tus.uploadUrl === uploadedFile.tus_upload_url) {
+      if (
+        uploadedFile.tus_upload_url &&
+        file.tus &&
+        file.tus.uploadUrl === uploadedFile.tus_upload_url
+      ) {
         return file
       }
       if (!uploadedFile.is_tus_file) {
@@ -850,16 +959,27 @@ export default class Transloadit<
     // Whatever was showing, a live assembly or a previous run's error, is gone.
     this.setPluginState({ error: undefined })
 
-    // Every Assembly in use, and the live one if it was set from outside.
-    const assemblies = new Set([...this.#inUse].map((use) => use.assembly))
+    // Every Assembly in use, any still reserving files, and the live one if
+    // it was set from outside.
+    const assemblies = new Set([
+      ...[...this.#inUse].map((use) => use.assembly),
+      ...this.#pendingAssemblies,
+    ])
+    this.#pendingAssemblies.clear()
     if (this.assembly) assemblies.add(this.assembly)
+    this.#restoredCancel?.()
     // Let go of them before the requests go out: a late SSE frame must not
     // resurrect one, the UI must reset even when a cancel request fails
     // (offline, say), and an upload started before the requests return must
     // create its own Assembly, not take one of these.
     this.#releaseAll()
+    // Reopen admission and send cancel requests even if a listener throws.
     for (const assembly of assemblies) {
-      this.uppy.emit('transloadit:assembly-cancel', assembly.status)
+      try {
+        this.uppy.emit('transloadit:assembly-cancel', assembly.status)
+      } catch (err) {
+        this.uppy.log(err, 'error')
+      }
     }
     // Every upload has ended: reopen now, not after the requests, when a
     // newer upload may hold admission.
@@ -900,8 +1020,9 @@ export default class Transloadit<
       if (previousAssembly.uploads) {
         for (const uploadedFile of previousAssembly.uploads) {
           const file = this.#findFile(uploadedFile)
+          if (!file) continue
           files[uploadedFile.id] = {
-            id: file!.id,
+            id: file.id,
             assembly: id,
             uploadedFile,
           }
@@ -930,7 +1051,8 @@ export default class Transloadit<
             console.warn('Result has no original_id of type string', result)
             continue
           }
-          const file = state.files[result.original_id]
+          const file =
+            files[result.original_id] ?? state.files[result.original_id]
           results.push({
             id: result.id,
             result: { ...result, localId: file ? file.id : null },
@@ -962,14 +1084,34 @@ export default class Transloadit<
         ) ??
         uploads.find(([, { fileIDs }]) => fileIDs.some((id) => inIt.has(id))) ??
         []
-      this.#inUse.add({
+      const alreadyCompleted = previousAssembly.ok === 'ASSEMBLY_COMPLETED'
+      const watcher = this.#createAssemblyWatcher(assemblyID)
+      const use: AssemblyUse<M, B> = {
         assembly,
         uploadID,
-        watcher: this.#createAssemblyWatcher(assemblyID),
+        watcher,
         imports: [],
-      })
-      // Its files still uploading at the reload are not in its `uploads` yet.
-      this.#connectAssembly(assembly, [...new Set([...ids, ...inIt])])
+        importedFiles: new Set(),
+        restored: true,
+        completed: alreadyCompleted,
+      }
+      this.#inUse.add(use)
+      const restoredFileIDs = [...new Set([...ids, ...inIt])]
+      if (alreadyCompleted) {
+        // Already terminal when saved: mark its files complete and settle the
+        // watcher without connecting or polling (a failed refresh must not
+        // downgrade an already-completed Assembly to an error).
+        for (const fileID of restoredFileIDs) {
+          this.completedFiles[fileID] = true
+          const file = this.uppy.getFile(fileID)
+          if (file) this.uppy.emit('postprocess-complete', file)
+        }
+        watcher.stop()
+      } else {
+        // Its files still uploading at the reload are not in its `uploads` yet.
+        this.#connectAssembly(assembly, restoredFileIDs)
+      }
+      return alreadyCompleted
     }
 
     // Force-update Assembly to check for missed events.
@@ -978,12 +1120,23 @@ export default class Transloadit<
     }
 
     // Restore all Assembly state.
+    const cancelledWait = new Promise<void>((resolve) => {
+      this.#restoredCancel = resolve
+    })
     this.restored = (async () => {
-      const files = restoreState()
-      // By their Uppy ids, as `#connectAssembly` reports progress on them.
-      restoreAssemblies(Object.values(files).map(({ id }) => id))
-      await updateAssembly()
-      this.restored = null
+      try {
+        const files = restoreState()
+        // By their Uppy ids, as `#connectAssembly` reports progress on them.
+        const alreadyCompleted = restoreAssemblies(
+          Object.values(files).map(({ id }) => id),
+        )
+        if (!alreadyCompleted) {
+          await Promise.race([updateAssembly(), cancelledWait])
+        }
+      } finally {
+        this.restored = null
+        this.#restoredCancel = null
+      }
     })()
 
     this.restored.catch((err) => {
@@ -1052,8 +1205,7 @@ export default class Transloadit<
     }
 
     // No need to connect to the socket if the Assembly has completed by now.
-    // @ts-expect-error ok does not exist on Assembly?
-    if (assembly.ok === 'ASSEMBLY_COMPLETE') {
+    if (assembly.status.ok === 'ASSEMBLY_COMPLETED') {
       return assembly
     }
 
@@ -1097,22 +1249,43 @@ export default class Transloadit<
       if (!dropped()) failRemoved()
       return
     }
-    // Prevent adding/dropping files during upload to avoid creating multiple assemblies
-    // TODO we should rewrite to instead infer allowNewUpload based on upload state
-    this.uppy.setState({ allowNewUpload: false })
-    this.#closedAdmission = true
+    const currentFileIDs = () => {
+      const current = this.uppy.getState().currentUploads[uploadID]
+      return current ? current.fileIDs : []
+    }
+    // Record ownership before publishing `allowNewUpload: false`, so a
+    // synchronous `state-update` listener that removes the plugin sees
+    // `#closedAdmission` and reopens admission. Only claim ownership when
+    // admission was open and Core allows multiple batches.
+    if (
+      this.uppy.getState().allowNewUpload &&
+      this.uppy.opts.allowMultipleUploadBatches !== false &&
+      this.uppy.opts.allowMultipleUploads !== false
+    ) {
+      this.#closedAdmission = true
+    }
     this.#preparedUploads.add(uploadID)
     // Ends a cancelled attempt.
     const endCancelled = () => {
       const stranded = !dropped()
-      this.#allowNewUploadIfIdle(uploadID)
+      if (this.#closedAdmission) this.#allowNewUploadIfIdle(uploadID)
+      else this.#endedUploads.add(uploadID)
       if (stranded) failRemoved()
+    }
+    // Prevent adding/dropping files during upload to avoid creating multiple assemblies
+    // TODO we should rewrite to instead infer allowNewUpload based on upload state
+    this.uppy.setState({ allowNewUpload: false })
+    // A synchronous `state-update` listener may have cancelled or removed us.
+    if (cancelled()) {
+      endCancelled()
+      return
     }
     // This attempt's Assembly: a restored one it claims, or one it creates.
     // The latter is `created` as well: it is cancelled on the server if the
     // attempt is.
     let assembly: Assembly | undefined
     let created: Assembly | undefined
+    let activeFileIDs = currentFileIDs()
 
     try {
       // Fetching the options can fail like creating the Assembly can; both
@@ -1129,24 +1302,46 @@ export default class Transloadit<
       }
       validateParams(assemblyOptions.params)
 
-      // Restored with Golden Retriever (#onRestored): for this upload, or for
-      // none yet. Claimed before anything is awaited, so that another upload
-      // preparing meanwhile creates its own.
+      // Re-read after awaiting signing: a concurrent retry may have moved a
+      // file out of this upload while options were fetched.
+      activeFileIDs = currentFileIDs()
+
+      // Restored with Golden Retriever (#onRestored): for this upload, or an
+      // unowned, non-terminal one whose files match all of this upload's files.
+      // Never claim an unrelated or already-completed Assembly.
       const restored = cancelled()
         ? undefined
         : (this.#inUseBy(uploadID) ??
-          [...this.#inUse].find((use) => use.uploadID == null))
+          [...this.#inUse].find((use) => {
+            if (use.uploadID != null || use.completed) return false
+            const id = use.assembly.status.assembly_id
+            if (!id || activeFileIDs.length === 0) return false
+            return activeFileIDs.every(
+              (fileID) =>
+                this.uppy.getFile(fileID)?.transloadit?.assembly === id,
+            )
+          }))
       if (restored) {
         restored.uploadID = uploadID
         assembly = restored.assembly
       } else if (!cancelled()) {
-        created =
-          (await this.#createAssembly(fileIDs, assemblyOptions, cancelled)) ??
-          undefined
-        assembly = created
+        const result = await this.#createAssembly(
+          activeFileIDs,
+          assemblyOptions,
+          cancelled,
+          currentFileIDs,
+        )
+        if (result) {
+          created = result.assembly
+          activeFileIDs = result.fileIDs
+          assembly = created
+          // Track provisionally while reserving so `cancelAll()` / `uninstall()`
+          // cancels on the server immediately without waiting for `reserveFile`.
+          this.#pendingAssemblies.add(created)
+        }
       }
       if (assembly != null && this.opts.importFromUploadURLs && !cancelled()) {
-        await this.#reserveFiles(assembly, fileIDs)
+        await this.#reserveFiles(assembly, activeFileIDs)
       }
 
       if (assembly == null || cancelled()) {
@@ -1154,35 +1349,56 @@ export default class Transloadit<
         // cancelled while its options were fetched, its Assembly was created
         // or announced (an `assembly-created` listener), or its files were
         // reserved. An Assembly made for this attempt is cancelled on the
-        // server, so the next batch cannot pick it up. One in use already (a
-        // restored one) was let go of by the cancel, or is as the upload was
-        // dropped (`#onStateUpdate`).
-        const toCancel = created
+        // server if not already cancelled by `cancelAll()` / `uninstall()`.
+        const toCancel =
+          created && this.#pendingAssemblies.delete(created)
+            ? created
+            : undefined
         created = undefined
         if (toCancel) await this.#cancelAssembly(toCancel)
         endCancelled()
         return
       }
-      for (const fileID of fileIDs) {
-        const file = this.uppy.getFile(fileID)
-        this.uppy.emit('preprocess-complete', file)
-      }
-      // A restored one has been watched and connected since the restore.
+      // Register ownership before emitting `preprocess-complete`, so a listener
+      // that calls `cancelAll()` or `removePlugin()` sees and tears down this
+      // Assembly instead of leaving it orphaned and connected afterwards.
+      let createdUse: AssemblyUse<M, B> | undefined
       if (created) {
-        this.#inUse.add({
+        this.#pendingAssemblies.delete(created)
+        createdUse = {
           assembly: created,
           uploadID,
           watcher: this.#createAssemblyWatcher(
             ensureAssemblyId(created.status),
           ),
           imports: [],
-        })
+          importedFiles: new Set(),
+        }
+        this.#inUse.add(createdUse)
         this.assembly = created
-        this.#connectAssembly(created, fileIDs)
+      }
+      for (const fileID of activeFileIDs) {
+        const file = this.uppy.getFile(fileID)
+        this.uppy.emit('preprocess-complete', file)
+      }
+      if (created && createdUse) {
+        if (!this.#inUse.has(createdUse) || cancelled()) {
+          // Cancelled, dropped, or removed from a `preprocess-complete` listener.
+          if (this.#inUse.has(createdUse)) {
+            this.#release(createdUse)
+            await this.#cancelAssembly(created).catch((cancelError) =>
+              this.uppy.log(cancelError),
+            )
+          }
+          created = undefined
+          endCancelled()
+          return
+        }
+        this.#connectAssembly(created, activeFileIDs)
         // Uploaded already (a retry after its Assembly was let go of):
         // uploaders skip such a file, so no `upload-success` would add it.
         if (this.opts.importFromUploadURLs) {
-          for (const fileID of fileIDs) {
+          for (const fileID of activeFileIDs) {
             const file = this.uppy.getFile(fileID)
             if (file?.progress.uploadComplete) {
               this.#onFileUploadURLAvailable(file)
@@ -1200,8 +1416,8 @@ export default class Transloadit<
           `[Transloadit] A cancelled upload could not be prepared: ${error.message}`,
           'warning',
         )
-        // Its reservation failed, say: the Assembly is still this attempt's.
-        if (created) {
+        // Its reservation failed, say: cancel if not already cancelled.
+        if (created && this.#pendingAssemblies.delete(created)) {
           await this.#cancelAssembly(created).catch((cancelError) =>
             this.uppy.log(cancelError),
           )
@@ -1214,22 +1430,27 @@ export default class Transloadit<
       // Before its files fail: their failure must not fail or cancel it again.
       const use = this.#inUseBy(uploadID)
       if (use) this.#release(use)
-      for (const fileID of fileIDs) {
+      for (const fileID of activeFileIDs) {
         const file = this.uppy.getFile(fileID)
         // Clear preprocessing state when the Assembly could not be created,
         // otherwise the UI gets confused about the lingering progress keys
         this.uppy.emit('preprocess-complete', file)
-        this.uppy.emit('upload-error', file, error)
+        // Skip files already failed (e.g. a restored Assembly errored before
+        // its pending reservation rejected).
+        if (file && !file.error) {
+          this.uppy.emit('upload-error', file, error)
+        }
       }
       // Made for this attempt and of no use to it now: not left open on the
       // server. Not awaited, so the error is not held up (offline, say).
-      if (created) {
+      if (created && this.#pendingAssemblies.delete(created)) {
         this.#cancelAssembly(created).catch((cancelError) =>
           this.uppy.log(cancelError),
         )
       }
       // Reopen admission, unless another upload still holds it closed.
-      this.#allowNewUploadIfIdle(uploadID)
+      if (this.#closedAdmission) this.#allowNewUploadIfIdle(uploadID)
+      else this.#endedUploads.add(uploadID)
       throw error
     }
   }
@@ -1257,7 +1478,12 @@ export default class Transloadit<
     )
     if (running.length === 0) {
       this.#closedAdmission = false
-      this.uppy.setState({ allowNewUpload: true })
+      if (
+        this.uppy.opts.allowMultipleUploadBatches !== false &&
+        this.uppy.opts.allowMultipleUploads !== false
+      ) {
+        this.uppy.setState({ allowNewUpload: true })
+      }
     }
   }
 
@@ -1275,6 +1501,16 @@ export default class Transloadit<
     const dropped = [...this.#inUse].filter(
       ({ uploadID }) => uploadID != null && !(uploadID in next.currentUploads),
     )
+    // If Core already reopened admission (e.g. `removeFile()` removed the last
+    // file) and none of our prepared uploads remain, this plugin no longer
+    // holds admission closed; a queued microtask must not clobber a newer
+    // upload that closes admission synchronously afterwards.
+    if (next.allowNewUpload && this.#closedAdmission) {
+      const stillRunning = [...this.#preparedUploads].some(
+        (id) => id in next.currentUploads && !this.#endedUploads.has(id),
+      )
+      if (!stillRunning) this.#closedAdmission = false
+    }
     const reopen =
       this.#closedAdmission &&
       !next.allowNewUpload &&
@@ -1282,14 +1518,47 @@ export default class Transloadit<
         Object.keys(prev.currentUploads).length
     if (dropped.length === 0 && !reopen) return
     queueMicrotask(() => {
-      for (const use of dropped) this.#release(use)
-      if (this.#closedAdmission) this.#allowNewUploadIfIdle()
+      for (const use of dropped) {
+        if (!this.#inUse.has(use)) continue
+        this.#release(use)
+        // Abnormally dropped before `#afterUpload` (files removed, uploader
+        // rejected): don't leave a newly created Assembly open on the server.
+        if (!use.restored) {
+          this.#cancelAssembly(use.assembly).catch((err) => this.uppy.log(err))
+        }
+      }
+      if (reopen && this.#closedAdmission) this.#allowNewUploadIfIdle()
     })
   }
 
   #afterUpload = async (fileIDs: string[], uploadID: string): Promise<void> => {
     // If we're still restoring state, wait for that to be done.
     await this.restored
+    // Plugin removed while `importFromUploadURLs` still had files not yet
+    // imported into their Assembly: fail those files so Core does not report
+    // them as successful.
+    const importedBeforeUninstall = this.#uninstalledImports.get(uploadID)
+    if (importedBeforeUninstall) {
+      this.#uninstalledImports.delete(uploadID)
+      const error = new PluginRemovedError()
+      for (const fileID of fileIDs) {
+        const file = this.uppy.getFile(fileID)
+        if (file && !file.error && !importedBeforeUninstall.has(fileID)) {
+          this.uppy.emit('upload-error', file, error)
+          this.uppy.emit('postprocess-complete', file)
+        }
+      }
+      return
+    }
+    // Cancelled before or during preparation (e.g. a fileless upload Core kept
+    // in `currentUploads`), or plugin removed: leave result and admission alone.
+    if (
+      this.#endedUploads.has(uploadID) ||
+      this.uppy.getPlugin(this.id) !== this ||
+      !(uploadID in this.uppy.getState().currentUploads)
+    ) {
+      return
+    }
     // This upload's Assembly, if it got one: a cancelled or failed one has
     // none, and the live one may be another upload's.
     const use = this.#inUseBy(uploadID)
@@ -1297,8 +1566,28 @@ export default class Transloadit<
     try {
       const files = fileIDs
         .map((fileID) => this.uppy.getFile(fileID))
-        // Only use files without errors
-        .filter((file) => !file.error)
+        // Only use surviving files without errors
+        .filter((file): file is UppyFile<M, B> => file != null && !file.error)
+
+      // Golden Retriever can resume an `importFromUploadURLs` upload after its
+      // external transfer completed (`uploadComplete: true`) but before
+      // `addFile` reached the Assembly; replay any missing imports once.
+      if (use?.restored && this.opts.importFromUploadURLs) {
+        const uploadedIds = new Set(
+          (use.assembly.status.uploads ?? [])
+            .map((uploadedFile) => this.#findFile(uploadedFile)?.id)
+            .filter((id): id is string => id != null),
+        )
+        for (const file of files) {
+          if (
+            file.progress.uploadComplete &&
+            !uploadedIds.has(file.id) &&
+            !use.importedFiles.has(file.id)
+          ) {
+            this.#onFileUploadURLAvailable(file)
+          }
+        }
+      }
 
       const closeSocketConnections = () => {
         assembly?.close()
@@ -1328,10 +1617,9 @@ export default class Transloadit<
         return
       }
 
-      // If no Assemblies were created for this upload, we also do not have to wait.
-      // There's also no sockets or anything to close, so just return immediately.
+      // If no Assembly is in use for this upload (e.g. released on an earlier
+      // upload-error or assembly-error), do not attach a `transloadit` entry.
       if (!use) {
-        this.uppy.addResultData(uploadID, { transloadit: [] })
         return
       }
 
@@ -1363,8 +1651,9 @@ export default class Transloadit<
       // see https://github.com/transloadit/uppy/issues/5397
       if (use) this.#release(use)
       // Allow new uploads now that this upload is complete, unless another
-      // one is still preparing or running.
-      this.#allowNewUploadIfIdle(uploadID)
+      // one is still preparing or running (or admission was not closed by us).
+      if (this.#closedAdmission) this.#allowNewUploadIfIdle(uploadID)
+      else this.#endedUploads.add(uploadID)
     }
   }
 
@@ -1415,6 +1704,7 @@ export default class Transloadit<
               `Transloadit: The Assembly for this file cannot complete, because another of its files failed to upload${err?.message ? `: ${err.message}` : '.'}`,
             ),
           )
+          this.uppy.emit('postprocess-complete', sibling)
         }
       }
     }
@@ -1467,6 +1757,7 @@ export default class Transloadit<
         rateLimitedQueue: this.#rateLimitedQueue,
         retryDelays: this.opts.retryDelays,
       })
+      this.#tusPlugin = this.uppy.getPlugin('Tus')
     }
 
     this.uppy.on('restored', this.#onRestored)
@@ -1504,14 +1795,53 @@ export default class Transloadit<
       this.uppy.off('upload-success', this.#onFileUploadURLAvailable)
     }
 
+    // Cancel any newly created Assemblies that were still reserving files, and
+    // any in-flight `importFromUploadURLs` Assemblies whose files haven't all
+    // been imported yet (recording them so `#afterUpload` fails unimported
+    // files instead of reporting them as successful).
+    const toCancel = new Set<Assembly>(this.#pendingAssemblies)
+    this.#pendingAssemblies.clear()
+    if (this.opts.importFromUploadURLs) {
+      for (const use of this.#inUse) {
+        if (use.restored || !use.uploadID) continue
+        const id = use.assembly.status.assembly_id
+        if (!id) continue
+        const assemblyFiles = this.getAssemblyFiles(id)
+        const hasUnimported = assemblyFiles.some(
+          (f) => !use.importedFiles.has(f.id),
+        )
+        if (hasUnimported) {
+          this.#uninstalledImports.set(use.uploadID, new Set(use.importedFiles))
+          toCancel.add(use.assembly)
+        }
+      }
+    }
+    this.#restoredCancel?.()
     // Nothing reports on its Assemblies any more: they stop updating, and an
     // upload waiting for one ends.
     this.#releaseAll()
+    for (const assembly of toCancel) {
+      this.#cancelAssembly(assembly).catch((err) => this.uppy.log(err))
+    }
+    // Remove the Tus plugin instance this plugin installed so a replacement
+    // Transloadit plugin can be installed cleanly on the same Uppy instance.
+    if (
+      this.#tusPlugin &&
+      this.uppy.getPlugin(this.#tusPlugin.id) === this.#tusPlugin
+    ) {
+      this.uppy.removePlugin(this.#tusPlugin)
+    }
+    this.#tusPlugin = undefined
     // What this plugin held closed is open again: nothing of it is left to
     // reopen it later (an uploader that rejects, say).
     if (this.#closedAdmission) {
       this.#closedAdmission = false
-      this.uppy.setState({ allowNewUpload: true })
+      if (
+        this.uppy.opts.allowMultipleUploadBatches !== false &&
+        this.uppy.opts.allowMultipleUploads !== false
+      ) {
+        this.uppy.setState({ allowNewUpload: true })
+      }
     }
 
     const { capabilities } = this.uppy.getState()
