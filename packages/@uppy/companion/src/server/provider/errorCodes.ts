@@ -25,6 +25,7 @@ export const PROVIDER_ERROR_CODES = [
   'S3_REQUEST_FAILED',
   'S3_SELECTED_IN_OTHER_SESSION',
   'WEBDAV_CANNOT_CONNECT',
+  'WEBDAV_INVALID_URL',
 ] as const
 
 export type ProviderErrorCode = (typeof PROVIDER_ERROR_CODES)[number]

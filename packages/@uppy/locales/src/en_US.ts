@@ -323,6 +323,7 @@ en_US.strings = {
     '1': 'Upload +%{smart_count} files',
   },
   webdavCannotConnect: 'Cannot connect to server',
+  webdavInvalidUrl: 'Enter a valid WebDAV URL',
   xFilesSelected: {
     '0': '%{smart_count} file selected',
     '1': '%{smart_count} files selected',

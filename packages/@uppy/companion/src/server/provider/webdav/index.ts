@@ -202,8 +202,11 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
       throw new ProviderUserError({ message: 'Invalid request body' })
     }
     const webdavUrl = requestBody['form']['webdavUrl']
-    if (typeof webdavUrl !== 'string' || webdavUrl.length === 0) {
-      throw new ProviderUserError({ message: 'Missing webdavUrl' })
+    if (
+      typeof webdavUrl !== 'string' ||
+      !validateURL(webdavUrl, this.allowLocalUrls)
+    ) {
+      throw userError('WEBDAV_INVALID_URL', 'Enter a valid WebDAV URL')
     }
 
     try {
