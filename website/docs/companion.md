@@ -626,12 +626,21 @@ configuration file with standalone Companion.
 
 ##### `providerOptions[provider].credentialsURL`
 
-An endpoint Companion asks for the provider’s OAuth credentials at request time
-(optional; needs `preAuthSecret`). Companion sends it a `POST` with the JSON
-body `{ provider, parameters }` and expects `{ credentials: { key, secret } }`
-back. The endpoint must answer directly within 10 seconds: Companion does not
-follow redirects, so configure its final URL. With standalone Companion, set
-`COMPANION_<SERVICE>_KEYS_ENDPOINT`, such as `COMPANION_DROPBOX_KEYS_ENDPOINT`.
+An endpoint Companion asks for a provider’s OAuth `key` and `secret` (optional).
+When the Uppy client sets `companionKeysParams`, Companion sends the endpoint a
+`POST` with the JSON body `{ provider, parameters }`, where `parameters` is that
+`companionKeysParams` value, and expects `{ credentials: { key, secret } }`
+back. Signing in this way also needs `preAuthSecret`. For Zoom, also return the
+app’s `verificationToken` inside `credentials`. If the provider’s `key` is unset
+(an empty `COMPANION_<SERVICE>_KEY` counts as set), Facebook and Zoom requests
+other than sign-in that carry no `companionKeysParams`, such as Zoom’s
+deauthorization callback, also ask the endpoint, with `parameters: null`. Token
+refresh and Box logout always use the configured `key` and `secret`.
+
+The endpoint must answer directly within 10 seconds: Companion does not follow
+redirects, so configure its final URL. With standalone Companion, set
+`COMPANION_<SERVICE>_KEYS_ENDPOINT`: `BOX`, `DROPBOX`, `FACEBOOK`, `GOOGLE`
+(Google Drive), `ONEDRIVE` or `ZOOM`.
 
 #### `s3`
 

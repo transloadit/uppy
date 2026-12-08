@@ -272,7 +272,7 @@ describe('credentials endpoint failures', () => {
     ])
   })
 
-  test('a slow endpoint is given up on after 10 seconds', async () => {
+  test('asks got to stop waiting for the endpoint after 10 seconds', async () => {
     nock('http://localhost:2111').post('/zoom-keys').reply(500)
     const post = vi.spyOn(got, 'post')
     onTestFinished(() => post.mockRestore())
