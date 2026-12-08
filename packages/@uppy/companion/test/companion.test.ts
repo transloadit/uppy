@@ -637,6 +637,14 @@ describe('webdav simple-auth', () => {
     { body: { form: { webdavUrl: '' } }, error: invalidUrl },
     { body: { form: { webdavUrl: '   ' } }, error: invalidUrl },
     { body: { form: { webdavUrl: 'example.com' } }, error: invalidUrl },
+    {
+      body: { form: { webdavUrl: 'https://example.com/dav/100%' } },
+      error: invalidUrl,
+    },
+    {
+      body: { form: { webdavUrl: 'https://example.com/s//s/token' } },
+      error: invalidUrl,
+    },
   ])('a body of $body is a 400', async ({ body, error }) => {
     const server = await getServerWithEnv()
     const logError = vi.spyOn(logger, 'error')

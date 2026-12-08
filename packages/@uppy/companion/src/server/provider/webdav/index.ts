@@ -202,10 +202,14 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
       throw new ProviderUserError({ message: 'Invalid request body' })
     }
     const webdavUrl = requestBody['form']['webdavUrl']
-    if (
-      typeof webdavUrl !== 'string' ||
-      !validateURL(webdavUrl, this.allowLocalUrls)
-    ) {
+    // Building the client parses and checks the URL without a request, so
+    // what it rejects is the user's input, not a failure of the server.
+    try {
+      if (typeof webdavUrl !== 'string' || webdavUrl.length === 0) {
+        throw new Error('no URL')
+      }
+      await this.getClient({ providerUserSession: { webdavUrl } })
+    } catch {
       throw userError('WEBDAV_INVALID_URL', 'Enter a valid WebDAV URL')
     }
 

@@ -134,7 +134,7 @@ describe('webdav response bounds', () => {
         requestBody: { form: { webdavUrl: `${webdavUrl}${'a/'.repeat(33)}` } },
         companion: {} as never,
       }),
-    ).rejects.toThrow('maximum folder depth')
+    ).rejects.toMatchObject({ json: { code: 'WEBDAV_INVALID_URL' } })
     expect(requestCount).toBe(0)
   })
 
