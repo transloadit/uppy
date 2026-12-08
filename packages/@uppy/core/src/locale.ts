@@ -94,5 +94,6 @@ export default {
     s3SelectedInOtherSession:
       'This file was selected in another storage session. Reconnect and select it again',
     webdavCannotConnect: 'Cannot connect to server',
+    webdavInvalidUrl: 'Enter a valid WebDAV URL',
   },
 }
