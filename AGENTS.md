@@ -147,3 +147,12 @@ The Companion server enables integration with remote file sources:
 - Always run `yarn check` and `yarn typecheck` before committing
 - When adding a new component to `@uppy/components`, you have to run `yarn migrate:components` from
   root. This is not needed for changing existing components.
+
+## Pull Requests and Reviews
+
+Follow the [pull request and review policy](.github/CONTRIBUTING.md#pull-request-and-review-policy). In short:
+
+- Every PR needs at least one AI agent review before merging.
+- Companion must never have breaking API changes (endpoints, request/response shapes, config/env vars, OAuth redirect URIs, compatibility with older `@uppy/companion-client`).
+- When reviewing, evaluate: Is the change worth it? Can it be done in a simpler way, even with refactoring? Is it DRY and clean?
+- Flag when a PR should get a review from a teammate instead of being self-merged (new features, roughly 50+ net lines of non-test code, Companion endpoint changes, security-sensitive code, new dependencies, breaking changes).
