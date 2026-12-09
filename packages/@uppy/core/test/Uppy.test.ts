@@ -2346,6 +2346,58 @@ describe('src/Core', () => {
         core.clear()
       }).toThrowError()
     })
+
+    it('should not crash a running upload when clearing mid-upload', async () => {
+      using core = new Core()
+      let settle!: () => void
+      core.addUploader(
+        () =>
+          new Promise<void>((resolve) => {
+            settle = resolve
+          }),
+      )
+      core.addFile({
+        source: 'vi',
+        name: 'foo.jpg',
+        type: 'image/jpeg',
+        data: await fetchTestImage(),
+      })
+
+      const upload = core.upload()
+      await vi.waitFor(() => expect(settle).toBeDefined())
+      core.clear()
+      expect(core.getState().currentUploads).toEqual({})
+      settle()
+
+      await expect(upload).resolves.toMatchObject({
+        successful: [],
+        failed: [],
+      })
+    })
+
+    it('should not crash an upload cleared from postprocess-complete', async () => {
+      using core = new Core()
+      core.addUploader((fileIDs) => {
+        for (const id of fileIDs) {
+          core.emit('upload-success', core.getFile(id), { status: 200 })
+        }
+        return Promise.resolve()
+      })
+      core.addPostProcessor(() => Promise.resolve())
+      core.on('postprocess-complete', () => core.clear())
+      core.addFile({
+        source: 'vi',
+        name: 'foo.jpg',
+        type: 'image/jpeg',
+        data: await fetchTestImage(),
+      })
+
+      await expect(core.upload()).resolves.toMatchObject({
+        successful: [],
+        failed: [],
+      })
+      expect(core.getState().currentUploads).toEqual({})
+    })
   })
 
   describe('checkRestrictions', () => {
