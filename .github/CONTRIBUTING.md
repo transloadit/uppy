@@ -142,7 +142,7 @@ We trust each developer's judgement. Default: self-review and merge. Ask a teamm
 - simple bug fixes
 - refactors without behaviour change
 - small, safe improvements that add little code or complexity
-- dev tooling, internal scripts, test setup and documentation (but not CI/release/deploy workflows, see above)
+- improvements to dev tooling (e.g. dev server, internal scripts, test setup, linting config), but not CI/release/deploy workflows (see above)
 
 ### Before merging, evaluate (with the help of review agents)
 
