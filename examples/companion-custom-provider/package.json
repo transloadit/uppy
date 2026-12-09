@@ -23,7 +23,7 @@
   },
   "scripts": {
     "start": "npm-run-all --parallel start:server start:client",
-    "start:client": "vite",
+    "start:client": "vite --strictPort",
     "start:server": "node server/index.ts"
   }
 }

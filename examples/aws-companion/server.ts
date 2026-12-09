@@ -7,7 +7,13 @@ import cors from 'cors'
 import express from 'express'
 import session from 'express-session'
 
-process.loadEnvFile(path.resolve(import.meta.dirname, '.env'))
+try {
+  process.loadEnvFile(path.resolve(import.meta.dirname, '.env'))
+} catch (error) {
+  if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+    throw error
+  }
+}
 
 const DATA_DIR = path.join(import.meta.dirname, 'tmp')
 
