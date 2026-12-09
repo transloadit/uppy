@@ -897,6 +897,53 @@ describe('src/Core', () => {
       ).toEqual(['a.txt', 'b.txt', 'from-hook.txt'])
     })
 
+    it('should not resurrect files that onBeforeFileAdded removes', () => {
+      using core = new Core({
+        restrictions: { maxNumberOfFiles: 1 },
+        onBeforeFileAdded: () => {
+          for (const file of core.getFiles()) core.removeFile(file.id)
+          return true
+        },
+      })
+
+      core.addFile({
+        name: 'old.jpg',
+        type: 'image/jpeg',
+        data: new Blob(['old']),
+      })
+      core.addFile({
+        name: 'new.jpg',
+        type: 'image/jpeg',
+        data: new Blob(['new']),
+      })
+
+      expect(core.getFiles().map((f) => f.name)).toEqual(['new.jpg'])
+    })
+
+    it('should not resurrect files that onBeforeFileAdded removes before throwing', () => {
+      using core = new Core({
+        onBeforeFileAdded: (file) => {
+          if (file.name === 'b.jpg') {
+            for (const f of core.getFiles()) core.removeFile(f.id)
+            throw new RestrictionError('no b')
+          }
+          return true
+        },
+      })
+
+      core.addFile({
+        name: 'old.jpg',
+        type: 'image/jpeg',
+        data: new Blob(['old']),
+      })
+      core.addFiles([
+        { name: 'a.jpg', type: 'image/jpeg', data: new Blob(['a']) },
+        { name: 'b.jpg', type: 'image/jpeg', data: new Blob(['b']) },
+      ])
+
+      expect(core.getFiles().map((f) => f.name)).toEqual(['a.jpg'])
+    })
+
     it('should add many files in linear time', () => {
       using core = new Core()
       const files = Array.from({ length: 20000 }, (_, i) => ({

@@ -1184,17 +1184,25 @@ export class Uppy<
           )
         }
 
-        const onBeforeFileAddedResult = this.opts.onBeforeFileAdded(
-          newFile,
-          nextFilesState,
-        )
-
-        // onBeforeFileAdded may have called setState; if so, merge in its changes.
-        // Only merge when state.files actually changed, to keep this loop linear.
-        const filesAfterHook = this.getState().files
-        if (filesAfterHook !== existingFiles) {
-          existingFiles = filesAfterHook
-          nextFilesState = { ...existingFiles, ...nextFilesState }
+        let onBeforeFileAddedResult: ReturnType<
+          typeof this.opts.onBeforeFileAdded
+        >
+        try {
+          onBeforeFileAddedResult = this.opts.onBeforeFileAdded(
+            newFile,
+            nextFilesState,
+          )
+        } finally {
+          // onBeforeFileAdded may have called setState, even if it then threw; if
+          // so, rebuild from its state plus this batch, so files the hook removed or
+          // changed are not restored. Only rebuild when state.files actually
+          // changed, to keep this loop linear.
+          const filesAfterHook = this.getState().files
+          if (filesAfterHook !== existingFiles) {
+            existingFiles = filesAfterHook
+            nextFilesState = { ...existingFiles }
+            for (const file of validFilesToAdd) nextFilesState[file.id] = file
+          }
         }
 
         if (
