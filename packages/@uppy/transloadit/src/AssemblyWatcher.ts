@@ -89,7 +89,7 @@ class TransloaditAssemblyWatcher<
 
   #onImportError = (
     assembly: AssemblyResponse,
-    _fileID: string,
+    fileID: string,
     error: Error,
   ) => {
     const assemblyId = assembly.assembly_id
@@ -97,12 +97,17 @@ class TransloaditAssemblyWatcher<
       return
     }
 
-    // Not sure if we should be doing something when it's just one file failing.
-    // ATM, the only options are 1) ignoring or 2) failing the entire upload.
-    // I think failing the upload is better than silently ignoring.
-    // In the future we should maybe have a way to resolve uploads with some failures,
-    // like returning an object with `{ successful, failed }` uploads.
-    this.#onAssemblyError(assembly, error)
+    this.#uppy.log(
+      `[Transloadit] AssemblyWatcher: Got Assembly error ${assemblyId}`,
+    )
+    this.#uppy.log(error)
+
+    // Pass the file ID so the plugin can tell an import failure apart from a
+    // server-side Assembly error: still-uploading siblings are left to their
+    // uploader rather than failed mid-transfer.
+    this.emit('assembly-error', assemblyId, error, fileID)
+
+    this.#checkAllComplete()
   }
 
   #checkAllComplete() {
@@ -112,6 +117,15 @@ class TransloaditAssemblyWatcher<
       this.#removeListeners()
       this.#resolve()
     }
+  }
+
+  /**
+   * Stop waiting: nothing of these Assemblies is awaited any more (cancelled,
+   * say), so the promise settles and the listeners go.
+   */
+  stop(): void {
+    this.#removeListeners()
+    this.#resolve()
   }
 
   #removeListeners() {
