@@ -10,9 +10,6 @@
     "@uppy/tus": "*",
     "preact": "^10.29.2"
   },
-  "engines": {
-    "node": ">=18.0.0"
-  },
   "devDependencies": {
     "@uppy/companion": "*",
     "body-parser": "^2.4.0",

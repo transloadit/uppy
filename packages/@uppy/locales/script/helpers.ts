@@ -6,7 +6,10 @@ import { pathToFileURL } from 'node:url'
 
 export function sortObjectAlphabetically<Obj extends {}>(obj: Obj): Obj {
   return Object.fromEntries(
-    Object.entries(obj).sort(([keyA], [keyB]) => keyA.localeCompare(keyB)),
+    // A fixed locale, so en_US.ts comes out the same on every machine.
+    Object.entries(obj).sort(([keyA], [keyB]) =>
+      keyA.localeCompare(keyB, 'en'),
+    ),
   ) as Obj
 }
 
