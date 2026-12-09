@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+
 import got from 'got'
-import schedule from 'node-schedule'
+
 import { isRecord } from './helpers/type-guards.js'
 import * as logger from './logger.js'
 import Uploader from './Uploader.js'
@@ -19,13 +20,18 @@ const cleanUpFinishedUploads = (dirPath: string): void => {
     }
 
     logger.info(`found ${files.length} files`, 'jobs.cleanup.files')
-    files.forEach((file) => {
+    for (const file of files) {
       // if it does not contain FILE_NAME_PREFIX then it probably wasn't created by companion.
       // this is to avoid deleting unintended files, e.g if a wrong path was accidentally given
       // by a developer.
       if (!file.startsWith(Uploader.FILE_NAME_PREFIX)) {
         logger.info(`skipping file ${file}`, 'jobs.cleanup.skip')
-        return
+        continue
+      }
+      // A download can stall for hours without touching its file's mtime.
+      if (Uploader.isTmpFileInUse(file)) {
+        logger.info(`skipping file ${file} in use`, 'jobs.cleanup.skip')
+        continue
       }
       const fullPath = path.join(dirPath, file)
 
@@ -45,19 +51,32 @@ const cleanUpFinishedUploads = (dirPath: string): void => {
           if (err3) logger.error(err3, 'jobs.cleanup.delete.error')
         })
       })
-    })
+    }
   })
 }
 
 /**
- * Runs a function every 24 hours, to clean up stale, upload related files.
+ * Cleans up stale, upload related files daily at 23:00 local time.
  *
  * @param dirPath path to the directory which you want to clean
  */
 export function startCleanUpJob(dirPath: string): void {
   logger.info('starting clean up job', 'jobs.cleanup.start')
-  // run once a day
-  schedule.scheduleJob('0 23 * * *', () => cleanUpFinishedUploads(dirPath))
+  // Run at 23:00 local time every day. The timer is unref'd: the server keeps
+  // the process alive.
+  function scheduleNext(after: number): void {
+    const next = new Date(after)
+    next.setHours(23, 0, 0, 0)
+    if (next.getTime() <= after) next.setDate(next.getDate() + 1)
+    setTimeout(() => {
+      // Schedule the next run first, so that a job that throws does not end
+      // the schedule. A timer can fire slightly before its time: count from
+      // the time this run was due, or the same 23:00 would be scheduled again.
+      scheduleNext(Math.max(Date.now(), next.getTime()))
+      cleanUpFinishedUploads(dirPath)
+    }, next.getTime() - Date.now()).unref()
+  }
+  scheduleNext(Date.now())
 }
 
 async function runPeriodicPing({

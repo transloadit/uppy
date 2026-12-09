@@ -1,17 +1,24 @@
+import type { Request, Response } from 'express'
+
 import { mkdtempSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { styleText } from 'node:util'
+
 import * as companion from '@uppy/companion'
 import bodyParser from 'body-parser'
-import type { Request, Response } from 'express'
 import express from 'express'
 import session from 'express-session'
+
 import MyCustomProvider from './CustomProvider.ts'
 
-// the ../../../packages is just to use the local version
-// instead of the npm version—in a real app use `require('@uppy/companion')`
-process.loadEnvFile(path.resolve(import.meta.dirname, '..', '..', '..', '.env'))
+try {
+  process.loadEnvFile(path.resolve(import.meta.dirname, '..', '.env'))
+} catch (error) {
+  if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+    throw error
+  }
+}
 
 const app = express()
 
@@ -45,7 +52,6 @@ const companionOptions: companion.CompanionInitOptions = {
   customProviders: {
     myunsplash: {
       config: {
-        // @ts-expect-error TODO solve this type error.
         // your oauth handlers
         authorize_url: AUTHORIZE_URL,
         access_url: ACCESS_URL,
@@ -62,6 +68,7 @@ const companionOptions: companion.CompanionInitOptions = {
     host: 'localhost:3020',
     protocol: 'http',
   },
+  corsOrigins: ['http://localhost:5173'],
   filePath: mkdtempSync(path.join(os.tmpdir(), 'companion-')),
   secret: 'some-secret',
   debug: true,

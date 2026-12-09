@@ -1,13 +1,19 @@
 import fs from 'node:fs'
 import path from 'node:path'
+
 import * as companion from '@uppy/companion'
 import bodyParser from 'body-parser'
-import cookieParser from 'cookie-parser'
 import cors from 'cors'
 import express from 'express'
 import session from 'express-session'
 
-process.loadEnvFile(path.resolve(import.meta.dirname, '..', '..', '.env'))
+try {
+  process.loadEnvFile(path.resolve(import.meta.dirname, '.env'))
+} catch (error) {
+  if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+    throw error
+  }
+}
 
 const DATA_DIR = path.join(import.meta.dirname, 'tmp')
 
@@ -21,7 +27,6 @@ app.use(
     credentials: true,
   }),
 )
-app.use(cookieParser())
 app.use(bodyParser.json())
 app.use(
   session({

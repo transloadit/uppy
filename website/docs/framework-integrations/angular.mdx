@@ -1,0 +1,93 @@
+---
+slug: /angular
+---
+
+import Tabs from '@theme/Tabs'
+import TabItem from '@theme/TabItem'
+
+# Angular
+
+[Angular][] components for Uppy UI plugins.
+
+## When should I use it?
+
+When you are using the Angular framework and you would like to use one of the UI
+components.
+
+## Install
+
+<Tabs>
+  <TabItem value="npm" label="NPM" default>
+
+```shell
+npm install @uppy/angular @uppy/core @uppy/dashboard @uppy/status-bar
+```
+
+  </TabItem>
+
+  <TabItem value="yarn" label="Yarn">
+
+```shell
+yarn add @uppy/angular @uppy/core @uppy/dashboard @uppy/status-bar
+```
+
+  </TabItem>
+</Tabs>
+
+`@uppy/angular` supports Angular 17, 18, 19, 20, 21 and 22.
+
+To send files to Transloadit, follow the canonical
+[Angular + Uppy + Transloadit guide](/docs/guides/uppy-transloadit#angular). It
+includes the required server-side signing boundary.
+
+## Use
+
+Pass your Uppy instance through the `uppy` input. Use the optional `props`
+input to configure the UI plugin.
+
+| Standalone component | Selector |
+| --- | --- |
+| `DashboardComponent` | `<uppy-dashboard>` |
+| `DashboardModalComponent` | `<uppy-dashboard-modal>` |
+| `StatusBarComponent` | `<uppy-status-bar>` |
+
+:::note
+
+`UppyAngularDragDropModule` and `UppyAngularProgressBarModule` were removed in
+Uppy 5.0. The [`@uppy/drag-drop`](/docs/drag-drop) plugin is still supported and
+can be used directly with `uppy.use(DragDrop, { target })`.
+
+:::
+
+Import the Dashboard in the component that renders it:
+
+```typescript title="app.component.ts"
+import { Component, type OnDestroy } from '@angular/core'
+import { DashboardComponent } from '@uppy/angular'
+import Uppy from '@uppy/core'
+
+@Component({
+  selector: 'app-root',
+  standalone: true,
+  imports: [DashboardComponent],
+  template: '<uppy-dashboard [uppy]="uppy"></uppy-dashboard>',
+})
+export class AppComponent implements OnDestroy {
+  readonly uppy = new Uppy()
+
+  ngOnDestroy() {
+    this.uppy.destroy()
+  }
+}
+```
+
+### CSS
+
+Load the Dashboard styles in your application’s global stylesheet:
+
+```css title="src/styles.css"
+@import '@uppy/core/css/style.css';
+@import '@uppy/dashboard/css/style.css';
+```
+
+[angular]: https://angular.dev

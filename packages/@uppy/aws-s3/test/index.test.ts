@@ -1,9 +1,15 @@
 import '@uppy-dev/msw-setup'
+
+import type { Meta, UppyFile } from '@uppy/core'
+
+import type { AwsBody, AwsS3Options } from '../lib/index.js'
+
 import { network } from 'virtual:msw'
-import Core, { type Meta, type UppyFile } from '@uppy/core'
+import Core from '@uppy/core'
 import { HttpResponse, http } from 'msw'
-import { describe, expect, test, vi } from 'vitest'
-import AwsS3, { type AwsBody, type AwsS3Options } from '../lib/index.js'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
+
+import AwsS3 from '../lib/index.js'
 
 const KB = 1024
 const MB = KB * KB
@@ -50,7 +56,7 @@ function createMultipartMocks(opts: { uploadId?: string; key?: string } = {}) {
   const key = opts.key ?? 'test-key'
 
   // signRequest encodes operation details in the URL for MSW routing
-  const signRequest = vi.fn().mockImplementation(async (req: any) => {
+  const signRequest = vi.fn().mockImplementation((req: any) => {
     const params = new URLSearchParams()
     if (req.uploadId) params.set('uploadId', req.uploadId)
     if (req.partNumber != null) params.set('partNumber', String(req.partNumber))
@@ -291,7 +297,7 @@ describe('AwsS3', () => {
     test('single-part: reports the key the signer actually used', async () => {
       const { signRequest, registerHandlers } = createMultipartMocks()
       registerHandlers()
-      signRequest.mockImplementation(async (req: any) => {
+      signRequest.mockImplementation((req: any) => {
         const serverKey = `server-${req.key}`
         return {
           url: `${bucketUrl}/${serverKey}?method=${req.method}`,
@@ -330,7 +336,7 @@ describe('AwsS3', () => {
       })
       registerHandlers()
       // Mints the key on create, then only signs for that key.
-      signRequest.mockImplementation(async (req: any) => {
+      signRequest.mockImplementation((req: any) => {
         const isCreate = req.method === 'POST' && !req.uploadId
         if (!isCreate && req.key !== serverKey) {
           throw new Error(`unexpected key: ${req.key}`)
@@ -377,7 +383,7 @@ describe('AwsS3', () => {
         key: serverKey,
       })
       registerHandlers({ hangNonCreate: true })
-      signRequest.mockImplementation(async (req: any) => {
+      signRequest.mockImplementation((req: any) => {
         const params = new URLSearchParams({ method: req.method })
         if (req.uploadId) params.set('uploadId', req.uploadId)
         return {
@@ -417,7 +423,7 @@ describe('AwsS3', () => {
         key: 'dir-client-big.dat',
       })
       registerHandlers()
-      signRequest.mockImplementation(async (req: any) => {
+      signRequest.mockImplementation((req: any) => {
         const params = new URLSearchParams({ method: req.method })
         if (req.uploadId) params.set('uploadId', req.uploadId)
         if (req.partNumber != null)
@@ -438,22 +444,29 @@ describe('AwsS3', () => {
         type: 'application/octet-stream',
         data: new File([new Uint8Array(6 * MB)], 'big.dat'),
       })
+      const onSuccess = vi.fn()
+      core.on('upload-success', onSuccess)
       await core.upload()
 
       const keys = signRequest.mock.calls.map((c: any) => c[0].key)
       expect(keys.length).toBeGreaterThan(1)
       expect(keys.every((k: string) => k === 'client-big.dat')).toBe(true)
+
+      // Every request was signed for the client key, but the reported key comes
+      // from the <Key> S3 echoes on complete, so it is the server's.
+      expect(onSuccess.mock.calls[0][1].body.key).toBe('dir-client-big.dat')
     })
 
-    test.for([
-      '',
-      '   ',
-    ])('ignores a blank key from the signer (%j)', async (key) => {
+    test('single-part: a signer that only returns url reports the client key', async () => {
+      // The counterpart to the multipart case above, with the same signer.
+      // A plain PUT echoes no key back, so there is nothing to correct the
+      // client key with: `upload-success` reports the key Uppy proposed, not
+      // the one the object is stored under. Returning `key` from the signer is
+      // the only way to make both paths agree.
       const { signRequest, registerHandlers } = createMultipartMocks()
       registerHandlers()
-      signRequest.mockImplementation(async (req: any) => ({
-        url: `${bucketUrl}/${req.key}?method=${req.method}`,
-        key,
+      signRequest.mockImplementation((req: any) => ({
+        url: `${bucketUrl}/dir-${req.key}?method=${req.method}`,
       }))
 
       using core = new Core().use(AwsS3, {
@@ -474,8 +487,43 @@ describe('AwsS3', () => {
       core.on('upload-success', onSuccess)
       await core.upload()
 
-      expect(onSuccess.mock.calls[0][1].body.key).toBe('client-photo.jpg')
+      const response = onSuccess.mock.calls[0][1]
+      expect(response.body.key).toBe('client-photo.jpg')
+      // The object really went to `dir-client-photo.jpg`, as the URL shows.
+      expect(response.uploadURL).toBe(`${bucketUrl}/dir-client-photo.jpg`)
     })
+
+    test.for(['', '   '])(
+      'ignores a blank key from the signer (%j)',
+      async (key) => {
+        const { signRequest, registerHandlers } = createMultipartMocks()
+        registerHandlers()
+        signRequest.mockImplementation(async (req: any) => ({
+          url: `${bucketUrl}/${req.key}?method=${req.method}`,
+          key,
+        }))
+
+        using core = new Core().use(AwsS3, {
+          s3Endpoint: bucketUrl,
+          region: 'us-east-1',
+          signRequest,
+          shouldUseMultipart: false,
+          generateObjectKey: () => 'client-photo.jpg',
+        })
+        core.addFile({
+          source: 'test',
+          name: 'photo.jpg',
+          type: 'image/jpeg',
+          data: new File([new Uint8Array(KB)], 'photo.jpg'),
+        })
+
+        const onSuccess = vi.fn()
+        core.on('upload-success', onSuccess)
+        await core.upload()
+
+        expect(onSuccess.mock.calls[0][1].body.key).toBe('client-photo.jpg')
+      },
+    )
   })
 
   describe('signed headers (#6548)', () => {
@@ -585,7 +633,7 @@ describe('AwsS3', () => {
       using core = new Core().use(AwsS3, {
         s3Endpoint: 'https://bucket.test',
         region: 'us-east-1',
-        signRequest: async (req) => {
+        signRequest: (req) => {
           // the signer needs the type to put it in the policy
           expect(req).toMatchObject({
             method: 'PUT',
@@ -787,6 +835,119 @@ describe('AwsS3', () => {
 
       expect(uploadErrorHandler).toHaveBeenCalledTimes(1)
     })
+
+    test('emits upload-error when the upload fails before it starts', async () => {
+      const signRequest = vi.fn()
+
+      using core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://companion.example.com',
+        region: 'us-east-1',
+        signRequest,
+        shouldUseMultipart: false,
+      })
+
+      core.addFile({
+        source: 'test',
+        name: 'test.txt',
+        type: 'text/plain',
+        data: new File([new Uint8Array(1024)], 'test.txt'),
+      })
+
+      const uploadErrorHandler = vi.fn()
+      core.on('upload-error', uploadErrorHandler)
+
+      // Insecure contexts (plain HTTP on a non-localhost host) have no `crypto.randomUUID`
+      vi.stubGlobal('crypto', {
+        getRandomValues: crypto.getRandomValues.bind(crypto),
+      })
+      onTestFinished(() => {
+        vi.unstubAllGlobals()
+      })
+      const result = await core.upload()
+
+      expect(signRequest).not.toHaveBeenCalled()
+      expect(uploadErrorHandler).toHaveBeenCalledTimes(1)
+      expect(uploadErrorHandler.mock.calls[0][1]).toBeInstanceOf(TypeError)
+      expect(uploadErrorHandler.mock.calls[0][1].message).toMatch(/randomUUID/)
+      expect(result?.successful).toHaveLength(0)
+      expect(result?.failed).toHaveLength(1)
+    })
+  })
+
+  describe('companionEndpoint (#6669)', () => {
+    const companion = 'https://companion.example.com'
+    const bucketUrl = 'https://test-bucket.s3.us-east-1.amazonaws.com'
+
+    function createMultipartCore() {
+      const core = new Core().use(AwsS3, {
+        companionEndpoint: companion,
+        shouldUseMultipart: true,
+      })
+      core.addFile({
+        source: 'test',
+        name: 'big.dat',
+        type: 'application/octet-stream',
+        data: new File([new Uint8Array(6 * MB)], 'big.dat'),
+      })
+      return core
+    }
+
+    test('retries transient Companion failures on create, sign part and complete', async () => {
+      const calls: Record<string, number> = {}
+      /** Answers the first call with `status`, later ones with `body`. */
+      const failFirst = (name: string, status: number, body: object) => () => {
+        calls[name] = (calls[name] ?? 0) + 1
+        return calls[name] === 1
+          ? new HttpResponse(null, { status })
+          : HttpResponse.json(body)
+      }
+      network.use(
+        http.post(
+          `${companion}/s3/multipart`,
+          failFirst('create', 503, { uploadId: 'up-1', key: 'big.dat' }),
+        ),
+        http.get(
+          `${companion}/s3/multipart/up-1/:partNumber`,
+          failFirst('sign', 502, { url: `${bucketUrl}/big.dat` }),
+        ),
+        http.post(
+          `${companion}/s3/multipart/up-1/complete`,
+          failFirst('complete', 429, {
+            location: `${bucketUrl}/big.dat`,
+            key: 'big.dat',
+          }),
+        ),
+        http.put(
+          `${bucketUrl}/big.dat`,
+          () => new HttpResponse('', { headers: { ETag: '"etag-1"' } }),
+        ),
+      )
+
+      using core = createMultipartCore()
+      const onSuccess = vi.fn()
+      core.on('upload-success', onSuccess)
+      await core.upload()
+
+      expect(onSuccess).toHaveBeenCalledTimes(1)
+      // Each first call fails once; signing covers two 5 MB+ parts.
+      expect(calls).toEqual({ create: 2, sign: 3, complete: 2 })
+    })
+
+    test('does not retry Companion client errors', async () => {
+      const create = vi.fn(() => new HttpResponse(null, { status: 400 }))
+      network.use(http.post(`${companion}/s3/multipart`, create))
+
+      using core = createMultipartCore()
+      const onError = vi.fn()
+      core.on('upload-error', onError)
+      await core.upload()
+
+      expect(onError).toHaveBeenCalledTimes(1)
+      const error = onError.mock.calls[0][1]
+      expect(error.message).toBe('Companion request failed with status 400')
+      expect(error.request.status).toBe(400)
+      expect(create).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('abort', () => {
@@ -821,6 +982,56 @@ describe('AwsS3', () => {
       expect(result?.successful).toHaveLength(0)
     })
 
+    test('skips a file removed by an upload-start listener', async () => {
+      const { signRequest, registerHandlers } = createMultipartMocks()
+      registerHandlers()
+
+      const core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://companion.example.com',
+        region: 'us-east-1',
+        signRequest,
+        shouldUseMultipart: false,
+      })
+      const fileId = core.addFile({
+        source: 'test',
+        name: 'test.txt',
+        type: 'text/plain',
+        data: new File([new Uint8Array(KB)], 'test.txt'),
+      })
+      core.on('upload-start', () => core.removeFile(fileId))
+
+      const result = await core.upload()
+      expect(result?.successful).toHaveLength(0)
+      expect(signRequest).not.toHaveBeenCalled()
+    })
+
+    test('uses file changes made by an upload-start listener', async () => {
+      const { signRequest, registerHandlers } = createMultipartMocks()
+      registerHandlers()
+
+      const core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://companion.example.com',
+        region: 'us-east-1',
+        signRequest,
+        shouldUseMultipart: false,
+        generateObjectKey: (file) =>
+          `${String(file.meta['folder'] ?? 'none')}-${file.name}`,
+      })
+      core.addFile({
+        source: 'test',
+        name: 'photo.jpg',
+        type: 'image/jpeg',
+        data: new File([new Uint8Array(KB)], 'photo.jpg'),
+      })
+      core.on('upload-start', (files) => {
+        for (const file of files)
+          core.setFileMeta(file.id, { folder: 'chosen' })
+      })
+
+      await core.upload()
+      expect(signRequest.mock.calls[0][0].key).toBe('chosen-photo.jpg')
+    })
+
     test('aborts when cancelAll is called', async () => {
       const signRequest = vi
         .fn()
@@ -849,6 +1060,406 @@ describe('AwsS3', () => {
       // When cancelAll is called, no files should complete successfully
       expect(result).toBeDefined()
       expect(result?.successful).toHaveLength(0)
+    })
+  })
+
+  describe('concurrency', { timeout: 15_000 }, () => {
+    test('uploads parts in parallel, bounded by limit', async () => {
+      const { signRequest, registerHandlers } = createMultipartMocks()
+      registerHandlers()
+
+      const held: (() => void)[] = []
+      let inFlight = 0
+      let peak = 0
+      let completedParts: number[] = []
+      network.use(
+        // Records the part list sent to CompleteMultipartUpload, then falls
+        // through to the handler installed above.
+        http.post(s3Url, async ({ request }) => {
+          if (!new URL(request.url).searchParams.has('uploadId')) return
+          const body = await request.clone().text()
+          completedParts = [
+            ...body.matchAll(/<PartNumber>(\d+)<\/PartNumber>/g),
+          ].map((m) => Number(m[1]))
+        }),
+        // Holds the first `limit` parts; later parts pass straight through.
+        http.put(s3Url, async () => {
+          inFlight += 1
+          peak = Math.max(peak, inFlight)
+          try {
+            if (held.length < 2) {
+              await new Promise<void>((resolve) => held.push(resolve))
+            }
+            return new HttpResponse('', {
+              status: 200,
+              headers: { ETag: '"etag-1"' },
+            })
+          } finally {
+            inFlight -= 1
+          }
+        }),
+      )
+
+      const core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://companion.example.com',
+        region: 'us-east-1',
+        signRequest,
+        shouldUseMultipart: true,
+        limit: 2,
+      })
+      core.addFile({
+        source: 'test',
+        name: 'big.dat',
+        type: 'application/octet-stream',
+        // Parts are at least 5 MB: three parts, two in flight, one waiting.
+        data: new File([new Uint8Array(11 * MB)], 'big.dat'),
+      })
+
+      const uploadPromise = core.upload()
+      await vi.waitFor(() => expect(held).toHaveLength(2), { timeout: 10_000 })
+      // Reverse so parts finish out of order.
+      for (const release of held.reverse()) release()
+      const result = await uploadPromise
+
+      expect(result?.successful).toHaveLength(1)
+      expect(peak).toBe(2)
+      // The completion list must be ascending whatever the finish order.
+      expect(completedParts).toEqual([1, 2, 3])
+    })
+
+    test('a hung signer does not pin a queue slot after cancel', async () => {
+      const { signRequest, registerHandlers } = createMultipartMocks()
+      registerHandlers()
+      signRequest.mockImplementationOnce(() => new Promise(() => {}))
+
+      const core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://companion.example.com',
+        region: 'us-east-1',
+        signRequest,
+        shouldUseMultipart: false,
+        limit: 1,
+      })
+      core.addFile({
+        source: 'test',
+        name: 'hung.txt',
+        type: 'text/plain',
+        data: new File([new Uint8Array(KB)], 'hung.txt'),
+      })
+
+      const uploadPromise = core.upload()
+      // Cancel only once the request is parked inside the hung signer.
+      await vi.waitFor(() => expect(signRequest).toHaveBeenCalledTimes(1))
+      core.cancelAll()
+      await uploadPromise
+
+      core.addFile({
+        source: 'test',
+        name: 'second.txt',
+        type: 'text/plain',
+        data: new File([new Uint8Array(KB)], 'second.txt'),
+      })
+      const result = await core.upload()
+      expect(result?.successful).toHaveLength(1)
+    })
+
+    test('a failed part aborts its in-flight siblings', async () => {
+      const { signRequest, registerHandlers } = createMultipartMocks()
+      registerHandlers()
+
+      const held: { part: string; release: () => void }[] = []
+      network.use(
+        http.put(s3Url, async ({ request }) => {
+          const part = new URL(request.url).searchParams.get('partNumber')!
+          await new Promise<void>((release) => held.push({ part, release }))
+          return part === '1'
+            ? new HttpResponse('', { status: 403 })
+            : new HttpResponse('', {
+                status: 200,
+                headers: { ETag: '"etag-1"' },
+              })
+        }),
+      )
+
+      const core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://companion.example.com',
+        region: 'us-east-1',
+        signRequest,
+        shouldUseMultipart: true,
+      })
+      core.addFile({
+        source: 'test',
+        name: 'big.dat',
+        type: 'application/octet-stream',
+        data: new File([new Uint8Array(11 * MB)], 'big.dat'),
+      })
+
+      const onError = vi.fn()
+      const partUploaded = vi.fn()
+      core.on('upload-error', onError)
+      core.on('s3-multipart:part-uploaded', partUploaded)
+      const uploadPromise = core.upload()
+
+      // Fail part 1 only once its siblings are in flight.
+      await vi.waitFor(() => expect(held).toHaveLength(3), { timeout: 10_000 })
+      held.find((h) => h.part === '1')!.release()
+      await uploadPromise
+      expect(onError).toHaveBeenCalledTimes(1)
+
+      // The siblings were aborted with the failed attempt, so releasing
+      // their responses now must not complete any part.
+      for (const { release } of held) release()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(partUploaded).not.toHaveBeenCalled()
+    })
+
+    test('pause then immediate resume does not abort the new attempt', async () => {
+      const { signRequest, operations, registerHandlers } =
+        createMultipartMocks()
+      registerHandlers()
+
+      // Holds the first attempt's two parts; the pause aborts those fetches,
+      // so they are never released. The resumed attempt's parts pass through.
+      const held: (() => void)[] = []
+      network.use(
+        http.put(s3Url, async () => {
+          if (held.length < 2) {
+            await new Promise<void>((resolve) => held.push(resolve))
+          }
+          return new HttpResponse('', {
+            status: 200,
+            headers: { ETag: '"etag-1"' },
+          })
+        }),
+      )
+
+      const core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://companion.example.com',
+        region: 'us-east-1',
+        signRequest,
+        shouldUseMultipart: true,
+      })
+      const fileId = core.addFile({
+        source: 'test',
+        name: 'big.dat',
+        type: 'application/octet-stream',
+        data: new File([new Uint8Array(6 * MB)], 'big.dat'),
+      })
+
+      const uploadPromise = core.upload()
+      await vi.waitFor(() => expect(held).toHaveLength(2), { timeout: 10_000 })
+      core.pauseResume(fileId)
+      core.pauseResume(fileId)
+      const result = await uploadPromise
+
+      expect(result?.successful).toHaveLength(1)
+      expect(operations.filter((o) => o === 'createMultipart')).toHaveLength(1)
+      expect(operations.filter((o) => o === 'listParts')).toHaveLength(1)
+    })
+
+    test('a retry started from an upload-error listener stays abortable', async () => {
+      const { signRequest, registerHandlers } = createMultipartMocks()
+      registerHandlers()
+      signRequest
+        .mockRejectedValueOnce(new Error('first attempt fails'))
+        .mockImplementationOnce(() => new Promise(() => {}))
+
+      const core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://companion.example.com',
+        region: 'us-east-1',
+        signRequest,
+        shouldUseMultipart: false,
+      })
+      const fileId = core.addFile({
+        source: 'test',
+        name: 'test.txt',
+        type: 'text/plain',
+        data: new File([new Uint8Array(KB)], 'test.txt'),
+      })
+
+      // Retry synchronously, while the failed attempt is still unwinding.
+      let retry: Promise<unknown> | undefined
+      core.once('upload-error', () => {
+        retry = core.retryUpload(fileId)
+      })
+      await core.upload()
+      await vi.waitFor(() => expect(signRequest).toHaveBeenCalledTimes(2))
+
+      // The retry hangs in its signer; removing the plugin must still abort it.
+      core.removePlugin(core.getPlugin('AwsS3')!)
+      await expect(retry).resolves.toBeDefined()
+    })
+
+    test('removing the plugin mid-upload settles the upload as failed', async () => {
+      const { signRequest, registerHandlers } = createMultipartMocks()
+      registerHandlers({ hangNonCreate: true })
+
+      const core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://companion.example.com',
+        region: 'us-east-1',
+        signRequest,
+        shouldUseMultipart: false,
+      })
+      core.addFile({
+        source: 'test',
+        name: 'test.txt',
+        type: 'text/plain',
+        data: new File([new Uint8Array(KB)], 'test.txt'),
+      })
+
+      const uploadPromise = core.upload()
+      // Remove only once the request is in flight, so an uploader exists.
+      await vi.waitFor(() => expect(signRequest).toHaveBeenCalledTimes(1))
+      core.removePlugin(core.getPlugin('AwsS3')!)
+      const result = await uploadPromise
+      expect(result?.successful).toHaveLength(0)
+      expect(result?.failed).toHaveLength(1)
+    })
+
+    test('removing the plugin mid-multipart drops the resume state it aborted', async () => {
+      const { signRequest, operations, registerHandlers } =
+        createMultipartMocks()
+      registerHandlers({ hangNonCreate: true })
+
+      const core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://companion.example.com',
+        region: 'us-east-1',
+        signRequest,
+        shouldUseMultipart: true,
+      })
+      const fileId = core.addFile({
+        source: 'test',
+        name: 'big.dat',
+        type: 'application/octet-stream',
+        data: new File([new Uint8Array(6 * MB)], 'big.dat'),
+      })
+
+      const uploadPromise = core.upload()
+      await vi.waitFor(
+        () => expect(core.getFile(fileId).s3Multipart).toBeDefined(),
+        { timeout: 10_000 },
+      )
+      core.removePlugin(core.getPlugin('AwsS3')!)
+      await uploadPromise
+
+      // The upload is gone in S3, so a retry has to start a new one.
+      expect(core.getFile(fileId).s3Multipart).toBeUndefined()
+      // The abort request is sent without being awaited, and on CI it has
+      // taken longer than waitFor's default 1s to reach the mock server.
+      await vi.waitFor(() => expect(operations).toContain('abortMultipart'), {
+        timeout: 10_000,
+      })
+    })
+
+    test('a file added later does not wait behind every part of a big file', async () => {
+      const { signRequest, registerHandlers } = createMultipartMocks()
+      registerHandlers()
+      const held: (() => void)[] = []
+      const puts: string[] = []
+      network.use(
+        http.put(s3Url, async ({ request }) => {
+          const { pathname } = new URL(request.url)
+          // A part that an earlier test aborted can still arrive here. Leave
+          // it to the default handler, so it is neither counted nor held.
+          if (pathname !== '/big.dat' && pathname !== '/small.txt') return
+          puts.push(pathname)
+          // Hold the big file's first two parts.
+          if (puts.length <= 2) {
+            await new Promise<void>((resolve) => held.push(resolve))
+          }
+          return new HttpResponse('', {
+            status: 200,
+            headers: { ETag: '"etag-1"' },
+          })
+        }),
+      )
+
+      const core = new Core().use(AwsS3, {
+        signRequest,
+        limit: 2,
+        generateObjectKey: (file) => file.name!,
+        shouldUseMultipart: (file) => file.size! > MB,
+      })
+      core.addFile({
+        source: 'test',
+        name: 'big.dat',
+        type: 'application/octet-stream',
+        // Five parts: two in flight, three still to go.
+        data: new File([new Uint8Array(21 * MB)], 'big.dat'),
+      })
+      const bigUpload = core.upload()
+      await vi.waitFor(() => expect(held).toHaveLength(2), { timeout: 10_000 })
+
+      core.addFile({
+        source: 'test',
+        name: 'small.txt',
+        type: 'text/plain',
+        data: new File([new Uint8Array(KB)], 'small.txt'),
+      })
+      const started = new Promise((resolve) =>
+        core.once('upload-start', resolve),
+      )
+      const smallUpload = core.upload()
+      await started
+
+      // The first free slot goes to the small file, not to the big file's
+      // third part.
+      held.shift()!()
+      // On CI this request has taken longer than waitFor's default 1s to
+      // reach the mock server.
+      await vi.waitFor(() => expect(puts.length).toBeGreaterThanOrEqual(3), {
+        timeout: 10_000,
+      })
+      expect(puts[2]).toBe('/small.txt')
+
+      for (const release of held) release()
+      expect((await smallUpload)?.successful).toHaveLength(1)
+      expect((await bigUpload)?.successful).toHaveLength(1)
+    })
+
+    test('removing the plugin survives an upload-error listener that removes the file', async () => {
+      const { signRequest, registerHandlers } = createMultipartMocks()
+      registerHandlers({ hangNonCreate: true })
+
+      const core = new Core().use(AwsS3, {
+        signRequest,
+        shouldUseMultipart: false,
+      })
+      for (const name of ['a.txt', 'b.txt']) {
+        core.addFile({
+          source: 'test',
+          name,
+          type: 'text/plain',
+          data: new File([new Uint8Array(KB)], name),
+        })
+      }
+      core.on('upload-error', (file) => core.removeFile(file!.id))
+
+      const uploadPromise = core.upload()
+      await vi.waitFor(() => expect(signRequest).toHaveBeenCalledTimes(2))
+      expect(() => core.removePlugin(core.getPlugin('AwsS3')!)).not.toThrow()
+      // Both uploaders were aborted, so the upload settles.
+      await expect(uploadPromise).resolves.toBeDefined()
+      expect(core.getFiles()).toHaveLength(0)
+    })
+
+    test('removing the plugin from an upload-success listener keeps the file successful', async () => {
+      const { signRequest, registerHandlers } = createMultipartMocks()
+      registerHandlers()
+
+      const core = new Core().use(AwsS3, { signRequest })
+      core.addFile({
+        source: 'test',
+        name: 'test.txt',
+        type: 'text/plain',
+        data: new File([new Uint8Array(KB)], 'test.txt'),
+      })
+      core.once('upload-success', () =>
+        core.removePlugin(core.getPlugin('AwsS3')!),
+      )
+
+      const result = await core.upload()
+      expect(result?.successful).toHaveLength(1)
+      expect(result?.failed).toHaveLength(0)
     })
   })
 

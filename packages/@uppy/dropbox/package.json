@@ -1,7 +1,7 @@
 {
   "name": "@uppy/dropbox",
   "description": "Import files from Dropbox, into Uppy.",
-  "version": "6.0.0",
+  "version": "6.0.1",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -42,6 +42,6 @@
   "devDependencies": {
     "@uppy-dev/tsconfig": "workspace:^",
     "@uppy/core": "workspace:^",
-    "typescript": "^6.0.3"
+    "typescript": "^7.0.2"
   }
 }

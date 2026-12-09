@@ -1,0 +1,121 @@
+{
+  "title": "Examples",
+  "description": "Explore runnable Uppy examples for upload UIs, storage, and server integrations.",
+  "repository": "https://github.com/transloadit/uppy/tree/main/examples",
+  "headless": [
+    {
+      "directory": "react",
+      "title": "React",
+      "description": "Compose a file picker, webcam, image editor, and remote sources with React components and hooks.",
+      "guide": { "title": "React components and hooks", "route": "/docs/react" }
+    },
+    {
+      "directory": "vue",
+      "title": "Vue",
+      "description": "Build a custom upload UI with Vue 3 components and resumable tus uploads.",
+      "guide": { "title": "Vue components and hooks", "route": "/docs/vue" }
+    },
+    {
+      "directory": "sveltekit",
+      "title": "SvelteKit",
+      "description": "Build a custom upload UI with Svelte components, including screen capture and image editing.",
+      "guide": {
+        "title": "Upload files from SvelteKit",
+        "route": "/docs/sveltekit"
+      }
+    }
+  ],
+  "more": [
+    {
+      "directory": "angular",
+      "title": "Angular Dashboard",
+      "description": "Render inline and modal Dashboards with Webcam and tus uploads in Angular.",
+      "guide": { "title": "Set up Uppy with Angular", "route": "/docs/angular" }
+    },
+    {
+      "directory": "cdn",
+      "title": "Dashboard from the CDN",
+      "description": "Run a Dashboard with tus uploads from a plain HTML file.",
+      "guide": { "title": "Set up resumable tus uploads", "route": "/docs/tus" }
+    },
+    {
+      "directory": "nextjs",
+      "title": "Next.js App Router",
+      "description": "Compare tus, XHR, and signed Transloadit uploads using Next.js route handlers.",
+      "guide": { "title": "Upload files from Next.js", "route": "/docs/nextjs" }
+    },
+    {
+      "directory": "reactrouter",
+      "title": "React Router",
+      "description": "Compare tus, XHR, and signed Transloadit uploads in a React Router app served by Express.",
+      "guide": {
+        "title": "Upload files from React Router",
+        "route": "/docs/reactrouter"
+      }
+    },
+    {
+      "directory": "aws-nodejs",
+      "title": "AWS S3 with Node.js",
+      "description": "Sign direct S3 uploads with presigned URLs or temporary credentials from an Express server.",
+      "guide": { "title": "Sign direct uploads to S3", "route": "/docs/aws-s3" }
+    },
+    {
+      "directory": "aws-php",
+      "title": "AWS S3 with PHP",
+      "description": "Generate presigned PUT URLs with PHP and upload directly to S3."
+    },
+    {
+      "directory": "aws-companion",
+      "title": "AWS S3 with Companion",
+      "description": "Use Companion to sign S3 uploads and let users import files from Google Drive."
+    },
+    {
+      "directory": "companion",
+      "title": "Companion with Express",
+      "description": "Connect a CDN-based Dashboard to a Companion server mounted in Express.",
+      "guide": {
+        "title": "Set up a Companion server",
+        "route": "/docs/companion"
+      }
+    },
+    {
+      "directory": "companion-custom-provider",
+      "title": "Custom Companion provider",
+      "description": "Add a custom Unsplash provider to Companion and the Dashboard."
+    },
+    {
+      "directory": "companion-digitalocean-spaces",
+      "title": "DigitalOcean Spaces with Companion",
+      "description": "Use Companion to sign uploads to an S3-compatible DigitalOcean Space."
+    },
+    {
+      "directory": "transloadit",
+      "title": "Transloadit",
+      "description": "Upload with Uppy and process files with Transloadit in a local demo."
+    },
+    {
+      "directory": "xhr-bundle",
+      "title": "XHR batch uploads",
+      "description": "Send multiple files in one multipart request to an Express server."
+    },
+    {
+      "directory": "xhr-node",
+      "title": "XHR uploads with Node.js",
+      "description": "Receive and save multipart uploads on a local Node.js server.",
+      "guide": {
+        "title": "Upload to an HTTP endpoint",
+        "route": "/docs/xhr-upload"
+      }
+    },
+    {
+      "directory": "xhr-php",
+      "title": "XHR uploads with PHP",
+      "description": "Receive and save multipart uploads on a local PHP server."
+    },
+    {
+      "directory": "xhr-python",
+      "title": "XHR uploads with Python",
+      "description": "Receive and save multipart uploads on a local Flask server."
+    }
+  ]
+}

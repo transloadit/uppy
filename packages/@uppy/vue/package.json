@@ -1,6 +1,7 @@
 {
   "name": "@uppy/vue",
-  "version": "4.0.0",
+  "description": "Vue components and composables for Uppy, the open source file uploader.",
+  "version": "4.0.1",
   "license": "MIT",
   "type": "module",
   "sideEffects": [
@@ -9,8 +10,16 @@
   "scripts": {
     "build": "tsc --build tsconfig.build.json",
     "build:css": "mkdir -p dist && cp ../components/dist/styles.css dist/styles.css && cp ../components/dist/image-editor.css dist/image-editor.css && cp ../components/dist/image-editor.css.map dist/image-editor.css.map",
-    "typecheck": "tsc --build"
+    "typecheck": "tsc --build",
+    "test": "vitest run --silent='passed-only'"
   },
+  "keywords": [
+    "file uploader",
+    "uppy",
+    "uppy-plugin",
+    "vue",
+    "vue3"
+  ],
   "files": [
     "src",
     "lib",
@@ -24,8 +33,12 @@
   "devDependencies": {
     "@uppy-dev/tsconfig": "workspace:^",
     "@uppy/core": "workspace:^",
-    "typescript": "^6.0.3",
-    "vue": "^3.5.14"
+    "@vitest/browser-playwright": "^5.1.1",
+    "playwright": "1.65.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1",
+    "vitest-browser-vue": "^3.1.0",
+    "vue": "^3.5.43"
   },
   "exports": {
     ".": "./lib/index.js",

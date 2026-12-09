@@ -12,11 +12,11 @@
     "typecheck": "tsc --build"
   },
   "dependencies": {
-    "@transloadit/utils": "^4.8.0"
+    "@transloadit/utils": "^4.11.0"
   },
   "devDependencies": {
     "@uppy-dev/tsconfig": "workspace:^",
     "@uppy/core": "workspace:^",
-    "typescript": "^6.0.3"
+    "typescript": "^7.0.2"
   }
 }

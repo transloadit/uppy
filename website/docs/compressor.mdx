@@ -1,0 +1,167 @@
+---
+sidebar_position: 12
+---
+
+import Tabs from '@theme/Tabs'
+import TabItem from '@theme/TabItem'
+
+import UppyCdnExample from '@site/src/components/UppyCdnExample'
+
+# Compressor
+
+The `@uppy/compressor` plugin optimizes images (JPEG, PNG, and any other format
+supported by the client’s browser) before upload. In our sample of 10 photos it
+cut the total size by about 60% (roughly 18 MB); actual savings depend on format
+and content. It uses the [Compressor.js][] library under the hood.
+
+## When should I use it?
+
+When your users are likely to upload images, potentially on mobile devices, and
+saving data and faster uploads are important.
+
+## Install
+
+<Tabs>
+  <TabItem value="npm" label="NPM" default>
+
+```shell
+npm install @uppy/compressor
+```
+
+  </TabItem>
+
+  <TabItem value="yarn" label="Yarn">
+
+```shell
+yarn add @uppy/compressor
+```
+
+  </TabItem>
+
+  <TabItem value="cdn" label="CDN">
+    <UppyCdnExample>
+      {`
+        import { Uppy, Compressor } from "{{UPPY_JS_URL}}"
+        const uppy = new Uppy()
+        uppy.use(Compressor, {
+          // Options
+        })
+      `}
+    </UppyCdnExample>
+  </TabItem>
+</Tabs>
+
+## Use
+
+```js {7} showLineNumbers
+import Uppy from '@uppy/core';
+import Dashboard from '@uppy/dashboard';
+import Compressor from '@uppy/compressor';
+
+new Uppy()
+  .use(Dashboard, {inline:true, target: '#dashboard')
+  .use(Compressor);
+```
+
+No action is needed from the user — Uppy will automatically optimize images,
+show how many bytes it saved with
+[`uppy.info()`](/docs/uppy#infomessage-type-duration) (only when that is more
+than 1 KB), and then begin the upload as usual.
+
+### When you get the original file back
+
+In these cases, Uppy uploads the original file instead of a compressed one:
+
+1. The compressed file is larger than the original, `strict` is `true` (the
+   default), `retainExif` is `false`, `mimeType` is unchanged, and none of these
+   dimension overrides apply: `maxWidth` or `maxHeight` smaller than the image’s
+   natural dimensions, or `width`, `height`, `minWidth`, or `minHeight` larger
+   than its natural dimensions. Downscaling with `width` or `height` alone does
+   not bypass this guard.
+2. `canvas.toBlob` returns `null`. Compressor.js then returns the original
+   whatever `strict` is set to.
+3. Compression throws, for example on HEIC in a browser that can’t decode it.
+   Uppy logs a warning.
+4. The file is remote (`file.isRemote`), imported through
+   [Companion](/docs/companion).
+5. The file isn’t an image (its MIME type doesn’t start with `image/`).
+
+[`compressor:complete`](#compressorcomplete) includes files from cases 1 and 2,
+where Compressor.js resolved with the original file, and omits skipped or
+errored files (cases 3 to 5).
+
+## API
+
+### Options
+
+:::tip
+
+You can also pass any of the [Compressor.js options][] here as well.
+
+:::
+
+Common pass-through options and their
+[`compressorjs@1.4.0`][compressor.js 1.4.0 options] defaults:
+
+| Option                         | Default                     | Description                                                                                                                                                                                                           |
+| ------------------------------ | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maxWidth` / `maxHeight`       | `Infinity`                  | Shrink images larger than these dimensions.                                                                                                                                                                           |
+| `mimeType`                     | `'auto'`                    | Output MIME type (such as `'image/webp'` or `'image/jpeg'`). `'auto'` keeps the original type.                                                                                                                        |
+| `convertTypes` / `convertSize` | `['image/png']` / `5000000` | PNGs over 5 MB convert to JPEG by default; set `convertSize: Infinity` to keep PNG.                                                                                                                                   |
+| `retainExif`                   | `false`                     | Preserves EXIF metadata when `true` (JPEG only). Setting `retainExif: true` disables the `strict` fallback to the original file when the re-encoded image is larger.                                                  |
+| `strict`                       | `true`                      | When `true` (and `retainExif` is `false`, `mimeType` is unchanged, and no `maxWidth`/`maxHeight` below or `width`/`height`/`minWidth`/`minHeight` above natural size applies), returns the original file if larger. |
+| `checkOrientation`             | `true`                      | Auto-rotates JPEGs using EXIF orientation.                                                                                                                                                                            |
+
+#### `id`
+
+A unique identifier for this plugin (`string`, default: `'Compressor'`).
+
+#### `quality`
+
+The quality of the output image passed to [Compressor.js][] (`number`, default:
+`0.6`).
+
+It must be a number between `0` and `1`. Be careful to use `1` as it may make
+the size of the output image become larger. In most cases, going with the
+default value is best.
+
+:::note
+
+This option is only available for `image/jpeg` and `image/webp` images.
+
+:::
+
+#### `limit`
+
+Number of images that will be compressed in parallel (`number`, default: `10`).
+
+You likely don’t need to change this, unless you are experiencing performance
+issues.
+
+#### `locale`
+
+```js
+export default {
+  strings: {
+    // Shown in the Status Bar
+    compressingImages: 'Compressing images...',
+    compressedX: 'Saved %{size} by compressing images',
+  },
+}
+```
+
+### Events
+
+#### `compressor:complete`
+
+The event is emitted when all files are compressed. You can use it for side
+effects or custom UI notifications.
+
+It receives the files Compressor.js processed, including any it returned
+unchanged; see
+[When you get the original file back](#when-you-get-the-original-file-back).
+
+[compressor.js]: https://github.com/fengyuanchen/compressorjs
+[compressor.js options]: https://github.com/fengyuanchen/compressorjs#options
+[compressor.js 1.4.0 options]:
+  https://github.com/fengyuanchen/compressorjs/tree/v1.4.0#options

@@ -1,10 +1,8 @@
 import type { Uppy, UppyEventMap } from '../index.js'
 import type { Meta } from '../utils/index.js'
-import {
-  type CompanionPluginOptions,
-  type RequestClientOptions,
-  tokenStorage,
-} from './index.js'
+import type { CompanionPluginOptions, RequestClientOptions } from './index.js'
+
+import { defaultStorage } from './defaultStorage.js'
 
 export type GooglePickerType = 'drive' | 'photos'
 
@@ -293,6 +291,11 @@ async function handleDocObjectRecursively({
   return items
 }
 
+// Google's Picker calls back with a "loaded" action once its iframe is ready. If it fails to load
+// (e.g. third-party cookies blocked), it shows an error page without a close button that blocks the
+// whole page, and never calls back. So if we don't hear from it in time, we close it ourselves.
+const DRIVE_PICKER_LOAD_TIMEOUT_MS = 15_000
+
 async function showDrivePicker({
   token,
   apiKey,
@@ -301,6 +304,7 @@ async function showDrivePicker({
   signal,
   onLoadingChange,
   onError,
+  onPickerFailed,
 }: {
   token: string
   apiKey: string
@@ -309,6 +313,7 @@ async function showDrivePicker({
   signal: AbortSignal | undefined
   onLoadingChange: (loading: boolean) => void
   onError: (err: unknown) => void
+  onPickerFailed: () => void
 }): Promise<void> {
   // google drive picker will crash hard if given an invalid token, so we need to check it first
   // https://github.com/transloadit/uppy/pull/5443#pullrequestreview-2452439265
@@ -353,11 +358,27 @@ async function showDrivePicker({
     // NOTE: photos is broken and results in an error being returned from Google
     // I think it's the old Picasa photos
     // .addView(google.picker.ViewId.PHOTOS)
-    .setCallback(onPicked)
+    .setCallback((res) => {
+      clearTimeout(loadTimeout)
+      if (res.action === google.picker.Action.ERROR) {
+        failPicker()
+        return
+      }
+      onPicked(res)
+    })
     .build()
 
+  const failPicker = () => {
+    picker.dispose()
+    onPickerFailed()
+  }
+  const loadTimeout = setTimeout(failPicker, DRIVE_PICKER_LOAD_TIMEOUT_MS)
+
   picker.setVisible(true)
-  signal?.addEventListener('abort', () => picker.dispose())
+  signal?.addEventListener('abort', () => {
+    clearTimeout(loadTimeout)
+    picker.dispose()
+  })
 }
 
 async function showPhotosPicker({
@@ -665,7 +686,7 @@ export interface GooglePickerOptions
 export function createGooglePickerController({
   uppy,
   store,
-  storage: persistentStore = tokenStorage,
+  storage: persistentStore = defaultStorage,
   pickerType,
   companionUrl,
   requestClientId = pickerType === 'drive'
@@ -682,11 +703,9 @@ export function createGooglePickerController({
   let abortController = new AbortController()
   let initPromise: Promise<void> | undefined
   let pickingSession: PickingSession | undefined
+  let pendingShow: Promise<void> | undefined
 
-  const handleFilesPicked = async (
-    files: PickedItem[],
-    accessToken: string,
-  ) => {
+  const handleFilesPicked = (files: PickedItem[], accessToken: string) => {
     uppy.addFiles(
       files.map((file) =>
         mapPickerFile({ requestClientId, accessToken, companionUrl }, file),
@@ -708,12 +727,16 @@ export function createGooglePickerController({
 
   async function init() {
     if (initPromise == null) {
-      initPromise = (async () => {
-        abortController = new AbortController()
-
-        setAccessToken(await persistentStore.getItem(storageKey))
-
-        abortController.signal.throwIfAborted()
+      // Each init gets its own controller, so reset() stops this flow even
+      // after a newer init has replaced `abortController`.
+      abortController = new AbortController()
+      const { signal } = abortController
+      const promise = (async () => {
+        const storedToken = await persistentStore.getItem(storageKey)
+        // Reset while reading: the next init owns the state now. Resolve, since
+        // the hooks call init() without handling a rejection.
+        if (signal.aborted) return
+        setAccessToken(storedToken)
 
         // For google photos we need to continuously poll the current picking session
         if (pickerType === 'photos') {
@@ -723,22 +746,46 @@ export function createGooglePickerController({
             onPickingSessionClear: () => {
               pickingSession = undefined
             },
-            signal: abortController.signal,
+            signal,
             onFilesPicked: handleFilesPicked,
             onError: (err) => uppy.log(err),
           })
         }
       })()
+      initPromise = promise
+      // A failed read must not stick: the next init() reads again.
+      promise.catch(() => {
+        if (initPromise === promise) initPromise = undefined
+      })
     }
     await initPromise
   }
 
-  async function showPicker() {
-    await init()
+  // Not async, so overlapping calls get the same promise. GooglePickerView
+  // calls show() on mount and its button can call it again before `loading`
+  // renders; without this, each call opens its own picker. The guard ends once
+  // the picker is shown, so it can be opened again after it closes.
+  function showPicker(): Promise<void> {
+    if (pendingShow) return pendingShow
+    const show = runShowPicker().finally(() => {
+      if (pendingShow === show) pendingShow = undefined
+    })
+    pendingShow = show
+    return show
+  }
+
+  async function runShowPicker() {
+    const ready = init()
+    // init() has set this flow's controller synchronously by now.
+    const { signal } = abortController
+    await ready
+    if (signal.aborted) return
 
     let newAccessToken = store.getSnapshot().accessToken
 
     const doShowPicker = async (token: string) => {
+      // reset() may have run while the user authorized.
+      signal.throwIfAborted()
       if (pickerType === 'drive') {
         if (apiKey == null || appId == null)
           throw new TypeError(
@@ -749,11 +796,18 @@ export function createGooglePickerController({
           apiKey,
           appId,
           onFilesPicked: handleFilesPicked,
-          signal: abortController.signal,
+          signal,
           onLoadingChange: (isLoading: boolean) => setLoading(isLoading),
           onError: (err: unknown) => {
             uppy.log(err)
             uppy.info(uppy.i18n('failedToAddFiles'), 'error')
+          },
+          onPickerFailed: () => {
+            uppy.log(
+              'Google Drive Picker failed to load. Possible causes: third-party cookies blocked, API key restrictions not matching this origin, Google Picker API not enabled, or apiKey/clientId/appId from different Google Cloud projects.',
+              'error',
+            )
+            uppy.info(uppy.i18n('googleDrivePickerFailed'), 'error', 15_000)
           },
         })
       } else {
@@ -765,7 +819,7 @@ export function createGooglePickerController({
           token,
           pickingSession,
           onPickingSessionChange,
-          signal: abortController.signal,
+          signal,
         })
       }
     }
@@ -774,6 +828,8 @@ export function createGooglePickerController({
     try {
       try {
         await ensureScriptsInjected(pickerType)
+        // Don't open an auth popup for a flow reset while the scripts loaded.
+        signal.throwIfAborted()
 
         if (newAccessToken == null) {
           newAccessToken = await authorize({ clientId, pickerType })
@@ -798,6 +854,8 @@ export function createGooglePickerController({
         }
       }
     } catch (err) {
+      // This flow was reset; the state now belongs to the next one.
+      if (signal.aborted) return
       if (
         err instanceof Error &&
         'type' in err &&
@@ -809,7 +867,7 @@ export function createGooglePickerController({
         uppy.log(err)
       }
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoading(false)
     }
   }
 
@@ -827,6 +885,7 @@ export function createGooglePickerController({
 
     pickingSession = undefined
     initPromise = undefined
+    pendingShow = undefined
     store.setState((s) => ({ ...s, accessToken: undefined, loading: false }))
   }
 

@@ -3,29 +3,24 @@
   "version": "0.0.0",
   "type": "module",
   "dependencies": {
-    "@uppy/aws-s3": "workspace:*",
-    "@uppy/core": "workspace:*",
-    "@uppy/dashboard": "workspace:*",
-    "@uppy/google-drive": "workspace:*",
-    "@uppy/webcam": "workspace:*"
+    "@uppy/aws-s3": "*",
+    "@uppy/core": "*",
+    "@uppy/dashboard": "*",
+    "@uppy/google-drive": "*",
+    "@uppy/webcam": "*"
   },
   "devDependencies": {
-    "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.19",
     "@types/express-session": "^1.19.0",
-    "@uppy/companion": "workspace:*",
-    "body-parser": "^2.2.2",
-    "cookie-parser": "^1.4.7",
+    "@uppy/companion": "*",
+    "body-parser": "^2.4.0",
     "cors": "^2.8.5",
     "express": "^5.2.1",
     "express-session": "^1.17.3",
-    "npm-run-all2": "^9.0.3",
-    "vite": "^8.3.0"
+    "npm-run-all2": "^9.0.4",
+    "vite": "^8.3.5"
   },
   "private": true,
-  "engines": {
-    "node": ">=16.15.0"
-  },
   "scripts": {
     "dev": "vite",
     "start": "npm-run-all --parallel start:client start:server",

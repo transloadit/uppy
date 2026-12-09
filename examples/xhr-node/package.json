@@ -3,16 +3,16 @@
   "version": "0.0.0",
   "type": "module",
   "dependencies": {
-    "@uppy/core": "workspace:*",
-    "@uppy/dashboard": "workspace:*",
-    "@uppy/webcam": "workspace:*",
-    "@uppy/xhr-upload": "workspace:*",
+    "@uppy/core": "*",
+    "@uppy/dashboard": "*",
+    "@uppy/webcam": "*",
+    "@uppy/xhr-upload": "*",
     "formidable": "^3.2.4"
   },
   "devDependencies": {
     "@types/formidable": "^3.5.1",
-    "npm-run-all2": "^9.0.3",
-    "vite": "^8.3.0"
+    "npm-run-all2": "^9.0.4",
+    "vite": "^8.3.5"
   },
   "private": true,
   "scripts": {

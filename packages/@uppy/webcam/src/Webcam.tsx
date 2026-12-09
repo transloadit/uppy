@@ -7,8 +7,9 @@ import type {
   UIPluginOptions,
   Uppy,
 } from '@uppy/core'
-import { UIPlugin } from '@uppy/core'
 import type { LocaleStrings, LocalUppyFileNonGhost } from '@uppy/core/utils'
+
+import { UIPlugin } from '@uppy/core'
 import {
   canvasToBlob,
   getErrorMessage,
@@ -19,6 +20,7 @@ import {
 // biome-ignore lint/style/useImportType: h is not a type
 import { type ComponentChild, h } from '@uppy/core/utils/preact'
 import { isMobile } from 'is-mobile'
+
 import packageJson from '../package.json' with { type: 'json' }
 import CameraIcon from './CameraIcon.js'
 import CameraScreen from './CameraScreen.js'
@@ -152,6 +154,8 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
   private recordingLengthTimer?: ReturnType<typeof setInterval>
 
   private captureInProgress: boolean = false
+
+  #startCount = 0
 
   constructor(uppy: Uppy<M, B>, opts?: WebcamOptions<M, B>) {
     super(uppy, { ...defaultOptions, ...opts })
@@ -290,6 +294,7 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
     }
 
     this.webcamActive = true
+    const startCount = ++this.#startCount
 
     if (this.opts.mirror) {
       this.#enableMirror = true
@@ -297,7 +302,12 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
 
     const constraints = this.getConstraints(options?.deviceId)
 
+    // A later `start()` or `stop()` supersedes this request
+    const isStale = () => startCount !== this.#startCount
+
     return this.hasCameraCheck().then((hasCamera) => {
+      if (isStale()) return
+
       this.setPluginState({
         hasCamera,
       })
@@ -306,6 +316,11 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
       return this.mediaDevices
         .getUserMedia(constraints)
         .then((stream) => {
+          if (isStale()) {
+            for (const track of stream.getTracks()) track.stop()
+            return
+          }
+
           this.stream = stream
 
           let currentDeviceId = null
@@ -316,11 +331,11 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
           if (!options?.deviceId) {
             currentDeviceId = tracks[0].getSettings().deviceId
           } else {
-            tracks.forEach((track) => {
+            for (const track of tracks) {
               if (track.getSettings().deviceId === options.deviceId) {
                 currentDeviceId = track.getSettings().deviceId
               }
-            })
+            }
           }
 
           // Update the sources now, so we can access the names.
@@ -332,6 +347,7 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
           })
         })
         .catch((err) => {
+          if (isStale()) return
           this.setPluginState({
             cameraReady: false,
             cameraError: err,
@@ -503,28 +519,50 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
     this.capturedMediaFile = null
   }
 
-  submit(): void {
+  /** Returns whether the captured media was added to Uppy. */
+  submit(): boolean {
+    if (!this.capturedMediaFile) return false
     try {
-      if (this.capturedMediaFile) {
-        this.uppy.addFile(this.capturedMediaFile)
-      }
+      this.uppy.addFile(this.capturedMediaFile)
+      return true
     } catch (err) {
       // Logging the error, exept restrictions, which is handled in Core
       if (!isRestrictionError(err)) {
         this.uppy.log(err, 'error')
       }
+      return false
     }
   }
 
-  async stop(): Promise<void> {
+  stop(): Promise<void> {
+    return this.#stopCamera({ cameraReady: false })
+  }
+
+  // Keeps `cameraReady`, so the UI stays on the camera screen while switching
+  // devices instead of unmounting it.
+  #restart(options: { deviceId: string } | null = null): void {
+    this.#stopCamera()
+    this.start(options)
+  }
+
+  async #stopCamera(state: Partial<WebcamState> = {}): Promise<void> {
+    this.#startCount++
+
     if (this.stream) {
       const audioTracks = this.stream.getAudioTracks()
       const videoTracks = this.stream.getVideoTracks()
 
-      audioTracks.concat(videoTracks).forEach((track) => {
+      for (const track of audioTracks) {
         track.stop()
-      })
+      }
+      for (const track of videoTracks) {
+        track.stop()
+      }
     }
+    // Before waiting for the recorder: #restart() starts the next stream
+    // right away, and clearing these afterwards would drop it.
+    this.webcamActive = false
+    this.stream = null
 
     if (this.recorder) {
       await new Promise((resolve) => {
@@ -539,10 +577,9 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
 
     this.recordingChunks = null
     this.recorder = null
-    this.webcamActive = false
-    this.stream = null
 
     this.setPluginState({
+      ...state,
       recordedVideo: null,
       capturedSnapshot: null,
       isRecording: false,
@@ -587,6 +624,7 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
     } catch (err) {
       const message = getErrorMessage(err)
       this.uppy.info(message, 'error', 5000)
+      this.captureInProgress = false
       throw new Error(`onBeforeSnapshot: ${message}`)
     }
 
@@ -608,15 +646,11 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
     }
   }
 
-  async getImage(): Promise<
-    Pick<LocalUppyFileNonGhost<M, B>, 'data' | 'name'>
-  > {
+  getImage(): Promise<Pick<LocalUppyFileNonGhost<M, B>, 'data' | 'name'>> {
     const video = this.getVideoElement()
     if (!video) {
-      return Promise.reject(
-        new Error(
-          'No video element found, likely due to the Webcam tab being closed.',
-        ),
+      throw new Error(
+        'No video element found, likely due to the Webcam tab being closed.',
       )
     }
 
@@ -653,7 +687,7 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
     })
   }
 
-  getVideo(): Promise<MinimalRequiredUppyFile<M, B>> {
+  getVideo(): MinimalRequiredUppyFile<M, B> {
     // Sometimes in iOS Safari, Blobs (especially the first Blob in the recordingChunks Array)
     // have empty 'type' attributes (e.g. '') so we need to find a Blob that has a defined 'type'
     // attribute in order to determine the correct MIME type.
@@ -664,10 +698,8 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
     const fileExtension = getFileTypeExtension(mimeType)
 
     if (!fileExtension) {
-      return Promise.reject(
-        new Error(
-          `Could not retrieve recording: Unsupported media type "${mimeType}"`,
-        ),
+      throw new Error(
+        `Could not retrieve recording: Unsupported media type "${mimeType}"`,
       )
     }
 
@@ -680,7 +712,7 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
       type: mimeType,
     }
 
-    return Promise.resolve(file)
+    return file
   }
 
   focus(): void {
@@ -691,8 +723,7 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
   }
 
   changeVideoSource(deviceId: string): void {
-    this.stop()
-    this.start({ deviceId })
+    this.#restart({ deviceId })
   }
 
   updateVideoSources(): void {
@@ -767,6 +798,11 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
       this.mount(target, this)
     }
 
+    // The permission screen has no unmount hook, so a camera still starting
+    // when the Dashboard closes the panel would otherwise stay on.
+    // @ts-expect-error not typed because we do not depend on @uppy/dashboard
+    this.uppy.on('dashboard:close-panel', this.#onClosePanel)
+
     if (this.mediaDevices) {
       this.updateVideoSources()
 
@@ -774,26 +810,26 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
         this.updateVideoSources()
 
         if (this.stream) {
-          let restartStream = true
-
           const { videoSources, currentDeviceId } = this.getPluginState()
-
-          videoSources.forEach((videoSource) => {
-            if (currentDeviceId === videoSource.deviceId) {
-              restartStream = false
-            }
-          })
+          const restartStream = !videoSources.some(
+            (videoSource) => currentDeviceId === videoSource.deviceId,
+          )
 
           if (restartStream) {
-            this.stop()
-            this.start()
+            this.#restart()
           }
         }
       }
     }
   }
 
+  #onClosePanel = (id: string | undefined): void => {
+    if (id === this.id) this.stop()
+  }
+
   override uninstall(): void {
+    // @ts-expect-error not typed because we do not depend on @uppy/dashboard
+    this.uppy.off('dashboard:close-panel', this.#onClosePanel)
     this.stop()
     this.unmount()
   }

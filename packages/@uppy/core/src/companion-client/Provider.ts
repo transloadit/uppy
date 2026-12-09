@@ -1,3 +1,5 @@
+import type { Promisable } from 'type-fest'
+
 import type {
   Body,
   Meta,
@@ -5,13 +7,17 @@ import type {
   UnknownProviderPlugin,
   Uppy,
 } from '../index.js'
-import { getErrorMessage, getSocketHost } from '../utils/index.js'
-import { isAuthError } from './AuthError.js'
 import type { CompanionPluginOptions } from './index.js'
-import RequestClient, {
-  authErrorStatusCode,
-  type RequestOptions,
-} from './RequestClient.js'
+import type { RequestOptions } from './RequestClient.js'
+
+import {
+  ErrorWithCause,
+  getErrorMessage,
+  getSocketHost,
+  isAbortError,
+} from '../utils/index.js'
+import { isAuthError } from './AuthError.js'
+import RequestClient, { authErrorStatusCode } from './RequestClient.js'
 
 export interface Opts extends PluginOpts, CompanionPluginOptions {
   pluginId: string
@@ -98,15 +104,15 @@ export default class Provider<
   }
 
   async setAuthToken(token: string): Promise<void> {
-    return this.#getPlugin().storage.setItem(this.tokenKey, token)
+    await this.#getPlugin().storage.setItem(this.tokenKey, token)
   }
 
-  async #getAuthToken(): Promise<string | null> {
+  #getAuthToken(): Promisable<string | null> {
     return this.#getPlugin().storage.getItem(this.tokenKey)
   }
 
   protected async removeAuthToken(): Promise<void> {
-    return this.#getPlugin().storage.removeItem(this.tokenKey)
+    await this.#getPlugin().storage.removeItem(this.tokenKey)
   }
 
   #getPlugin() {
@@ -127,7 +133,8 @@ export default class Provider<
       await this.fetchPreAuthToken()
 
       if (!this.preAuthToken) {
-        throw new Error(
+        // A failed request: shown as a failed connection.
+        throw new ErrorWithCause(
           'Could not load authentication data required for third-party login. Please try again later.',
         )
       }
@@ -247,15 +254,21 @@ export default class Provider<
           }
         })
 
+        // Only these are cancellations; anything else is a failed connection.
         signal.addEventListener('abort', () =>
-          reject(new Error('Authentication was aborted')),
+          reject(new DOMException('Authentication was aborted', 'AbortError')),
         )
 
         // poll for user closure of the window, so we can reject when it happens
         if (authWindow) {
           interval = window.setInterval(() => {
             if (authWindow.closed) {
-              reject(new Error('Auth window was closed by the user'))
+              reject(
+                new DOMException(
+                  'Auth window was closed by the user',
+                  'AbortError',
+                ),
+              )
             }
           }, 500)
         }
@@ -263,10 +276,15 @@ export default class Provider<
 
       this.setAuthToken(token)
     } catch (err) {
-      const message = this.uppy.i18n('authAborted')
-      this.uppy.info({ message }, 'warning', 5000)
       this.uppy.log(`Authentication failed: ${getErrorMessage(err)}`, 'warning')
-      throw err
+      if (isAbortError(err)) {
+        const message = this.uppy.i18n('authAborted')
+        this.uppy.info({ message }, 'warning', 5000)
+        throw err
+      }
+      // Not a cancellation (the socket closed, Companion reported an error, no
+      // token): handleError shows a failed connection, without details.
+      throw new ErrorWithCause('Authentication failed', { cause: err })
     } finally {
       // cleanup:
       // if we don't setTimeout, the window doesn't really close (I don't know why).
@@ -277,7 +295,7 @@ export default class Provider<
     }
   }
 
-  async login({
+  login({
     uppyVersions = '',
     authFormData,
     signal,

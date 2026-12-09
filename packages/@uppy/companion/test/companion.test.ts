@@ -1,8 +1,19 @@
 import nock from 'nock'
 import request from 'supertest'
-import { afterAll, afterEach, describe, expect, it, test, vi } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest'
+
 import * as tokenService from '../dist/server/helpers/jwt.js'
 import { isRecord } from '../dist/server/helpers/type-guards.js'
+import logger from '../dist/server/logger.js'
 import packageJson from '../package.json' with { type: 'json' }
 import * as defaults from './fixtures/constants.js'
 import { nockGoogleDownloadFile } from './fixtures/drive.js'
@@ -39,6 +50,28 @@ vi.mock('node:dns', () => ({
   },
 }))
 
+// client-chosen names are resolved with a Resolver, not dns.lookup
+vi.mock('node:dns/promises', () => ({
+  Resolver: class {
+    resolve4(hostname: string) {
+      if (hostname === fakeLocalhost) return Promise.resolve(['127.0.0.1'])
+      return Promise.reject(
+        Object.assign(new Error(`queryA ENOTFOUND ${hostname}`), {
+          code: 'ENOTFOUND',
+        }),
+      )
+    }
+
+    resolve6(hostname: string) {
+      return Promise.reject(
+        Object.assign(new Error(`queryAaaa ENODATA ${hostname}`), {
+          code: 'ENODATA',
+        }),
+      )
+    }
+  },
+}))
+
 const getServerWithEnv = async () =>
   getServer({ COMPANION_CLIENT_SOCKET_CONNECT_TIMEOUT: '0' })
 
@@ -56,6 +89,20 @@ afterEach(() => {
 })
 afterAll(() => {
   nock.restore()
+})
+
+test('development errors do not expose provider request credentials', async () => {
+  nock('https://api.unsplash.com')
+    .get('/search/photos')
+    .query(true)
+    .times(3)
+    .replyWithError(new Error('private-provider-secret'))
+  const response = await request(
+    await getServer({ COMPANION_UNSPLASH_KEY: 'private-provider-secret' }),
+  )
+    .get('/unsplash/list?q=landscape')
+    .expect(500)
+  expect(response.body).toEqual({ message: 'Something went wrong' })
 })
 
 describe('validate upload data', () => {
@@ -319,6 +366,64 @@ describe('respects allowLocalUrls, valid hostname that resolves to localhost', (
 })
 
 describe('S3 controller', () => {
+  const getS3Server = () =>
+    getServer({
+      COMPANION_AWS_KEY: 'test_key',
+      COMPANION_AWS_SECRET: 'test_secret',
+      COMPANION_AWS_BUCKET: 'test-bucket',
+      COMPANION_AWS_REGION: 'us-east-1',
+    })
+
+  test.each([
+    ['get', '/s3/multipart/upload-1'],
+    ['get', '/s3/multipart/upload-1/batch?partNumbers=1'],
+    ['get', '/s3/multipart/upload-1/1'],
+    ['delete', '/s3/multipart/upload-1'],
+    ['post', '/s3/multipart/upload-1/complete'],
+  ] as const)('multipart %s %s rejects a missing key', async (method, path) => {
+    const res = await request(await getS3Server())
+      [method](path)
+      .send({ parts: [{ PartNumber: 1, ETag: 'etag' }] })
+      .expect(400)
+    expect(res.body.error).toBe(
+      's3: the object key must be passed as a query parameter. For example: "?key=abc.jpg"',
+    )
+  })
+
+  test('completeMultipartUpload checks the key before the parts', async () => {
+    const res = await request(await getS3Server())
+      .post('/s3/multipart/upload-1/complete')
+      .send({ parts: 'nope' })
+      .expect(400)
+    expect(res.body.error).toMatch(/object key must be passed/)
+  })
+
+  test('completeMultipartUpload rejects malformed parts', async () => {
+    const res = await request(await getS3Server())
+      .post('/s3/multipart/upload-1/complete?key=a.jpg')
+      .send({ parts: [{ PartNumber: '1' }] })
+      .expect(400)
+    expect(res.body.error).toBe(
+      's3: `parts` must be an array of {ETag, PartNumber} objects.',
+    )
+  })
+
+  test.each([
+    [
+      '/s3/multipart',
+      's3: the "filename" field is required and must be a non-empty string',
+    ],
+    [
+      '/s3/multipart/upload-1/complete?key=a.jpg',
+      's3: `parts` must be an array of {ETag, PartNumber} objects.',
+    ],
+  ])('POST %s without a JSON body returns 400', async (path, error) => {
+    const res = await request(await getS3Server())
+      .post(path)
+      .expect(400)
+    expect(res.body.error).toBe(error)
+  })
+
   test('createMultipartUpload rejects missing filename', async () => {
     const server = await getServer({
       COMPANION_AWS_KEY: 'test_key',
@@ -517,5 +622,39 @@ describe('provider mutations', () => {
       .set('Content-Type', 'application/json')
       .send({ id: 'some-file' })
       .expect(404)
+  })
+})
+
+describe('webdav simple-auth', () => {
+  const invalidUrl = {
+    code: 'WEBDAV_INVALID_URL',
+    message: 'Enter a valid WebDAV URL',
+  }
+  test.each([
+    { body: {}, error: { message: 'Invalid request body' } },
+    { body: { form: 'x' }, error: { message: 'Invalid request body' } },
+    { body: { form: {} }, error: invalidUrl },
+    { body: { form: { webdavUrl: '' } }, error: invalidUrl },
+    { body: { form: { webdavUrl: '   ' } }, error: invalidUrl },
+    { body: { form: { webdavUrl: 'example.com' } }, error: invalidUrl },
+    {
+      body: { form: { webdavUrl: 'https://example.com/dav/100%' } },
+      error: invalidUrl,
+    },
+    {
+      body: { form: { webdavUrl: 'https://example.com/s//s/token' } },
+      error: invalidUrl,
+    },
+  ])('a body of $body is a 400', async ({ body, error }) => {
+    const server = await getServerWithEnv()
+    const logError = vi.spyOn(logger, 'error')
+    onTestFinished(() => logError.mockRestore())
+    const res = await request(server)
+      .post('/webdav/simple-auth')
+      .set('Content-Type', 'application/json')
+      .send(body)
+      .expect(400)
+    expect(res.body).toEqual(error)
+    expect(logError).not.toHaveBeenCalled()
   })
 })

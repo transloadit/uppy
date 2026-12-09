@@ -15,7 +15,9 @@ import type {
   ProviderToolbarAction,
   ProviderViews,
 } from '@uppy/core/provider-views'
+
 import { dequal } from 'dequal/lite'
+
 import { Subscribers } from './utils.js'
 
 /** @experimental A file or folder row of the manager. */
@@ -31,7 +33,7 @@ export type S3ManagerItem = PartialTreeFile | PartialTreeFolderNode
  */
 export type S3ManagerState = {
   authenticated: boolean | undefined
-  /** A string is the progress text of a listing or a long operation. */
+  /** Busy during navigation, listing or a long operation; a string is progress text. */
   loading: boolean | string
   currentFolderId: PartialTreeId
   /** The open folder's items, not the whole tree. */
@@ -43,7 +45,6 @@ export type S3ManagerState = {
   detailItem: S3ManagerItem | undefined
   /** The prompt or confirm an action is waiting on, if any. */
   dialog: ProviderDialogState | undefined
-  selectionActive: boolean
   /** Whether `cancelOperation` has a running move or bulk change to stop. */
   cancellable: boolean
   actions: ProviderAction<any, any>[]
@@ -74,7 +75,6 @@ export type S3ManagerSnapshot = {
     visibleOrder?: S3ManagerItem[],
   ) => void
   cancelSelection: () => void
-  toggleSelectionMode: () => void
   openDetail: (item: S3ManagerItem) => void
   closeDetail: () => void
   runAction: (
@@ -123,6 +123,13 @@ export function createS3ManagerController(
     )
   }
   const view = plugin.view as ProviderViews<any, any>
+  if (view.opts.mode !== 'manager') {
+    // Picker mode offers no file changes and picks rather than selects.
+    uppy.log(
+      `[${pluginId}] is in picker mode: pass \`mode: 'manager'\` for a file manager`,
+      'warning',
+    )
+  }
   const subscribers = new Subscribers()
   let didFirstRender = false
   // The walk to `initialFolderKey`, put off while an operation runs.
@@ -168,14 +175,13 @@ export function createS3ManagerController(
 
   const readState = (state: UnknownProviderPluginState): S3ManagerState => ({
     authenticated: state.authenticated,
-    loading: state.loading,
+    loading: state.loading || Boolean(plugin.isNavigating),
     currentFolderId: state.currentFolderId,
     partialTree: view.getDisplayedPartialTree(),
     breadcrumbs: view.getBreadcrumbs(),
     selected: view.getBulkActionItems(),
     detailItem: view.getDetailItem(),
     dialog: state.dialog,
-    selectionActive: state.selectionActive ?? false,
     cancellable: view.canCancelOperation,
     actions: view.opts.actions ?? [],
     toolbarActions: view.opts.toolbarActions ?? [],
@@ -199,7 +205,6 @@ export function createS3ManagerController(
     checkbox: (item, isShiftKeyPressed, visibleOrder) =>
       view.toggleCheckbox(item, isShiftKeyPressed, visibleOrder),
     cancelSelection: view.cancelSelection,
-    toggleSelectionMode: view.toggleSelectionMode,
     openDetail: view.openItemDetail,
     closeDetail: view.closeItemDetail,
     runAction: unlessBusy(view.runAction, undefined),

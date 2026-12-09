@@ -1,7 +1,7 @@
 {
   "name": "@uppy/aws-s3",
-  "description": "Upload to Amazon S3 with Uppy",
-  "version": "6.2.2",
+  "description": "Upload from the browser straight to Amazon S3 or S3-compatible storage (Cloudflare R2, MinIO), with presigned URLs and multipart for large files.",
+  "version": "6.3.1",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -17,7 +17,11 @@
     "s3",
     "uppy",
     "uppy-plugin",
-    "multipart"
+    "multipart",
+    "presigned url",
+    "direct upload",
+    "cloudflare r2",
+    "r2"
   ],
   "homepage": "https://uppy.io",
   "bugs": {
@@ -37,17 +41,20 @@
     ".": "./lib/index.js",
     "./package.json": "./package.json"
   },
+  "dependencies": {
+    "type-fest": "^5.10.0"
+  },
   "devDependencies": {
-    "@aws-sdk/client-sts": "^3.1139.0",
+    "@aws-sdk/client-sts": "^3.1175.0",
     "@types/node": "^22.20.1",
     "@uppy-dev/msw-setup": "workspace:^",
     "@uppy-dev/tsconfig": "workspace:^",
     "@uppy/core": "workspace:^",
-    "@vitest/browser-playwright": "^5.0.3",
-    "msw": "^3.0.2",
-    "playwright": "1.64.0",
-    "typescript": "^6.0.3",
-    "vitest": "^5.0.3"
+    "@vitest/browser-playwright": "^5.1.1",
+    "msw": "^3.0.3",
+    "playwright": "1.65.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
   },
   "peerDependencies": {
     "@uppy/core": "workspace:^"
