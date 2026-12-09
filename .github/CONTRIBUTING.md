@@ -159,7 +159,7 @@ Pushes to `main` deploy the site to GitHub Pages
 
 ## Pull request and review policy
 
-We trust each developer's judgement. Default: self-review and merge. Ask a teammate for review when there's a good reason to (see below).
+We trust each developer’s judgement. Default: self-review and merge. Ask a teammate for review when there’s a good reason to (see below).
 
 ### Hard rules
 
