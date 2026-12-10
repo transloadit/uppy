@@ -79,13 +79,10 @@ export async function startDownUpload({
       )
 
       await uploader.tryUploadStream(stream, req)
-    } catch (err) {
-      // e.g. the client's socket never connected within the timeout. The
-      // stream was never handed to tryUploadStream, so destroy it and remove
-      // the emitter listeners the Uploader registered (both would otherwise
-      // leak until the process restarts).
-      throw err
     } finally {
+      // Also when the client's socket never connected within the timeout: the
+      // stream never reached tryUploadStream, and it and the emitter listeners
+      // the Uploader registered would otherwise leak until the process restarts.
       if (!stream.destroyed) stream.destroy()
       uploader.removeEmitterListeners()
     }
