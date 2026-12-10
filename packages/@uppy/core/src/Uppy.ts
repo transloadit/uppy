@@ -2403,6 +2403,14 @@ export class Uppy<
       result = currentUpload.result
       this.#removeUpload(uploadID)
     }
+    // The `upload` listener cleared the error when this upload started. If it
+    // only retried some files, others may still have failed: report them again.
+    const stillFailed = this.getFiles().find((file) => file.error)
+    if (stillFailed && !this.getState().error) {
+      this.setState({
+        error: `${this.i18n('failedToUpload', { file: stillFailed.name ?? '' })} ${stillFailed.error}`,
+      })
+    }
     if (result == null) {
       this.log(
         `Not setting result for an upload that has been removed: ${uploadID}`,
