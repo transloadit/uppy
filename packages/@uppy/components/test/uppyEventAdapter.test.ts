@@ -153,9 +153,11 @@ describe('createUppyEventAdapter after a retry (#7003)', () => {
     await core.upload()
     t.failing.clear()
 
-    core.addPostProcessor(async (fileIDs) => {
-      if (fileIDs.includes(b)) throw new Error('step failed')
-    })
+    core.addPostProcessor((fileIDs) =>
+      fileIDs.includes(b)
+        ? Promise.reject(new Error('step failed'))
+        : undefined,
+    )
     t.hold(b)
     const retryB = core.retryUpload(b)
     await core.retryUpload(a)
