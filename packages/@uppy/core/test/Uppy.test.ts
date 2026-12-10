@@ -1681,6 +1681,174 @@ describe('src/Core', () => {
         expect(onUpload).toHaveBeenCalledTimes(1)
       })
     })
+    describe('retryUpload emits complete (#7003)', () => {
+      async function addFailedFile(core: Core<any, any>) {
+        const id = core.addFile({
+          source: 'vi',
+          name: 'retry.jpg',
+          type: 'image/jpeg',
+          data: await fetchTestImage(),
+        })
+        core.setFileState(id, { error: 'Upload failed' })
+        return id
+      }
+
+      it('emits complete with the result of a successful retry', async () => {
+        using core = new Core()
+        core.addUploader((fileIDs) => {
+          for (const id of fileIDs) {
+            core.emit('upload-success', core.getFile(id), {
+              status: 200,
+              body: {},
+              uploadURL: 'https://example.com',
+            })
+          }
+          return Promise.resolve()
+        })
+        const id = await addFailedFile(core)
+        const onComplete = vi.fn()
+        core.on('complete', onComplete)
+
+        const result = await core.retryUpload(id)
+
+        expect(result!.successful!.map((f) => f.id)).toEqual([id])
+        expect(result!.failed).toEqual([])
+        expect(onComplete).toHaveBeenCalledTimes(1)
+        expect(onComplete.mock.calls[0][0]).toBe(result)
+      })
+
+      it('emits complete with the file in failed when the retry fails again', async () => {
+        using core = new Core()
+        core.addUploader((fileIDs) => {
+          for (const id of fileIDs) {
+            core.emit('upload-error', core.getFile(id), new Error('again'))
+          }
+          return Promise.resolve()
+        })
+        const id = await addFailedFile(core)
+        const onComplete = vi.fn()
+        core.on('complete', onComplete)
+
+        const result = await core.retryUpload(id)
+
+        expect(result!.failed!.map((f) => f.id)).toEqual([id])
+        expect(onComplete).toHaveBeenCalledTimes(1)
+        expect(onComplete.mock.calls[0][0]).toBe(result)
+      })
+
+      it('rejects without emitting complete when the upload pipeline throws', async () => {
+        using core = new Core()
+        core.addUploader(() => Promise.reject(new Error('step failed')))
+        const id = await addFailedFile(core)
+        const onComplete = vi.fn()
+        const onError = vi.fn()
+        core.on('complete', onComplete)
+        core.on('error', onError)
+
+        await expect(core.retryUpload(id)).rejects.toThrow('step failed')
+        expect(onComplete).not.toHaveBeenCalled()
+        // Failed again, so a later completion does not count it as done.
+        expect(core.getFile(id).error).toBe('step failed')
+        // Reported like a rejected upload(), so status listeners settle.
+        expect(onError).toHaveBeenCalledTimes(1)
+        expect(onError.mock.calls[0][0]).toMatchObject({
+          message: 'step failed',
+        })
+      })
+
+      it('emits an empty complete for a retry whose file is removed mid-upload', async () => {
+        using core = new Core()
+        let release = () => {}
+        core.addUploader(
+          () =>
+            new Promise<void>((resolve) => {
+              release = resolve
+            }),
+        )
+        const id = await addFailedFile(core)
+        const uploadIDs: string[] = []
+        core.on('upload', (uploadID) => uploadIDs.push(uploadID))
+        const onComplete = vi.fn()
+        core.on('complete', onComplete)
+
+        const retry = core.retryUpload(id)
+        core.removeFile(id)
+        release()
+
+        expect(await retry).toEqual({
+          successful: [],
+          failed: [],
+          uploadID: uploadIDs[0],
+        })
+        expect(onComplete).toHaveBeenCalledTimes(1)
+        expect(onComplete.mock.calls[0][0]).toEqual(await retry)
+      })
+
+      it('reports nothing when a cancelled retry rejects later', async () => {
+        using core = new Core()
+        let fail = (_err: Error) => {}
+        core.addPreProcessor(
+          () =>
+            new Promise<void>((_resolve, reject) => {
+              fail = reject
+            }),
+        )
+        core.addUploader(() => Promise.resolve())
+        const id = await addFailedFile(core)
+        const onError = vi.fn()
+        core.on('error', onError)
+
+        const retry = core.retryUpload(id)
+        core.cancelAll()
+        fail(new Error('step failed'))
+        await expect(retry).rejects.toThrow('step failed')
+        expect(onError).not.toHaveBeenCalled()
+      })
+
+      it('lets complete listeners of same-tick retries see what still runs', async () => {
+        using core = new Core()
+        let release = () => {}
+        const gate = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        core.addUploader(async (fileIDs) => {
+          await gate
+          for (const fileID of fileIDs) {
+            core.emit('upload-success', core.getFile(fileID), {
+              status: 200,
+              body: {},
+              uploadURL: 'https://example.com',
+            })
+          }
+        })
+        const a = await addFailedFile(core)
+        const b = core.addFile({
+          source: 'vi',
+          name: 'retry-b.jpg',
+          type: 'image/jpeg',
+          data: await fetchTestImage(),
+        })
+        core.setFileState(b, { error: 'Upload failed' })
+        const running: number[] = []
+        core.on('complete', () =>
+          running.push(Object.keys(core.getState().currentUploads).length),
+        )
+
+        const retries = Promise.all([core.retryUpload(a), core.retryUpload(b)])
+        release()
+        await retries
+        expect(running).toEqual([1, 0])
+      })
+
+      it('still throws synchronously for an unknown file', () => {
+        using core = new Core()
+        const onUpload = vi.fn()
+        core.on('upload', onUpload)
+
+        expect(() => core.retryUpload('missing')).toThrow()
+        expect(onUpload).not.toHaveBeenCalled()
+      })
+    })
     describe('while the original upload is still running', () => {
       // Uploader whose files succeed or fail when the test says so.
       function controlledUploader(core: Core<any, any>) {
@@ -1758,12 +1926,15 @@ describe('src/Core', () => {
         await settle(b, new Error('fail'))
         const [firstUploadID] = Object.keys(core.getState().currentUploads)
 
-        core.retryUpload(a)
+        const completed: (string | undefined)[] = []
+        core.on('complete', (result) => completed.push(result.uploadID))
+
+        const retryA = core.retryUpload(a)
         expect(core.getState().currentUploads[firstUploadID].fileIDs).toEqual([
           b,
         ])
 
-        core.retryUpload(b)
+        const retryB = core.retryUpload(b)
         expect(core.getState().currentUploads[firstUploadID]).toBeUndefined()
         expect(
           Object.values(core.getState().currentUploads).map((u) => u.fileIDs),
@@ -1773,6 +1944,16 @@ describe('src/Core', () => {
         const firstResult = await firstUpload
         expect(firstResult!.successful).toEqual([])
         expect(firstResult!.failed).toEqual([])
+
+        await settle(a)
+        await settle(b, new Error('fail again'))
+        const [resultA, resultB] = await Promise.all([retryA, retryB])
+        expect(resultA!.successful!.map((f) => f.id)).toEqual([a])
+        expect(resultB!.failed!.map((f) => f.id)).toEqual([b])
+        // upload() and each retry report their own completion exactly once
+        expect(completed.sort()).toEqual(
+          [firstUploadID, resultA!.uploadID, resultB!.uploadID].sort(),
+        )
       })
     })
   })

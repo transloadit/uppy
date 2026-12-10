@@ -437,6 +437,8 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
 
   openModal = (): Promise<void> => {
     const { promise, resolve } = createPromise<void>()
+    // e.g. a Golden Retriever restore() completes without an 'upload' event.
+    this.#closeRequested = false
     // save active element, so we can restore focus when modal is closed
     this.savedActiveElement = document.activeElement as HTMLElement
 
@@ -938,11 +940,49 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
     }
   }
 
-  private handleComplete = ({ failed }: UploadResult<M, B>) => {
-    if (this.opts.closeAfterFinish && !failed?.length) {
-      // All uploads are done
-      this.requestCloseModal()
+  /** Set once a finished upload asked to close; cleared by the next upload or open. */
+  #closeRequested = false
+
+  /** Uploads started with no files (e.g. a Transloadit `alwaysRunAssembly`). */
+  #emptyUploads = new Set<string>()
+
+  private handleUploadStarted = (uploadID: string, files: unknown[]) => {
+    this.#closeRequested = false
+    if (files.length === 0) this.#emptyUploads.add(uploadID)
+  }
+
+  private handleCancelAll = () => {
+    this.#emptyUploads.clear()
+  }
+
+  private handleComplete = ({
+    successful,
+    failed,
+    uploadID,
+  }: UploadResult<M, B>) => {
+    const startedEmpty = uploadID != null && this.#emptyUploads.delete(uploadID)
+    const uploaded = new Set(successful?.map((file) => file.id))
+    if (
+      !this.opts.closeAfterFinish ||
+      this.#closeRequested ||
+      failed?.length ||
+      // Nothing uploaded: cancelled, or superseded by a retry.
+      (!successful?.length && !startedEmpty) ||
+      // Single-file retries complete on their own: wait for the rest.
+      Object.keys(this.uppy.getState().currentUploads).length > 0 ||
+      !this.uppy.getFiles().every(
+        (file) =>
+          // An uploader may resolve without emitting upload-success.
+          (file.progress.uploadComplete || uploaded.has(file.id)) &&
+          !file.error &&
+          !file.progress.postprocess,
+      )
+    ) {
+      return
     }
+    // All uploads are done
+    this.#closeRequested = true
+    this.requestCloseModal()
   }
 
   #generateLargeThumbnailIfSingleFile = () => {
@@ -1004,6 +1044,8 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
     this.uppy.on('plugin-remove', this.removeTarget)
     this.uppy.on('file-added', this.hideAllPanels)
     this.uppy.on('dashboard:modal-closed', this.hideAllPanels)
+    this.uppy.on('upload', this.handleUploadStarted)
+    this.uppy.on('cancel-all', this.handleCancelAll)
     this.uppy.on('complete', this.handleComplete)
 
     this.uppy.on('files-added', this.#generateLargeThumbnailIfSingleFile)
@@ -1040,6 +1082,8 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
     this.uppy.off('plugin-remove', this.removeTarget)
     this.uppy.off('file-added', this.hideAllPanels)
     this.uppy.off('dashboard:modal-closed', this.hideAllPanels)
+    this.uppy.off('upload', this.handleUploadStarted)
+    this.uppy.off('cancel-all', this.handleCancelAll)
     this.uppy.off('complete', this.handleComplete)
 
     this.uppy.off('files-added', this.#generateLargeThumbnailIfSingleFile)

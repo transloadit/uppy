@@ -1518,7 +1518,9 @@ export class Uppy<
     })
   }
 
-  #doRetryAll(): Promisable<UploadResult<M, B> | undefined> {
+  #doRetryAll(
+    onDone?: (result: UploadResult<M, B>) => void,
+  ): Promisable<UploadResult<M, B> | undefined> {
     const filesToRetry = this.#getFilesToRetry()
 
     const updatedFiles = { ...this.getState().files }
@@ -1538,22 +1540,23 @@ export class Uppy<
     this.emit('retry-all', this.getFilesByIds(filesToRetry))
 
     if (filesToRetry.length === 0) {
-      return {
-        successful: [],
-        failed: [],
-      }
+      const result = { successful: [], failed: [] }
+      onDone?.(result)
+      return result
     }
 
     const uploadID = this.#createUpload(filesToRetry, {
       forceAllowNewUpload: true, // create new upload even if allowNewUpload: false
     })
-    return this.#runUpload(uploadID)
+    return this.#runUpload(uploadID, onDone)
   }
 
   async retryAll(): Promise<UploadResult<M, B> | undefined> {
-    const result = await this.#doRetryAll()
-    this.emit('complete', result!)
-    return result
+    return await this.#doRetryAll(this.#emitComplete)
+  }
+
+  #emitComplete = (result: UploadResult<M, B>): void => {
+    this.emit('complete', result)
   }
 
   cancelAll(): void {
@@ -1583,7 +1586,31 @@ export class Uppy<
     const uploadID = this.#createUpload([fileID], {
       forceAllowNewUpload: true, // create new upload even if allowNewUpload: false
     })
-    return this.#runUpload(uploadID)
+    let completed = false
+    // Not async, so setup errors above (e.g. an unknown file ID) stay synchronous.
+    return this.#runUpload(uploadID, (result) => {
+      completed = true
+      this.#emitComplete(result)
+    }).catch((err) => {
+      const { files, currentUploads } = this.getState()
+      if (
+        !completed &&
+        (!files[fileID] ||
+          Object.values(currentUploads).some((upload) =>
+            upload.fileIDs.includes(fileID),
+          ))
+      ) {
+        // Cancelled, or retried again meanwhile: nothing to report.
+        throw err
+      }
+      const error = toError(err)
+      // The pipeline failed: mark the file failed, so a later completion of
+      // another upload does not count it as done.
+      if (!completed) this.setFileState(fileID, { error: error.message })
+      // Like upload(), so listeners waiting for this upload hear it ended.
+      this.#informAndEmit([error])
+      throw err
+    })
   }
 
   logout(): void {
@@ -2219,9 +2246,7 @@ export class Uppy<
    */
   async restore(uploadID: string): Promise<UploadResult<M, B> | undefined> {
     this.log(`Core: Running restored upload "${uploadID}"`)
-    const result = await this.#runUpload(uploadID)
-    this.emit('complete', result!)
-    return result
+    return await this.#runUpload(uploadID, this.#emitComplete)
   }
 
   /**
@@ -2320,7 +2345,14 @@ export class Uppy<
   /**
    * Run an upload. This picks up where it left off in case the upload is being restored.
    */
-  async #runUpload(uploadID: string): Promise<UploadResult<M, B> | undefined> {
+  /**
+   * @param onDone - Runs right after the upload leaves `currentUploads`, before
+   * any other upload can finish, so `complete` listeners see what is still running.
+   */
+  async #runUpload(
+    uploadID: string,
+    onDone?: (result: UploadResult<M, B>) => void,
+  ): Promise<UploadResult<M, B> | undefined> {
     const getCurrentUpload = (): CurrentUpload<M, B> => {
       const { currentUploads } = this.getState()
       return currentUploads[uploadID]
@@ -2413,6 +2445,7 @@ export class Uppy<
         uploadID,
       }
     }
+    onDone?.(result)
     return result
   }
 
@@ -2486,10 +2519,7 @@ export class Uppy<
       })
 
       const uploadID = this.#createUpload(waitingFileIDs)
-      const result = await this.#runUpload(uploadID)
-
-      this.emit('complete', result!)
-      return result
+      return await this.#runUpload(uploadID, this.#emitComplete)
     } catch (err) {
       this.#informAndEmit([toError(err)])
       throw err

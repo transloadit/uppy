@@ -4,7 +4,7 @@ import Core from '@uppy/core'
 import GoogleDrivePlugin from '@uppy/google-drive'
 import Url from '@uppy/url'
 import WebcamPlugin from '@uppy/webcam'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import DashboardPlugin from '../lib/index.js'
 
@@ -112,6 +112,181 @@ describe('Dashboard', () => {
     })
 
     expect(core.getPlugin('Dashboard')!.i18n('myDevice')).toEqual('Май дивайс')
+  })
+
+  describe('closeAfterFinish', () => {
+    function setup({
+      beforeDashboard = () => {},
+      emitSuccess = true,
+    }: {
+      beforeDashboard?: (core: Core) => void
+      emitSuccess?: boolean
+    } = {}) {
+      const core = new Core()
+      const failing = new Set<string>()
+      const held: (() => void)[] = []
+      let hold = false
+      core.addUploader(async (fileIDs) => {
+        if (hold) await new Promise<void>((resolve) => held.push(resolve))
+        for (const id of fileIDs) {
+          const file = core.getFile(id)
+          if (!file) continue
+          if (failing.has(id)) {
+            core.emit('upload-error', file, new Error('fail'))
+          } else if (emitSuccess) {
+            core.emit('upload-success', file, {
+              status: 200,
+              body: {},
+              uploadURL: 'https://example.com',
+            })
+          }
+        }
+      })
+      const filesAtClose: number[] = []
+      beforeDashboard(core)
+      core.use(DashboardPlugin, {
+        inline: false,
+        closeAfterFinish: true,
+        onRequestCloseModal: () => {
+          filesAtClose.push(core.getFiles().length)
+        },
+      })
+      const add = (name: string) =>
+        core.addFile({ name, type: 'text/plain', data: new Blob([name]) })
+      return {
+        core,
+        failing,
+        add,
+        holdUploads: () => {
+          hold = true
+        },
+        release: () => {
+          for (const resolve of held.splice(0)) resolve()
+        },
+        closeRequests: () => filesAtClose.length,
+        filesAtClose,
+      }
+    }
+
+    it('waits until every failed file has been retried successfully', async () => {
+      const t = setup()
+      using core = t.core
+      const a = t.add('a.txt')
+      const b = t.add('b.txt')
+      t.failing.add(a)
+      t.failing.add(b)
+      await core.upload()
+      t.failing.clear()
+
+      await core.retryUpload(a)
+      // A late close would come within a tick.
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(t.closeRequests()).toBe(0)
+
+      await core.retryUpload(b)
+      expect(t.closeRequests()).toBe(1)
+    })
+
+    it('closes once when retries finish in the same tick', async () => {
+      const t = setup()
+      using core = t.core
+      const a = t.add('a.txt')
+      const b = t.add('b.txt')
+      t.failing.add(a)
+      t.failing.add(b)
+      await core.upload()
+      t.failing.clear()
+
+      t.holdUploads()
+      const retries = Promise.all([core.retryUpload(a), core.retryUpload(b)])
+      await vi.waitFor(() =>
+        expect(Object.keys(core.getState().currentUploads)).toHaveLength(2),
+      )
+      t.release()
+      await retries
+      expect(t.closeRequests()).toBe(1)
+    })
+
+    it('does not close when a retry is cancelled', async () => {
+      const t = setup()
+      using core = t.core
+      const a = t.add('a.txt')
+      t.failing.add(a)
+      await core.upload()
+      t.failing.clear()
+
+      t.holdUploads()
+      const retry = core.retryUpload(a)
+      core.cancelAll()
+      t.release()
+      await retry
+      // A late close would come within a tick.
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(t.closeRequests()).toBe(0)
+    })
+
+    it('still closes when a complete listener clears the files first', async () => {
+      const t = setup({
+        // Registered before Dashboard's own listener, so it runs first.
+        beforeDashboard: (c) => c.on('complete', () => c.clear()),
+      })
+      using core = t.core
+      t.add('a.txt')
+
+      await core.upload()
+      expect(t.filesAtClose).toEqual([0])
+    })
+
+    it('closes after an uploader that resolves without upload-success', async () => {
+      const t = setup({ emitSuccess: false })
+      using core = t.core
+      t.add('a.txt')
+
+      await core.upload()
+      expect(t.closeRequests()).toBe(1)
+    })
+
+    it('closes after an upload that intentionally had no files', async () => {
+      const t = setup()
+      using core = t.core
+
+      await core.upload()
+      expect(t.closeRequests()).toBe(1)
+    })
+
+    it('does not close when a retry is removed while another file is done', async () => {
+      const t = setup()
+      using core = t.core
+      t.add('a.txt')
+      const b = t.add('b.txt')
+      t.failing.add(b)
+      await core.upload()
+      t.failing.clear()
+
+      t.holdUploads()
+      const retry = core.retryUpload(b)
+      core.removeFile(b)
+      t.release()
+      await retry
+      // A late close would come within a tick.
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(t.closeRequests()).toBe(0)
+    })
+
+    it('does not close while an added file is still waiting to upload', async () => {
+      const t = setup()
+      using core = t.core
+      const a = t.add('a.txt')
+      t.failing.add(a)
+      await core.upload()
+      t.failing.clear()
+      t.add('b.txt')
+
+      await core.retryUpload(a)
+      // A late close would come within a tick.
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(t.closeRequests()).toBe(0)
+    })
   })
 
   it('should accept a callback as `metaFields` option', () => {
