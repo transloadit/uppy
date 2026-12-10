@@ -46,11 +46,11 @@
     }
   },
   "devDependencies": {
-    "@angular/common": "^22.3.0",
-    "@angular/compiler": "^22.3.0",
-    "@angular/compiler-cli": "^22.3.0",
-    "@angular/core": "^22.3.0",
-    "@angular/platform-browser": "^22.3.0",
+    "@angular/common": "^22.3.2",
+    "@angular/compiler": "^22.3.2",
+    "@angular/compiler-cli": "^22.3.2",
+    "@angular/core": "^22.3.2",
+    "@angular/platform-browser": "^22.3.2",
     "@uppy-dev/tsconfig": "workspace:^",
     "@vitest/browser-playwright": "^5.1.1",
     "ng-packagr": "^22.3.0",
