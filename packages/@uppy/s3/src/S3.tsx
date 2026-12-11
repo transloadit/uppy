@@ -445,7 +445,10 @@ export default class S3<M extends Meta, B extends Body>
   /** How often the bucket changed under the plugin: a navigation started before must stop. */
   #bucketChanges = 0
 
-  /** Lets derived plugins discard state belonging to an ended or changed session. */
+  /**
+   * Lets derived plugins discard state belonging to an ended or changed
+   * session. Can be called more than once for one change.
+   */
   protected onSessionChanged(): void {}
 
   /** The bucket and prefix the session is rooted at, as `#root` last saw them. */
@@ -477,6 +480,8 @@ export default class S3<M extends Meta, B extends Body>
    */
   #startOverInNewBucket(): UserFacingApiError {
     this.#bucketChanges++
+    // With a grant, `#root` follows the grant, so `#sessionUpdated` misses this.
+    this.onSessionChanged()
     this.view.resetPluginState()
     // Still connected (the listing succeeded): no connect screen, and no
     // probing render, since the root is listed below.

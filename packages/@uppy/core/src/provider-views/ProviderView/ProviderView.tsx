@@ -348,7 +348,18 @@ export default class ProviderView<M extends Meta, B extends Body> {
   resetPluginState(): void {
     this.#selectionRoots.clear()
     this.#dialogs.cancel()
-    this.plugin.setPluginState(getDefaultState(this.plugin.rootFolderId))
+    this.plugin.setPluginState(this.#defaultState())
+  }
+
+  /**
+   * The state of a fresh view, still loading while an operation runs or
+   * anything holds it: the operation's `#doneLoading` ends it as usual.
+   */
+  #defaultState(): ReturnType<typeof getDefaultState> {
+    return {
+      ...getDefaultState(this.plugin.rootFolderId),
+      loading: this.#loadingOperation !== undefined || this.#loadingHolds > 0,
+    }
   }
 
   /**
@@ -1022,7 +1033,7 @@ export default class ProviderView<M extends Meta, B extends Body> {
         }
 
         this.plugin.setPluginState({
-          ...getDefaultState(this.plugin.rootFolderId),
+          ...this.#defaultState(),
           authenticated: false,
         })
       }

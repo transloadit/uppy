@@ -171,8 +171,14 @@ export default class TransloaditStorage<
   /** While this panel adds files: the folder that was open when the user asked. */
   #addingTo: string | undefined
 
+  /** Bumped when the session ends or changes, so a drop read meanwhile is dropped. */
+  #sessionChanges = 0
+
   protected override onSessionChanged(): void {
     super.onSessionChanged()
+    this.#sessionChanges += 1
+    // A folder captured in the old session (say, while Done listed) is not ours.
+    this.#addingTo = undefined
     this.#addedIn = undefined
   }
 
@@ -311,9 +317,16 @@ export default class TransloaditStorage<
     if (files.length === 0) return
     if (this.#isBound(new Set(files.map((file) => file.id)))) return
     const { authenticated, loading } = this.getPluginState()
-    this.#addedIn =
-      this.#addingTo ??
-      (authenticated && !loading ? this.#openUploadFolder : undefined)
+    // Only this panel's own additions go to the folder it captured: files
+    // added elsewhere meanwhile (say, while Done lists folders) don't.
+    const ownAddition =
+      this.#addingTo !== undefined &&
+      files.every((file) => file.source === this.id)
+    this.#addedIn = ownAddition
+      ? this.#addingTo
+      : authenticated && !loading
+        ? this.#openUploadFolder
+        : undefined
   }
 
   /**
@@ -328,6 +341,7 @@ export default class TransloaditStorage<
   async handlePanelDrop(event: DragEvent): Promise<void> {
     if (!event.dataTransfer || !this.#canAddHere()) return
     const folder = this.#openUploadFolder
+    const sessionChanges = this.#sessionChanges
     let reported = false
     const files = await getDroppedFiles(event.dataTransfer, {
       logDropError: (error: Error) => {
@@ -338,6 +352,8 @@ export default class TransloaditStorage<
       },
     })
     if (files.length === 0) return
+    // The folder belongs to a session that ended or changed while these were read.
+    if (sessionChanges !== this.#sessionChanges) return
     // Another addition may have given the queue a folder while these were read.
     if (
       this.#storesUploads &&

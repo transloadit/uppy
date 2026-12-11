@@ -351,3 +351,25 @@ it('passes login form data through, such as a grant', async () => {
 
   expect(auth).toHaveBeenCalledWith({ grant: 'signed-grant' })
 })
+
+it('keeps a loading hold through a reset of the view', async () => {
+  const companion = createMockS3Companion({
+    token: 'test-token',
+    folders: {
+      '': [
+        { name: 'readme.md', isFolder: false, size: 1, mimeType: 'text/plain' },
+      ],
+    },
+  })
+  network.use(...toMswHandlers(companion, COMPANION, { http }))
+  uppy = new Uppy().use(S3, { companionUrl: COMPANION, mode: 'manager' })
+  const plugin = uppy.getPlugin<S3<Meta, Record<string, never>>>('S3')!
+  await plugin.openFolderPath(null)
+
+  const release = plugin.view.holdLoading()
+  // e.g. the Dashboard closing the panel in the middle of a path walk.
+  plugin.view.resetPluginState()
+  expect(plugin.getPluginState().loading).toBe(true)
+  release()
+  expect(plugin.getPluginState().loading).toBe(false)
+})

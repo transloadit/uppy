@@ -857,13 +857,15 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
       event.target.closest('[data-uppy-panelType="PickerPanel"]')
         ? this.uppy.getPlugin<
             UIPlugin<UIPluginOptions, M, B> & {
-              handlePanelDrop?: (event: DragEvent) => void
+              handlePanelDrop?: (event: DragEvent) => void | Promise<void>
             }
           >(activePickerPanel.id)
         : undefined
     if (panel?.handlePanelDrop) {
       this.opts.onDrop(event)
-      panel.handlePanelDrop(event)
+      Promise.resolve(panel.handlePanelDrop(event)).catch((err) =>
+        this.uppy.log(err, 'error'),
+      )
       return
     }
 
