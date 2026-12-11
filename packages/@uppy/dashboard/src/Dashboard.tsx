@@ -847,6 +847,28 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
 
     this.setPluginState({ isDraggingOver: false })
 
+    // Experimental, for `@uppy/transloadit-storage`: a picker panel that takes
+    // file drops (see `PickerPanelContent`) can handle them itself, to store
+    // them in the folder it shows. Then nothing else adds what was dropped.
+    const { activePickerPanel } = this.getPluginState()
+    const panel =
+      activePickerPanel &&
+      event.target instanceof Element &&
+      event.target.closest('[data-uppy-panelType="PickerPanel"]')
+        ? this.uppy.getPlugin<
+            UIPlugin<UIPluginOptions, M, B> & {
+              handlePanelDrop?: (event: DragEvent) => void | Promise<void>
+            }
+          >(activePickerPanel.id)
+        : undefined
+    if (panel?.handlePanelDrop) {
+      this.opts.onDrop(event)
+      Promise.resolve(panel.handlePanelDrop(event)).catch((err) =>
+        this.uppy.log(err, 'error'),
+      )
+      return
+    }
+
     // Let any acquirer plugin (Url/Webcam/etc.) handle drops to the root
     this.uppy.iteratePlugins((plugin) => {
       if (plugin.type === 'acquirer') {
@@ -870,29 +892,14 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
 
     this.uppy.log('[Dashboard] Processing dropped files')
 
-    const { activePickerPanel } = this.getPluginState()
-    const activePlugin = activePickerPanel
-      ? this.uppy.getPlugin<UIPlugin<UIPluginOptions, M, B>>(
-          activePickerPanel.id,
-        )
-      : undefined
-    const finishDrop =
-      event.target instanceof Element &&
-      event.target.closest('[data-uppy-panelType="PickerPanel"]')
-        ? activePlugin?.beginAddingFiles?.()
-        : undefined
-    if (finishDrop === false) return
-    try {
-      // Browsers empty `event.dataTransfer` once this handler yields
-      this.opts.onDrop(event)
+    // Browsers empty `event.dataTransfer` once this handler yields
+    this.opts.onDrop(event)
 
-      const files = await getDroppedFiles(event.dataTransfer!, { logDropError })
-      if (files.length > 0) {
-        this.uppy.log('[Dashboard] Files dropped')
-        this.addFiles(files)
-      }
-    } finally {
-      finishDrop?.()
+    // Add all dropped files
+    const files = await getDroppedFiles(event.dataTransfer!, { logDropError })
+    if (files.length > 0) {
+      this.uppy.log('[Dashboard] Files dropped')
+      this.addFiles(files)
     }
   }
 

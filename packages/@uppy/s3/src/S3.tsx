@@ -421,37 +421,19 @@ export default class S3<M extends Meta, B extends Body>
     })
     this.provider.getGrant = this.opts.getGrant
     this.provider.onLogin = (grant) => {
-      const previous = this.#grant ?? this.#session
       this.#grant = grant === undefined ? null : decodeGrant(grant)
-      if (
-        previous &&
-        this.#grant &&
-        (previous.bucket !== this.#grant.bucket ||
-          normalizeStorageGrantPrefix(previous.prefix) !==
-            normalizeStorageGrantPrefix(this.#grant.prefix))
-      )
-        this.onSessionChanged()
-      this.#applyActions()
+      this.#sessionUpdated()
     }
     this.provider.onSession = (session) => {
-      const previous = this.#session
       this.#session = session
-      if (
-        previous &&
-        (previous.bucket !== session.bucket ||
-          normalizeStorageGrantPrefix(previous.prefix) !==
-            normalizeStorageGrantPrefix(session.prefix))
-      )
-        this.onSessionChanged()
-      this.#applyActions()
+      this.#sessionUpdated()
     }
     this.provider.onLogout = () => {
       // Nothing from the ended session may inform the next one.
       this.#session = undefined
       this.#grant = null
       this.#needsLogin = true
-      this.onSessionChanged()
-      this.#applyActions()
+      this.#sessionUpdated()
     }
     this.provider.onBucketChange = () => {
       throw this.#startOverInNewBucket()
@@ -463,8 +445,31 @@ export default class S3<M extends Meta, B extends Body>
   /** How often the bucket changed under the plugin: a navigation started before must stop. */
   #bucketChanges = 0
 
-  /** Lets derived plugins discard state belonging to an ended or changed session. */
+  /**
+   * Lets derived plugins discard state belonging to an ended or changed
+   * session. Can be called more than once for one change.
+   */
   protected onSessionChanged(): void {}
+
+  /** The bucket and prefix the session is rooted at, as `#root` last saw them. */
+  #lastRoot: string | undefined
+
+  /** The bucket and prefix the session is rooted at, once known. */
+  get #root(): string | undefined {
+    const source = this.#grant ?? this.#session
+    return (
+      source && `${source.bucket}/${normalizeStorageGrantPrefix(source.prefix)}`
+    )
+  }
+
+  /** Tells `onSessionChanged` when the root ends or changes. */
+  #sessionUpdated(): void {
+    const root = this.#root
+    if (this.#lastRoot !== undefined && root !== this.#lastRoot)
+      this.onSessionChanged()
+    this.#lastRoot = root
+    this.#applyActions()
+  }
 
   /**
    * A listing reported another bucket than the one everything shown was listed
@@ -475,6 +480,7 @@ export default class S3<M extends Meta, B extends Body>
    */
   #startOverInNewBucket(): UserFacingApiError {
     this.#bucketChanges++
+    // With a grant, `#root` follows the grant, so `#sessionUpdated` misses this.
     this.onSessionChanged()
     this.view.resetPluginState()
     // Still connected (the listing succeeded): no connect screen, and no
@@ -508,30 +514,23 @@ export default class S3<M extends Meta, B extends Body>
    * links).
    */
   async openFolderPath(key: string | null): Promise<boolean> {
-    this.#folderWalks += 1
-    this.setPluginState()
-    try {
-      return await this.#openFolderPath(key)
-    } finally {
-      this.#folderWalks -= 1
-      this.setPluginState()
-    }
-  }
-
-  #folderWalks = 0
-
-  /** A path walk includes the parent's pagination between folder listings. */
-  override get isNavigating(): boolean {
-    return this.#folderWalks > 0
-  }
-
-  async #openFolderPath(key: string | null): Promise<boolean> {
     await this.#sessionReady
     // This call owns the initial navigation even without a rendered panel:
     // prevent a later first render from reopening the root behind our back.
     this.#autoConnectAttempted = true
     this.setPluginState({ didFirstRender: true })
     await this.#settledListing()
+    // One navigation, busy throughout: also between its listings, such as
+    // while it pages through a parent.
+    const release = this.view.holdLoading()
+    try {
+      return await this.#walkTo(key)
+    } finally {
+      release()
+    }
+  }
+
+  async #walkTo(key: string | null): Promise<boolean> {
     if (!(await this.#ensureSession())) return false
     // The bucket changed under this walk: the plugin started over at the root.
     const bucketChanges = this.#bucketChanges

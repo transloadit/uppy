@@ -348,7 +348,18 @@ export default class ProviderView<M extends Meta, B extends Body> {
   resetPluginState(): void {
     this.#selectionRoots.clear()
     this.#dialogs.cancel()
-    this.plugin.setPluginState(getDefaultState(this.plugin.rootFolderId))
+    this.plugin.setPluginState(this.#defaultState())
+  }
+
+  /**
+   * The state of a fresh view, still loading while an operation runs or
+   * anything holds it: the operation's `#doneLoading` ends it as usual.
+   */
+  #defaultState(): ReturnType<typeof getDefaultState> {
+    return {
+      ...getDefaultState(this.plugin.rootFolderId),
+      loading: this.#loadingOperation !== undefined || this.#loadingHolds > 0,
+    }
   }
 
   /**
@@ -457,7 +468,7 @@ export default class ProviderView<M extends Meta, B extends Body> {
     // A toolbar action works on the open folder. While a listing (or a long
     // operation) runs, `currentFolderId` is still the folder being left, not
     // the one the user is opening: run nothing rather than the wrong folder.
-    if (this.plugin.getPluginState().loading || this.plugin.isNavigating) return
+    if (this.isLoading) return
     await this.#run(action, () =>
       action.run({
         currentFolderId: this.plugin.getPluginState().currentFolderId,
@@ -745,13 +756,17 @@ export default class ProviderView<M extends Meta, B extends Body> {
     }
   }
 
-  #loadingId = 0
+  /** The latest operation that started loading and has not ended yet. */
+  #loadingOperation: symbol | undefined
+
+  #loadingHolds = 0
 
   /** Starts an operation's loading state; pass the result to `#doneLoading`. */
-  #startLoading(): number {
+  #startLoading(): symbol {
+    const operation = Symbol('loading')
+    this.#loadingOperation = operation
     this.setLoading(true)
-    this.#loadingId += 1
-    return this.#loadingId
+    return operation
   }
 
   /**
@@ -760,8 +775,36 @@ export default class ProviderView<M extends Meta, B extends Body> {
    * state (toolbar actions use the open folder) or wipe a long operation's
    * progress text on its way out.
    */
-  #doneLoading(loadingId: number): void {
-    if (loadingId === this.#loadingId) this.setLoading(false)
+  #doneLoading(operation: symbol): void {
+    if (operation !== this.#loadingOperation) return
+    this.#loadingOperation = undefined
+    this.#settleLoading()
+  }
+
+  /** Between operations, loading while anything holds it. */
+  #settleLoading(): void {
+    if (this.#loadingOperation === undefined)
+      this.setLoading(this.#loadingHolds > 0)
+  }
+
+  /**
+   * Keeps the view loading until the returned function is called, also
+   * between the listings of a navigation made of several (a path walk), so
+   * toolbar actions and Done wait for all of it. Holds nest.
+   *
+   * @experimental Part of the file-management API added for `@uppy/s3`: it
+   * will change incompatibly, also in minor releases.
+   */
+  holdLoading(): () => void {
+    this.#loadingHolds += 1
+    this.#settleLoading()
+    let held = true
+    return () => {
+      if (!held) return
+      held = false
+      this.#loadingHolds -= 1
+      this.#settleLoading()
+    }
   }
 
   async #search(): Promise<void> {
@@ -990,7 +1033,7 @@ export default class ProviderView<M extends Meta, B extends Body> {
         }
 
         this.plugin.setPluginState({
-          ...getDefaultState(this.plugin.rootFolderId),
+          ...this.#defaultState(),
           authenticated: false,
         })
       }
@@ -1084,59 +1127,53 @@ export default class ProviderView<M extends Meta, B extends Body> {
   async donePicking(): Promise<boolean> {
     const { partialTree } = this.plugin.getPluginState()
 
-    if (this.isLoading || this.plugin.isNavigating) return false
-    const finishAdding = this.plugin.beginAddingFiles?.()
-    if (finishAdding === false) return false
+    if (this.isLoading) return false
     const loadingId = this.#startLoading()
     let added = false
-    try {
-      await this.#withAbort(async (signal) => {
-        // This operation's controller: a later request replaces the field.
-        const controller = this.#abortController
-        this.#cancelDonePicking = () => controller?.abort()
-        // 1. Enrich our partialTree by fetching all 'checked' but not-yet-fetched folders
-        const enrichedTree: PartialTree = await PartialTreeUtils.afterFill(
-          partialTree,
-          (path: PartialTreeId, fillSignal) =>
-            this.provider.list(path, { signal: fillSignal }),
-          this.validateSingleFile,
-          (n) => {
-            this.setLoading(
-              this.plugin.uppy.i18n('addedNumFiles', { numFiles: n }),
-            )
-          },
-          signal,
-        )
-        if (signal.aborted) return
+    await this.#withAbort(async (signal) => {
+      // This operation's controller: a later request replaces the field.
+      const controller = this.#abortController
+      this.#cancelDonePicking = () => controller?.abort()
+      // 1. Enrich our partialTree by fetching all 'checked' but not-yet-fetched folders
+      const enrichedTree: PartialTree = await PartialTreeUtils.afterFill(
+        partialTree,
+        (path: PartialTreeId, fillSignal) =>
+          this.provider.list(path, { signal: fillSignal }),
+        this.validateSingleFile,
+        (n) => {
+          this.setLoading(
+            this.plugin.uppy.i18n('addedNumFiles', { numFiles: n }),
+          )
+        },
+        signal,
+      )
+      if (signal.aborted) return
 
-        // 2. Now that we know how many files there are - recheck aggregateRestrictions!
-        const aggregateRestrictionError =
-          this.validateAggregateRestrictions(enrichedTree)
-        if (aggregateRestrictionError) {
-          this.plugin.setPluginState({ partialTree: enrichedTree })
-          return
-        }
+      // 2. Now that we know how many files there are - recheck aggregateRestrictions!
+      const aggregateRestrictionError =
+        this.validateAggregateRestrictions(enrichedTree)
+      if (aggregateRestrictionError) {
+        this.plugin.setPluginState({ partialTree: enrichedTree })
+        return
+      }
 
-        // 3. Add files, keeping the selection when every file was rejected
-        const companionFiles = getCheckedFilesWithPaths(enrichedTree)
-        if (!addFiles(companionFiles, this.plugin, this.provider)) {
-          this.plugin.setPluginState({ partialTree: enrichedTree })
-          return
-        }
+      // 3. Add files, keeping the selection when every file was rejected
+      const companionFiles = getCheckedFilesWithPaths(enrichedTree)
+      if (!addFiles(companionFiles, this.plugin, this.provider)) {
+        this.plugin.setPluginState({ partialTree: enrichedTree })
+        return
+      }
 
-        // 4. Reset state
-        this.resetPluginState()
-        added = true
+      // 4. Reset state
+      this.resetPluginState()
+      added = true
+    })
+      .catch(handleError(this.plugin.uppy))
+      .finally(() => {
+        this.#cancelDonePicking = undefined
       })
-        .catch(handleError(this.plugin.uppy))
-        .finally(() => {
-          this.#cancelDonePicking = undefined
-        })
-      return added
-    } finally {
-      finishAdding?.()
-      this.#doneLoading(loadingId)
-    }
+    this.#doneLoading(loadingId)
+    return added
   }
 
   /**
@@ -1318,7 +1355,7 @@ export default class ProviderView<M extends Meta, B extends Body> {
           i18n={i18n}
           toolbarActions={opts.toolbarActions ?? []}
           runToolbarAction={this.runToolbarAction}
-          toolbarDisabled={Boolean(loading || this.plugin.isNavigating)}
+          toolbarDisabled={Boolean(loading)}
         />
         {opts.showFilter && (
           <FilterInput
