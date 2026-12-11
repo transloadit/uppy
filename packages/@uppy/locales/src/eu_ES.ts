@@ -1,0 +1,361 @@
+import type { Locale } from '@uppy/core/utils'
+
+const eu_ES: Locale<0 | 1> = {
+  strings: {},
+  pluralize(n) {
+    if (n === 1) {
+      return 0
+    }
+    return 1
+  },
+}
+
+eu_ES.strings = {
+  actionFailed: 'Ekintzak huts egin du',
+  addBulkFilesFailed: {
+    '0': 'Ezin izan da %{smart_count} fitxategi gehitu barne-errore baten ondorioz',
+    '1': 'Ezin izan dira %{smart_count} fitxategi gehitu barne-erroreen ondorioz',
+  },
+  addedNumFiles: '%{numFiles} fitxategi gehitu dira',
+  addingMoreFiles: 'Fitxategi gehiago gehitzen',
+  additionalRestrictionsFailed: 'Beste %{count} murrizketa ez dira bete',
+  addMore: 'Gehitu gehiago',
+  addMoreFiles: 'Gehitu fitxategi gehiago',
+  aggregateExceedsSize:
+    '%{size} fitxategi hautatu dituzu, baina gehienezko tamaina %{sizeAllowed} da',
+  allFilesFromFolderNamed: '%{name} karpetako fitxategi guztiak',
+  allowAccessDescription:
+    'Kamerarekin argazkiak ateratzeko edo bideoak grabatzeko, eman kamera erabiltzeko baimena webgune honi.',
+  allowAccessTitle: 'Eman kamera erabiltzeko baimena',
+  allowAudioAccessDescription:
+    'Audioa grabatzeko, eman mikrofonoa erabiltzeko baimena webgune honi.',
+  allowAudioAccessTitle: 'Eman mikrofonoa erabiltzeko baimena',
+  aspectRatioLandscape: 'Moztu horizontalean (16:9)',
+  aspectRatioPortrait: 'Moztu bertikalean (9:16)',
+  aspectRatioSquare: 'Moztu karratu',
+  authAborted: 'Autentifikazioa bertan behera utzi da',
+  authenticate: 'Konektatu',
+  authenticateWith: 'Konektatu %{pluginName} zerbitzura',
+  authenticateWithTitle:
+    'Autentifikatu %{pluginName} zerbitzuan fitxategiak hautatzeko',
+  back: 'Atzera',
+  browse: 'arakatu',
+  browseFiles: 'arakatu fitxategiak',
+  browseFolders: 'arakatu karpetak',
+  bucketChanged:
+    'Biltegiratze-saioak beste bucket bat erakusten du orain; beraz, karpeta berriro kargatu da eta hautapena garbitu da. Hautatu fitxategiak berriro.',
+  cancel: 'Utzi',
+  cancelAllUploads: 'Utzi igoera guztiak',
+  cancelUpload: 'Utzi igoera',
+  cancelUploadWithFilename: 'Utzi %{file} igotzeari',
+  closeModal: 'Itxi leihoa',
+  companionError: 'Companion-ekin konektatzeak huts egin du',
+  companionUnauthorizeHint:
+    '%{provider} kontuaren baimena kentzeko, joan %{url} helbidera',
+  complete: 'Osatuta',
+  compressedX: '%{size} aurreztu dira irudiak konprimatuz',
+  compressingImages: 'Irudiak konprimatzen...',
+  connectedToInternet: 'Internetera konektatuta',
+  copiedSmartCdnUrl: 'Smart CDN URLa arbelean kopiatu da',
+  copyLink: 'Kopiatu lotura',
+  copyLinkToClipboardFallback: 'Kopiatu beheko URLa',
+  copyLinkToClipboardSuccess: 'Lotura arbelean kopiatu da.',
+  copySmartCdnUrl: 'Kopiatu Smart CDN URLa',
+  create: 'Sortu',
+  creatingAssembly: 'Igoera prestatzen...',
+  creatingAssemblyFailed: 'Transloadit: ezin izan da Assembly-a sortu',
+  dashboardTitle: 'Uppy panela',
+  dashboardWindowTitle: 'Uppy panelaren leihoa (sakatu Ihes ixteko)',
+  dataUploadedOfTotal: '%{complete} / %{total}',
+  dataUploadedOfUnknown: '%{complete} / ezezaguna',
+  deleteConfirm: '"%{name}" ezabatu?',
+  deleteFolderHint: 'Karpeta eta haren eduki guztia ezabatuko dira.',
+  deleteItem: 'Ezabatu',
+  deleteSelectedConfirm: {
+    '0': '%{smart_count} elementu ezabatu?',
+    '1': '%{smart_count} elementu ezabatu?',
+  },
+  deleteSelectedFolderHint: {
+    '0': 'Hautatutako karpeta eta haren eduki guztia ezabatuko dira.',
+    '1': 'Hautatutako karpetak eta haien eduki guztia ezabatuko dira.',
+  },
+  deletingFiles: '%{total} fitxategietatik %{done} ezabatzen…',
+  deletingItemFiles:
+    '%{items} elementuetatik %{item}.a ezabatzen: %{total} fitxategietatik %{done}…',
+  deletingItems: '%{total} elementuetatik %{done} ezabatzen…',
+  dialogConfirm: 'Ados',
+  discardMediaFile: 'Baztertu multimedia',
+  discardRecordedFile: 'Baztertu grabatutako fitxategia',
+  done: 'Eginda',
+  download: 'Deskargatu',
+  downloadFailed: 'Ezin izan da fitxategi hau deskargatu',
+  dropHereOr: 'Jaregin hemen edo %{browse}',
+  dropHint: 'Jaregin fitxategiak hemen',
+  dropPasteBoth:
+    'Jaregin fitxategiak hemen, %{browseFiles} edo %{browseFolders}',
+  dropPasteFiles: 'Jaregin fitxategiak hemen edo %{browseFiles}',
+  dropPasteFolders: 'Jaregin fitxategiak hemen edo %{browseFolders}',
+  dropPasteImportBoth:
+    'Jaregin fitxategiak hemen, %{browseFiles}, %{browseFolders} edo inportatu hemendik:',
+  dropPasteImportFiles:
+    'Jaregin fitxategiak hemen, %{browseFiles} edo inportatu hemendik:',
+  dropPasteImportFolders:
+    'Jaregin fitxategiak hemen, %{browseFolders} edo inportatu hemendik:',
+  editFile: 'Editatu fitxategia',
+  editFileWithFilename: 'Editatu %{file} fitxategia',
+  editImage: 'Editatu irudia',
+  editing: '%{file} editatzen',
+  emptyFolderAdded: 'Ez da fitxategirik gehitu karpeta hutsetik',
+  encoding: 'Kodetzen...',
+  enterCorrectUrl:
+    'URL okerra: ziurtatu fitxategi baterako lotura zuzena idazten ari zarela',
+  enterTextToSearch: 'Idatzi testua irudiak bilatzeko',
+  enterUrlToImport: 'Idatzi URLa fitxategi bat inportatzeko',
+  error: 'Errorea',
+  exceedsSize: '%{file} fitxategiak gehienezko tamaina (%{size}) gainditzen du',
+  failedToAddFiles: 'Ezin izan dira fitxategiak gehitu',
+  failedToFetch:
+    'Companion-ek ezin izan du URL hau eskuratu; ziurtatu zuzena dela',
+  failedToUpload: 'Ezin izan da %{file} igo',
+  filesUploadedOfTotal: {
+    '0': '%{smart_count} fitxategitik %{complete} igota',
+    '1': '%{smart_count} fitxategietatik %{complete} igota',
+  },
+  filter: 'Iragazi',
+  finishEditingFile: 'Amaitu fitxategia editatzen',
+  flipHorizontal: 'Irauli horizontalki',
+  folderAdded: {
+    '0': '%{folder} karpetatik %{smart_count} fitxategi gehitu da',
+    '1': '%{folder} karpetatik %{smart_count} fitxategi gehitu dira',
+  },
+  folderAlreadyAdded: '"%{folder}" karpeta lehendik gehituta zegoen',
+  folderCreated: '"%{name}" karpeta sortu da',
+  generateImage: 'Sortu irudia',
+  generateImagePlaceholder:
+    'Ilunabar lasaia mendiko laku baten gainean, pinudiak uretan islatzen direla',
+  generating1: 'AA pentsatzen ari da...',
+  generating2: 'Pixelak prozesatzen...',
+  generating3: 'Irudiak deitzen...',
+  generating4: 'AA lanean ari da...',
+  generating5: 'Magia sortzen...',
+  generatingThumbnails: 'Miniaturak sortzen...',
+  googleDrivePickerFailed:
+    'Ezin izan da Google Drive kargatu. Berriro gertatzen bada, saiatu webgune honetan hirugarrenen cookieak baimentzen.',
+  import: 'Inportatu',
+  importFiles: 'Inportatu fitxategiak hemendik:',
+  importFrom: 'Inportatu %{name} zerbitzutik',
+  inferiorSize:
+    'Fitxategi hau baimendutako tamaina (%{size}) baino txikiagoa da',
+  itemActionsNamed: '%{name} elementuaren ekintzak',
+  itemDeleted: '"%{name}" ezabatu da',
+  itemMoved: '"%{path}" karpetara eraman da',
+  itemRenamed: 'Izena aldatu da: "%{name}"',
+  itemsDeleted: {
+    '0': '%{smart_count} elementu ezabatu da',
+    '1': '%{smart_count} elementu ezabatu dira',
+  },
+  itemsMoved: {
+    '0': '%{smart_count} elementu eraman da',
+    '1': '%{smart_count} elementu eraman dira',
+  },
+  loadedXFiles: '%{numFiles} fitxategi kargatu dira',
+  loading: 'Kargatzen...',
+  logIn: 'Hasi saioa',
+  logOut: 'Amaitu saioa',
+  micDisabled: 'Erabiltzaileak ukatu du mikrofonoa erabiltzeko baimena',
+  missingRequiredMetaField: 'Derrigorrezko metadatu-eremuak falta dira',
+  missingRequiredMetaFieldOnFile:
+    'Derrigorrezko metadatu-eremuak falta dira %{fileName} fitxategian',
+  missingRequiredMetaFields: {
+    '0': 'Derrigorrezko metadatu-eremua falta da: %{fields}.',
+    '1': 'Derrigorrezko metadatu-eremuak falta dira: %{fields}.',
+  },
+  move: 'Eraman',
+  moveSelected: 'Eraman…',
+  moveSelectedPrompt:
+    'Helburuko karpeta, erro-karpetarekiko (utzi hutsik erro-karpetarako):',
+  moveSelectedTitle: {
+    '0': 'Eraman %{smart_count} elementu',
+    '1': 'Eraman %{smart_count} elementu',
+  },
+  movingFiles: '%{total} fitxategietatik %{done} eramaten…',
+  movingItemFiles:
+    '%{items} elementuetatik %{item}.a eramaten: %{total} fitxategietatik %{done}…',
+  movingItems: '%{total} elementuetatik %{done} eramaten…',
+  myDevice: 'Nire gailua',
+  newFolder: 'Karpeta berria…',
+  newFolderPrompt: 'Karpeta berriaren izena:',
+  newFolderTitle: 'Karpeta berria',
+  noAudioDescription:
+    'Audioa grabatzeko, konektatu mikrofono bat edo beste audio-sarrerako gailu bat',
+  noAudioTitle: 'Mikrofonoa ez dago erabilgarri',
+  noCameraDescription:
+    'Argazkiak ateratzeko edo bideoak grabatzeko, konektatu kamera bat',
+  noCameraTitle: 'Kamera ez dago erabilgarri',
+  noDuplicates:
+    "Ezin da '%{fileName}' fitxategi bikoiztua gehitu, lehendik badago",
+  noFilesFound: 'Ez duzu fitxategi edo karpetarik hemen',
+  noInternetConnection: 'Ez dago Interneteko konexiorik',
+  noMoreFilesAllowed: 'Ezin da fitxategi gehiago gehitu',
+  noSearchResults: 'Bilaketa honek ez du emaitzarik',
+  openFolderNamed: 'Ireki %{name} karpeta',
+  pause: 'Pausatu',
+  pauseAllUploads: 'Pausatu igoera guztiak',
+  paused: 'Pausatuta',
+  pauseUpload: 'Pausatu igoera',
+  pauseUploadWithFilename: 'Pausatu %{file} igotzea',
+  pickFiles: 'Hautatu fitxategiak',
+  pickPhotos: 'Hautatu argazkiak',
+  pleaseWait: 'Itxaron',
+  pluginNameAudio: 'Audioa',
+  pluginNameBox: 'Box',
+  pluginNameCamera: 'Kamera',
+  pluginNameDropbox: 'Dropbox',
+  pluginNameFacebook: 'Facebook',
+  pluginNameGoogleDrive: 'Google Drive',
+  pluginNameGoogleDrivePicker: 'Google Drive',
+  pluginNameGooglePhotosPicker: 'Google Photos',
+  pluginNameOneDrive: 'OneDrive',
+  pluginNameS3: 'S3',
+  pluginNameScreenCapture: 'Pantaila-grabazioa',
+  pluginNameTransloaditStorage: 'Transloadit Storage',
+  pluginNameUnsplash: 'Unsplash',
+  pluginNameUrl: 'Lotura',
+  pluginNameWebdav: 'WebDAV',
+  pluginNameZoom: 'Zoom',
+  pluginWebdavInputLabel:
+    'Fitxategi baten WebDAV URLa (adibidez, ownCloud edo Nextcloud-ekoa)',
+  poweredBy: '%{uppy}k bultzatua',
+  processingXFiles: {
+    '0': '%{smart_count} fitxategi prozesatzen',
+    '1': '%{smart_count} fitxategi prozesatzen',
+  },
+  recording: 'Grabatzen',
+  recordingLength: 'Grabazioaren iraupena: %{recording_length}',
+  recordingStoppedMaxSize:
+    'Grabazioa gelditu da, fitxategiaren tamaina muga gainditzear dagoelako',
+  recordVideoBtn: 'Grabatu bideoa',
+  recoveredAllFiles:
+    'Fitxategi guztiak berreskuratu dira. Igoerarekin jarrai dezakezu orain.',
+  recoveredXFiles: {
+    '0': 'Ezin izan da %{smart_count} fitxategi guztiz berreskuratu. Hautatu berriro eta berrekin igoera.',
+    '1': 'Ezin izan dira %{smart_count} fitxategi guztiz berreskuratu. Hautatu berriro eta berrekin igoera.',
+  },
+  removeFile: 'Kendu fitxategia',
+  removeFileWithFilename: 'Kendu %{file} fitxategia',
+  renameOrMove: 'Aldatu izena edo eraman…',
+  renameOrMovePrompt: 'Izen berria, edo erro-karpetarekiko bide bat:',
+  renameOrMoveTitle: 'Aldatu "%{name}" elementuaren izena edo eraman',
+  reSelect: 'Hautatu berriro',
+  resetFilter: 'Berrezarri iragazkia',
+  resetSearch: 'Berrezarri bilaketa',
+  resume: 'Berrekin',
+  resumeAllUploads: 'Berrekin igoera guztiak',
+  resumeUpload: 'Berrekin igoera',
+  resumeUploadWithFilename: 'Berrekin %{file} igotzea',
+  retry: 'Saiatu berriro',
+  retryUpload: 'Saiatu berriro igotzen',
+  revert: 'Berrezarri',
+  rotate: 'Biratu 90°',
+  s3AlreadyExists: 'Izen hori duen fitxategi edo karpeta bat badago lehendik',
+  s3Conflict:
+    'Fitxategia aldatu egin da eramaten ari zen bitartean. Freskatu karpeta eta saiatu berriro',
+  s3DestinationMustBeFile:
+    'Fitxategi baten helburuak fitxategi-bide bat izan behar du',
+  s3FileTooLargeToMove:
+    'Hemen ezin dira 5 GB baino handiagoak diren fitxategiak eraman edo izenez aldatu',
+  s3FolderIntoItself: 'Karpeta bat ezin da bere barrura eraman',
+  s3FolderMoveNotSupported: 'Karpetak elementuz elementu eraman behar dira',
+  s3FolderNotEmpty: 'Karpeta ez dago hutsik',
+  s3InvalidGrant: 'Ezin izan da biltegi honetarako sarbidea egiaztatu',
+  s3InvalidName: 'Izen hori ez da onartzen',
+  s3NotConfigured: 'Biltegi hau ez dago erabilgarri',
+  s3NotFound: 'Fitxategia edo karpeta ez dago jada',
+  s3OutsideAllowedFolder: 'Bide hori sarbidea duzun karpetatik kanpo dago',
+  s3ReadOnlySession: 'Zure saioa irakurtzeko soilik da',
+  s3RequestFailed: 'Biltegiko eskaerak huts egin du',
+  s3SelectedInOtherSession:
+    'Fitxategi hau beste biltegiratze-saio batean hautatu zen. Konektatu berriro eta hautatu berriro',
+  save: 'Gorde',
+  saveChanges: 'Gorde aldaketak',
+  search: 'Bilatu',
+  searchImages: 'Bilatu irudiak',
+  selectX: {
+    '0': 'Hautatu %{smart_count}',
+    '1': 'Hautatu %{smart_count}',
+  },
+  sessionRestored: 'Saioa leheneratu da',
+  showErrorDetails: 'Erakutsi errorearen xehetasunak',
+  signInWithGoogle: 'Hasi saioa Google-rekin',
+  smartCdnUrlPrompt: 'Smart CDN URLa:',
+  smile: 'Egin irribarre!',
+  startAudioRecording: 'Hasi audioa grabatzen',
+  startCapturing: 'Hasi pantaila grabatzen',
+  startRecording: 'Hasi bideoa grabatzen',
+  stopAudioRecording: 'Gelditu audioaren grabazioa',
+  stopCapturing: 'Gelditu pantailaren grabazioa',
+  stopRecording: 'Gelditu bideoaren grabazioa',
+  storageNotConnected: 'Konektatu Transloadit Storage-ra igo aurretik',
+  storing: 'Gordetzen…',
+  streamActive: 'Transmisioa aktibo',
+  streamPassive: 'Transmisioa pasibo',
+  submitRecordedFile: 'Bidali grabatutako fitxategia',
+  takePicture: 'Atera argazki bat',
+  takePictureBtn: 'Atera argazkia',
+  takeScreenshot: 'Atera pantaila-argazkia',
+  unnamed: 'Izenik gabea',
+  upload: 'Igo',
+  uploadComplete: 'Igoera osatuta',
+  uploadFailed: 'Igoerak huts egin du',
+  uploadFiles: 'Igo fitxategiak',
+  uploadFolderLoading:
+    'Itxaron karpeta kargatzen amaitu arte, eta saiatu berriro igotzen',
+  uploading: 'Igotzen',
+  uploadingXFiles: {
+    '0': '%{smart_count} fitxategi igotzen',
+    '1': '%{smart_count} fitxategi igotzen',
+  },
+  uploadPaused: 'Igoera pausatuta',
+  uploadQueuedElsewhere:
+    'Igo edo kendu ilaran dauden fitxategiak lehenengo: beste karpeta batera doaz',
+  uploadStalled:
+    'Igoerak ez du aurrera egin azken %{seconds} segundoetan. Agian berriro saiatu beharko zenuke.',
+  uploadXFiles: {
+    '0': 'Igo %{smart_count} fitxategi',
+    '1': 'Igo %{smart_count} fitxategi',
+  },
+  uploadXNewFiles: {
+    '0': 'Igo +%{smart_count} fitxategi',
+    '1': 'Igo +%{smart_count} fitxategi',
+  },
+  webdavCannotConnect: 'Ezin da zerbitzarira konektatu',
+  webdavInvalidUrl: 'Idatzi baliozko WebDAV URL bat',
+  xFilesSelected: {
+    '0': '%{smart_count} fitxategi hautatuta',
+    '1': '%{smart_count} fitxategi hautatuta',
+  },
+  xMoreFilesAdded: {
+    '0': 'Beste %{smart_count} fitxategi gehitu da',
+    '1': 'Beste %{smart_count} fitxategi gehitu dira',
+  },
+  xTimeLeft: '%{time} falta dira',
+  youCanOnlyUploadFileTypes: 'Mota hauek bakarrik igo ditzakezu: %{types}',
+  youCanOnlyUploadX: {
+    '0': '%{smart_count} fitxategi bakarrik igo dezakezu',
+    '1': '%{smart_count} fitxategi bakarrik igo ditzakezu',
+  },
+  youHaveToAtLeastSelectX: {
+    '0': 'Gutxienez %{smart_count} fitxategi hautatu behar duzu',
+    '1': 'Gutxienez %{smart_count} fitxategi hautatu behar dituzu',
+  },
+  zoomIn: 'Handitu',
+  zoomOut: 'Txikitu',
+}
+
+// @ts-expect-error untyped
+if (typeof Uppy !== 'undefined') {
+  // @ts-expect-error untyped
+  globalThis.Uppy.locales.eu_ES = eu_ES
+}
+
+export default eu_ES
