@@ -798,8 +798,8 @@ for uploaded objects (`string`, default: none).
 #### `customProviders`
 
 This option enables you to add custom providers along with the already supported
-providers. See [adding custom providers](#how-to-add-custom-providers) for more
-information.
+providers. See the
+[custom Companion providers guide](/docs/guides/custom-companion-providers).
 
 #### `logClientVersion`
 
@@ -1097,126 +1097,10 @@ on running Companion in Kubernetes.
 
 ### How to add custom providers?
 
-As of now, Companion supports the
-[providers listed here](https://uppy.io/docs/companion/#Supported-providers) out
-of the box, but you may also choose to add your own custom providers. You can do
-this by passing the `customProviders` option when calling the Uppy `app` method.
-The custom provider is expected to support Oauth 1 or 2 for
-authentication/authorization.
-
-```javascript
-import providerModule from './path/to/provider/module'
-
-const options = {
-  customProviders: {
-    myprovidername: {
-      config: {
-        authorize_url: 'https://mywebsite.com/authorize',
-        access_url: 'https://mywebsite.com/token',
-        oauth: 2,
-        key: '***',
-        secret: '***',
-        scope: ['read', 'write'],
-      },
-      module: providerModule,
-    },
-  },
-}
-
-uppy.app(options)
-```
-
-The `customProviders` option should be an object containing each custom
-provider. Each custom provider would, in turn, be an object with two keys,
-`config` and `module`. The `config` option would contain Oauth API settings,
-while the `module` would point to the provider module.
-
-To work well with Companion, the **module** must be a class with the following
-methods. Note that the methods must be `async`, return a `Promise` or reject
-with an `Error`):
-
-1. `async list ({ token, directory, query })` - Returns a object containing a
-   list of user files (such as a list of all the files in a particular
-   directory). See [example returned list data structure](#list-data). `token` -
-   authorization token (retrieved from oauth process) to send along with your
-   request
-   - `directory` - the id/name of the directory from which data is to be
-     retrieved. This may be ignored if it doesn’t apply to your provider
-   - `query` - expressjs query params object received by the server (in case
-     some data you need in there).
-2. `async download ({ token, id, query })` - Downloads a particular file from
-   the provider. Returns an object with a single property `{ stream }` - a
-   [`stream.Readable`](https://nodejs.org/api/stream.html#stream_class_stream_readable),
-   which will be read from and uploaded to the destination. To prevent memory
-   leaks, make sure you release your stream if you reject this method with an
-   error.
-   - `token` - authorization token (retrieved from oauth process) to send along
-     with your request.
-   - `id` - ID of the file being downloaded.
-   - `query` - expressjs query params object received by the server (in case
-     some data you need in there).
-3. `async size ({ token, id, query })` - Returns the byte size of the file that
-   needs to be downloaded as a `Number`. If the size of the object is not known,
-   `null` may be returned.
-   - `token` - authorization token (retrieved from oauth process) to send along
-     with your request.
-   - `id` - ID of the file being downloaded.
-   - `query` - expressjs query params object received by the server (in case
-     some data you need in there).
-
-The class must also have:
-
-- A unique `static authProvider` string property - a lowercased value which
-  indicates name of the [`grant`](https://github.com/simov/grant) OAuth2
-  provider to use (e.g `google` for Google). If your provider doesn’t use
-  OAuth2, you can omit this property.
-- A `static` property `static version = 2`, which is the current version of the
-  Companion Provider API.
-
-See also
-[example code with a custom provider](https://github.com/transloadit/uppy/tree/main/examples/companion-custom-provider/server).
-
-#### list data
-
-```json
-{
-  // username or email of the user whose provider account is being accessed
-  "username": "johndoe",
-  // list of files and folders in the directory. An item is considered a folder
-  //  if it mainly exists as a collection to contain sub-items
-  "items": [
-    {
-      // boolean value of whether or NOT it's a folder
-      "isFolder": false,
-      // icon image URL
-      "icon": "https://random-api.url.com/fileicon.jpg",
-      // name of the item
-      "name": "myfile.jpg",
-      // the mime type of the item. Only relevant if the item is NOT a folder
-      "mimeType": "image/jpg",
-      // the id (in string) of the item
-      "id": "uniqueitemid",
-      // thumbnail image URL. Only relevant if the item is NOT a folder
-      "thumbnail": "https://random-api.url.com/filethumbnail.jpg",
-      // for folders this is typically the value that will be passed as "directory" in the list(...) method.
-      // For files, this is the value that will be passed as id in the download(...) method.
-      "requestPath": "file-or-folder-requestpath",
-      // datetime string (in ISO 8601 format) of when this item was last modified
-      "modifiedDate": "2020-06-29T19:59:58Z",
-      // the size in bytes of the item. Only relevant if the item is NOT a folder
-      "size": 278940,
-      "custom": {
-        // an object that may contain some more custom fields that you may need to send to the client. Only add this object if you have a need for it.
-        "customData1": "the value",
-        "customData2": "the value"
-      }
-      // more items here
-    }
-  ],
-  // if the "items" list is paginated, this is the request path needed to fetch the next page.
-  "nextPagePath": "directory-name?cursor=cursor-to-next-page"
-}
-```
+Pass your own provider classes in the [`customProviders`](#customproviders)
+option. See the
+[custom Companion providers guide](/docs/guides/custom-companion-providers) for
+the provider interface and the matching client plugin.
 
 ### How to run Companion locally?
 
