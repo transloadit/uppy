@@ -1005,7 +1005,9 @@ Add an uploader function. `fn` gets called with a list of file IDs when an
 upload should start. Uploader functions should do the actual uploading work,
 such as creating and sending an XMLHttpRequest or calling into some upload
 service SDK. `fn` should return a Promise that resolves once all files have been
-uploaded.
+uploaded. It also has to emit the
+[uploader events](/docs/guides/building-plugins#uploader-events) so Uppy can
+track the upload.
 
 :::tip
 
