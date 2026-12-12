@@ -66,6 +66,10 @@ export default {
     resetSearch: 'Reset search',
     emptyFolderAdded: 'No files were added from empty folder',
     addedNumFiles: 'Added %{numFiles} file(s)',
+    filesAlreadyExist: {
+      0: 'Not adding %{smart_count} file because it already exists',
+      1: 'Not adding %{smart_count} files because they already exist',
+    },
     folderAlreadyAdded: 'The folder "%{folder}" was already added',
     folderAdded: {
       0: 'Added %{smart_count} file from %{folder}',

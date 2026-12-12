@@ -115,6 +115,10 @@ en_US.strings = {
   failedToFetch:
     'Companion failed to fetch this URL, please make sure it’s correct',
   failedToUpload: 'Failed to upload %{file}',
+  filesAlreadyExist: {
+    '0': 'Not adding %{smart_count} file because it already exists',
+    '1': 'Not adding %{smart_count} files because they already exist',
+  },
   filesUploadedOfTotal: {
     '0': '%{complete} of %{smart_count} file uploaded',
     '1': '%{complete} of %{smart_count} files uploaded',
