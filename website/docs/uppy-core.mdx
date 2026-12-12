@@ -702,8 +702,23 @@ Sometimes you might need to add a remote file to Uppy. This can be achieved by
 
 Sometimes you might need to mark some files as “already uploaded”, so that the
 user sees them, but they won’t actually be uploaded by Uppy. This can be
-achieved by
-[looping through files and setting `uploadComplete: true, uploadStarted: true` on them](https://github.com/transloadit/uppy/issues/1112#issuecomment-432339569)
+achieved by looping through the files and marking their upload as started and
+complete. `uploadStarted` is a timestamp, not a boolean:
+
+```js
+for (const file of uppy.getFiles()) {
+  uppy.setFileState(file.id, {
+    progress: {
+      ...file.progress,
+      uploadStarted: Date.now(),
+      uploadComplete: true,
+      complete: true,
+      bytesUploaded: file.progress.bytesTotal ?? 0,
+      percentage: 100,
+    },
+  })
+}
+```
 
 :::
 
