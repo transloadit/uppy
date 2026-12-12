@@ -310,12 +310,16 @@ tg_TJ.strings = {
   uploadComplete: 'Боргузорӣ анҷом ёфт',
   uploadFailed: 'Боргузорӣ ноком шуд',
   uploadFiles: 'Боргузории файлҳо',
+  uploadFolderLoading:
+    'Интизор шавед, то ҷузвдон пурра бор шавад, сипас боргузориро аз нав кӯшиш кунед',
   uploading: 'Боргузорӣ',
   uploadingXFiles: {
     '0': '%{smart_count} файл боргузорӣ шуда истодааст',
     '1': '%{smart_count} файл боргузорӣ шуда истодааст',
   },
   uploadPaused: 'Боргузорӣ таваққуф шуд',
+  uploadQueuedElsewhere:
+    'Аввал файлҳои дар навбатбударо боргузорӣ ё хориҷ кунед: онҳо ба ҷузвдони дигар мераванд',
   uploadStalled:
     'Боргузорӣ дар давоми %{seconds} сония пеш нарафтааст. Шояд онро аз нав кӯшиш кардан беҳтар бошад.',
   uploadXFiles: {
@@ -327,6 +331,7 @@ tg_TJ.strings = {
     '1': 'Боргузорӣ кардани +%{smart_count} файл',
   },
   webdavCannotConnect: 'Пайвастшавӣ ба сервер ғайриимкон аст',
+  webdavInvalidUrl: 'URL-и дурусти WebDAV-ро ворид кунед',
   xFilesSelected: {
     '0': '%{smart_count} файл интихоб шуд',
     '1': '%{smart_count} файл интихоб шуд',
