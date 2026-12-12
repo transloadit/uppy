@@ -36,10 +36,8 @@ hi_IN.strings = {
   authAborted: 'प्रमाणीकरण निरस्त किया गया',
   authenticate: 'कनेक्ट करें',
   authenticateWith: '%{pluginName} से कनेक्ट करें',
-  authenticateWithTitle:
-    'फ़ाइलें चुनने के लिए कृपया %{pluginName} से सत्यापित करें',
+  authenticateWithTitle: 'फ़ाइलें चुनने के लिए कृपया %{pluginName} से सत्यापित करें',
   back: 'वापस',
-  backToSearch: 'खोज पर वापस जाएं',
   browse: 'ब्राउज़ करें',
   browseFiles: 'फ़ाइलें ब्राउज़ करें',
   browseFolders: 'फ़ोल्डर ब्राउज़ करें',
@@ -97,8 +95,7 @@ hi_IN.strings = {
   dropPasteFolders: 'यहाँ फ़ाइलें ड्रॉप करें या %{browseFolders}',
   dropPasteImportBoth:
     'यहाँ फ़ाइलें ड्रॉप करें, %{browseFiles}, %{browseFolders} या यहाँ से आयात करें:',
-  dropPasteImportFiles:
-    'यहाँ फ़ाइलें ड्रॉप करें, %{browseFiles} या यहाँ से आयात करें:',
+  dropPasteImportFiles: 'यहाँ फ़ाइलें ड्रॉप करें, %{browseFiles} या यहाँ से आयात करें:',
   dropPasteImportFolders:
     'यहाँ फ़ाइलें ड्रॉप करें, %{browseFolders} या यहाँ से आयात करें:',
   editFile: 'फ़ाइल संपादित करें',
@@ -113,12 +110,10 @@ hi_IN.strings = {
   enterUrlToImport: 'फ़ाइल आयात करने के लिए URL दर्ज करें',
   error: 'त्रुटि',
   exceedsSize: '%{file} अधिकतम अनुमत आकार %{size} से अधिक है',
-  exceedsSize2: '%{backwardsCompat} %{size}',
   failedToAddFiles: 'फ़ाइलें जोड़ने में विफल',
   failedToFetch:
     'Companion इस URL को लाने में विफल रहा, कृपया सुनिश्चित करें कि यह सही है',
   failedToUpload: '%{file} अपलोड करने में विफल रहा',
-  fileSource: 'फ़ाइल स्रोत: %{name}',
   filesUploadedOfTotal: {
     '0': '%{smart_count} में से %{complete} फ़ाइल अपलोड की गई',
     '1': '%{smart_count} में से %{complete} फ़ाइलें अपलोड की गईं',
@@ -172,8 +167,7 @@ hi_IN.strings = {
   },
   move: 'ले जाएँ',
   moveSelected: 'ले जाएँ…',
-  moveSelectedPrompt:
-    'रूट फ़ोल्डर के सापेक्ष गंतव्य फ़ोल्डर (रूट फ़ोल्डर के लिए खाली छोड़ें):',
+  moveSelectedPrompt: 'रूट फ़ोल्डर के सापेक्ष गंतव्य फ़ोल्डर (रूट फ़ोल्डर के लिए खाली छोड़ें):',
   moveSelectedTitle: {
     '0': '%{smart_count} आइटम ले जाएँ',
     '1': '%{smart_count} आइटम ले जाएँ',
@@ -196,7 +190,6 @@ hi_IN.strings = {
   noFilesFound: 'यहाँ आपके पास कोई फ़ाइल या फ़ोल्डर नहीं है',
   noInternetConnection: 'इंटरनेट कनेक्शन नहीं',
   noMoreFilesAllowed: 'और फ़ाइलें नहीं जोड़ सकते',
-  noNewAlreadyUploading: 'नई फ़ाइलें नहीं जोड़ सकते: पहले से अपलोड कर रहे हैं',
   noSearchResults: 'दुर्भाग्य से, इस खोज के लिए कोई परिणाम नहीं मिला',
   openFolderNamed: 'फ़ोल्डर %{name} खोलें',
   pause: 'रोकें',
@@ -226,7 +219,6 @@ hi_IN.strings = {
   pluginWebdavInputLabel:
     'फ़ाइल के लिए WebDAV URL (उदा. ownCloud या Nextcloud से)',
   poweredBy: '%{uppy} द्वारा संचालित',
-  poweredBy2: '%{backwardsCompat} %{uppy}',
   processingXFiles: {
     '0': '%{smart_count} फ़ाइल प्रोसेस हो रही है',
     '1': '%{smart_count} फ़ाइलें प्रोसेस हो रही हैं',
@@ -259,8 +251,7 @@ hi_IN.strings = {
   revert: 'रीसेट करें',
   rotate: '90° घुमाएँ',
   s3AlreadyExists: 'उस नाम की एक फ़ाइल या फ़ोल्डर पहले से मौजूद है',
-  s3Conflict:
-    'ले जाते समय फ़ाइल बदल गई। फ़ोल्डर को रीफ़्रेश करें और पुनः प्रयास करें',
+  s3Conflict: 'ले जाते समय फ़ाइल बदल गई। फ़ोल्डर को रीफ़्रेश करें और पुनः प्रयास करें',
   s3DestinationMustBeFile: 'फ़ाइल का गंतव्य एक फ़ाइल पथ होना चाहिए',
   s3FileTooLargeToMove:
     '5 GB से बड़ी फ़ाइलों को यहाँ ले जाया या उनका नाम बदला नहीं जा सकता',
@@ -280,8 +271,6 @@ hi_IN.strings = {
   saveChanges: 'परिवर्तन सहेजें',
   search: 'खोजें',
   searchImages: 'छवियाँ खोजें',
-  selectAllFilesFromFolderNamed: 'फ़ोल्डर %{name} से सभी फ़ाइलें चुनें',
-  selectFileNamed: 'फ़ाइल %{name} चुनें',
   selectX: {
     '0': '%{smart_count} चुनें',
     '1': '%{smart_count} चुनें',
@@ -305,10 +294,7 @@ hi_IN.strings = {
   takePicture: 'एक तस्वीर लें',
   takePictureBtn: 'तस्वीर लें',
   takeScreenshot: 'स्क्रीनशॉट लें',
-  timedOut: 'अपलोड %{seconds} सेकंड के लिए अवरुद्ध हुआ, निरस्त कर रहा है।',
   unnamed: 'अनाम',
-  unselectAllFilesFromFolderNamed: 'फ़ोल्डर %{name} से सभी फ़ाइलों को अचयनित करें',
-  unselectFileNamed: 'फ़ाइल %{name} को अचयनित करें',
   upload: 'अपलोड',
   uploadComplete: 'अपलोड पूरा हुआ',
   uploadFailed: 'अपलोड विफल',
@@ -334,6 +320,7 @@ hi_IN.strings = {
     '1': '+%{smart_count} फ़ाइलें अपलोड करें',
   },
   webdavCannotConnect: 'सर्वर से कनेक्ट नहीं हो सका',
+  webdavInvalidUrl: 'एक मान्य WebDAV URL दर्ज करें',
   xFilesSelected: {
     '0': '%{smart_count} फ़ाइल चयनित',
     '1': '%{smart_count} फ़ाइलें चयनित',
