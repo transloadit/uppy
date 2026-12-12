@@ -267,6 +267,9 @@ options object you passed to `companion.app()`.
 
 :::
 
+For a NestJS app, see
+[Companion in a NestJS app](/docs/guides/nestjs-companion).
+
 ### Running many instances
 
 We recommend running at least two instances in production, so that if the
