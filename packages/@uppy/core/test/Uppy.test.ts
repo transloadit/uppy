@@ -1775,6 +1775,70 @@ describe('src/Core', () => {
         expect(firstResult!.failed).toEqual([])
       })
     })
+
+    describe('global error after retrying one file', () => {
+      // Fails each file as often as `failsLeft` says, then succeeds.
+      function setup() {
+        const core = new Core()
+        const failsLeft = new Map<string, number>()
+        core.addUploader((fileIDs) => {
+          for (const id of fileIDs) {
+            const left = failsLeft.get(id) ?? 0
+            failsLeft.set(id, left - 1)
+            if (left > 0) {
+              core.emit('upload-error', core.getFile(id), new Error('network'))
+            } else {
+              core.emit('upload-success', core.getFile(id), {
+                status: 200,
+                uploadURL: 'x',
+              })
+            }
+          }
+        })
+        const add = (name: string, fails: number) => {
+          const id = core.addFile({ name, data: new Blob([name]) })
+          failsLeft.set(id, fails)
+          return id
+        }
+        return { core, add }
+      }
+
+      it('keeps the error while another file still failed', async () => {
+        const { core, add } = setup()
+        const b = add('b.txt', 1)
+        add('c.txt', 1)
+        await core.upload()
+
+        await core.retryUpload(b)
+
+        expect(core.getState().error).toBe('Failed to upload c.txt network')
+      })
+
+      it('clears the error once no file failed', async () => {
+        const { core, add } = setup()
+        const b = add('b.txt', 1)
+        const c = add('c.txt', 1)
+        await core.upload()
+
+        await core.retryUpload(b)
+        await core.retryUpload(c)
+
+        expect(core.getState().error).toBe(null)
+      })
+
+      it('does not report an error while the retry runs', async () => {
+        const { core, add } = setup()
+        const b = add('b.txt', 1)
+        add('c.txt', 1)
+        await core.upload()
+
+        const errors: (string | null)[] = []
+        core.on('upload', () => errors.push(core.getState().error))
+        await core.retryUpload(b)
+
+        expect(errors).toEqual([null])
+      })
+    })
   })
 
   describe('restoring a file', () => {
