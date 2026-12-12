@@ -13,6 +13,8 @@ import Core from '../lib/index.js'
 import { debugLogger } from '../lib/loggers.js'
 import { RestrictionError } from '../lib/Restricter.js'
 import UIPlugin from '../lib/UIPlugin.js'
+import ErrorWithCause from '../lib/utils/ErrorWithCause.js'
+import NetworkError from '../lib/utils/NetworkError.js'
 import AcquirerPlugin1 from './mocks/acquirerPlugin1.js'
 import AcquirerPlugin2 from './mocks/acquirerPlugin2.js'
 // @ts-expect-error untyped
@@ -2655,6 +2657,83 @@ describe('src/Core', () => {
           type: 'error',
         },
       ])
+    })
+
+    it('should show a translated message for network errors', () => {
+      using core = new Core({
+        locale: {
+          strings: { networkError: 'translated network error' },
+          pluralize: () => 0,
+        },
+      })
+      core.setState({
+        files: {
+          // @ts-expect-error
+          fileId: {
+            id: 'fileId',
+            name: 'filename',
+          },
+        },
+      })
+      const error = new NetworkError(new Error('Failed to fetch'))
+      core.emit('upload-error', core.getFile('fileId'), error)
+      expect(core.getFile('fileId').error).toEqual('translated network error')
+      expect(core.getState().info).toEqual([
+        {
+          message: 'Failed to upload filename',
+          details: 'translated network error',
+          type: 'error',
+        },
+      ])
+      expect(error.message).toMatch(/network error/)
+    })
+
+    it('should keep the message of an error that wraps a network error', () => {
+      using core = new Core({
+        locale: {
+          strings: { networkError: 'translated network error' },
+          pluralize: () => 0,
+        },
+      })
+      core.setState({
+        files: {
+          // @ts-expect-error
+          fileId: {
+            id: 'fileId',
+            name: 'filename',
+          },
+        },
+      })
+      const error = new ErrorWithCause('Could not post https://example.com', {
+        cause: new NetworkError(new Error('Failed to fetch')),
+      })
+      core.emit('upload-error', core.getFile('fileId'), error)
+      expect(core.getFile('fileId').error).toEqual(
+        'Could not post https://example.com',
+      )
+    })
+
+    it('should translate a copied network error', () => {
+      using core = new Core({
+        locale: {
+          strings: { networkError: 'translated network error' },
+          pluralize: () => 0,
+        },
+      })
+      core.setState({
+        files: {
+          // @ts-expect-error
+          fileId: {
+            id: 'fileId',
+            name: 'filename',
+          },
+        },
+      })
+      // @uppy/transloadit re-emits errors copied onto a plain Error like this.
+      const networkError = new NetworkError(new Error('Failed to fetch'))
+      const error = Object.assign(new Error(networkError.message), networkError)
+      core.emit('upload-error', core.getFile('fileId'), error)
+      expect(core.getFile('fileId').error).toEqual('translated network error')
     })
 
     it('should reset the error state when receiving the upload event', () => {

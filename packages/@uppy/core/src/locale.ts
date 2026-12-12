@@ -32,6 +32,8 @@ export default {
     companionUnauthorizeHint:
       'To unauthorize to your %{provider} account, please go to %{url}',
     failedToUpload: 'Failed to upload %{file}',
+    networkError:
+      'This looks like a network error, the endpoint might be blocked by an internet provider or a firewall.',
     noInternetConnection: 'No Internet connection',
     connectedToInternet: 'Connected to the Internet',
     // Strings for remote providers

@@ -42,6 +42,7 @@ import DefaultStore from './store/index.js'
 import supportsUploadProgress from './supportsUploadProgress.js'
 import createEmitter from './utils/createEmitter.js'
 import {
+  ErrorWithCause,
   getErrorMessage,
   getFileNameAndExtension,
   getFileType,
@@ -928,6 +929,14 @@ export class Uppy<
     }
   }
 
+  // NetworkError's message is fixed English; its original stays in the logs.
+  // Errors that only wrap one (e.g. "Could not post <url>") keep their message.
+  #userFacingMessage(error: { message: string; isNetworkError?: boolean }) {
+    return error.isNetworkError && !(error instanceof ErrorWithCause)
+      ? this.i18n('networkError')
+      : error.message
+  }
+
   #informAndEmit(
     errors: {
       name: string
@@ -1743,7 +1752,7 @@ export class Uppy<
       file,
       response,
     ) => {
-      let errorMsg = error.message || 'Unknown error'
+      let errorMsg = this.#userFacingMessage(error) || 'Unknown error'
       if (error.details) {
         errorMsg += ` ${error.details}`
       }
@@ -1769,7 +1778,7 @@ export class Uppy<
           this.i18n('failedToUpload', { file: file?.name ?? '' }),
         ) as any // we may want a new custom error here
         newError.isUserFacing = true // todo maybe don't do this with all errors?
-        newError.details = error.message
+        newError.details = this.#userFacingMessage(error)
         if (error.details) {
           newError.details += ` ${error.details}`
         }
