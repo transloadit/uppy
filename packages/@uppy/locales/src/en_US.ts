@@ -285,6 +285,7 @@ en_US.strings = {
     '1': 'Select %{smart_count}',
   },
   sessionRestored: 'Session restored',
+  sharedWithMe: 'Shared with me',
   showErrorDetails: 'Show error details',
   signInWithGoogle: 'Sign in with Google',
   smartCdnUrlPrompt: 'Smart CDN URL:',

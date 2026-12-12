@@ -940,7 +940,14 @@ export default class ProviderView<M extends Meta, B extends Body> {
         this.plugin.setPluginState({ username })
 
         currentPagePath = nextPagePath
-        currentItems = currentItems.concat(items)
+        currentItems = currentItems.concat(
+          items.map((item) =>
+            // Companion names this virtual Google Drive folder in English.
+            this.provider.provider === 'drive' && item.id === 'shared-with-me'
+              ? { ...item, name: this.plugin.uppy.i18n('sharedWithMe') }
+              : item,
+          ),
+        )
         this.setLoading(
           this.plugin.uppy.i18n('loadedXFiles', {
             numFiles: currentItems.length,

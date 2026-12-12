@@ -39,6 +39,7 @@ export default {
     // Strings for remote providers
     noFilesFound: 'You have no files or folders here',
     noSearchResults: 'Unfortunately, there are no results for this search',
+    sharedWithMe: 'Shared with me',
     selectX: {
       0: 'Select %{smart_count}',
       1: 'Select %{smart_count}',
