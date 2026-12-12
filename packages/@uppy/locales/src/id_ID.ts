@@ -42,8 +42,12 @@ id_ID.strings = {
   browse: 'telusuri',
   browseFiles: 'telusuri berkas',
   browseFolders: 'telusuri folder',
+  bucketChanged:
+    'Sesi penyimpanan kini menampilkan bucket lain, sehingga folder dimuat ulang dan pilihan dikosongkan. Pilih ulang berkas.',
   cancel: 'Batal',
+  cancelAllUploads: 'Batalkan semua unggahan',
   cancelUpload: 'Batalkan unggahan',
+  cancelUploadWithFilename: 'Batalkan unggahan %{file}',
   closeModal: 'Tutup Modal',
   companionError: 'Koneksi ke Companion gagal',
   companionUnauthorizeHint:
@@ -195,8 +199,10 @@ id_ID.strings = {
   noSearchResults: 'Sayangnya, tidak ada hasil untuk pencarian ini',
   openFolderNamed: 'Buka folder %{name}',
   pause: 'Jeda',
+  pauseAllUploads: 'Jeda semua unggahan',
   paused: 'Dijeda',
   pauseUpload: 'Jeda unggahan',
+  pauseUploadWithFilename: 'Jeda unggahan %{file}',
   pickFiles: 'Pilih berkas',
   pickPhotos: 'Pilih foto',
   pleaseWait: 'Mohon tunggu',
@@ -235,6 +241,7 @@ id_ID.strings = {
     '1': 'Kami tidak dapat memulihkan %{smart_count} berkas sepenuhnya. Mohon pilih ulang berkas-berkas tersebut dan lanjutkan unggahan.',
   },
   removeFile: 'Hapus berkas',
+  removeFileWithFilename: 'Hapus berkas %{file}',
   renameOrMove: 'Ubah nama atau pindahkan…',
   renameOrMovePrompt: 'Nama baru, atau jalur relatif terhadap folder root:',
   renameOrMoveTitle: 'Ubah nama atau pindahkan "%{name}"',
@@ -242,7 +249,9 @@ id_ID.strings = {
   resetFilter: 'Setel ulang penyaring',
   resetSearch: 'Setel ulang pencarian',
   resume: 'Lanjutkan',
+  resumeAllUploads: 'Lanjutkan semua unggahan',
   resumeUpload: 'Lanjutkan unggahan',
+  resumeUploadWithFilename: 'Lanjutkan unggahan %{file}',
   retry: 'Coba lagi',
   retryUpload: 'Coba unggah lagi',
   revert: 'Setel ulang',
@@ -298,12 +307,16 @@ id_ID.strings = {
   uploadComplete: 'Unggahan selesai',
   uploadFailed: 'Unggahan gagal',
   uploadFiles: 'Unggah berkas',
+  uploadFolderLoading:
+    'Tunggu hingga folder selesai dimuat, lalu coba unggah lagi',
   uploading: 'Mengunggah',
   uploadingXFiles: {
     '0': 'Mengunggah %{smart_count} berkas',
     '1': 'Mengunggah %{smart_count} berkas',
   },
   uploadPaused: 'Unggahan dijeda',
+  uploadQueuedElsewhere:
+    'Unggah atau hapus dulu berkas dalam antrean: berkas tersebut ditujukan ke folder lain',
   uploadStalled:
     'Unggahan tidak mengalami kemajuan selama %{seconds} detik. Anda mungkin perlu mencobanya lagi.',
   uploadXFiles: {
@@ -315,6 +328,7 @@ id_ID.strings = {
     '1': 'Unggah +%{smart_count} berkas',
   },
   webdavCannotConnect: 'Tidak dapat terhubung ke server',
+  webdavInvalidUrl: 'Masukkan URL WebDAV yang valid',
   xFilesSelected: {
     '0': '%{smart_count} berkas terpilih',
     '1': '%{smart_count} berkas terpilih',
