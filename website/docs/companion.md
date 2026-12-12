@@ -1004,6 +1004,68 @@ a token over the WebSocket, and Companion falls back to sending it with
 `window.opener.postMessage` from the OAuth callback page. An Uppy 6 client needs
 Companion 7, so upgrade Companion first.
 
+### How do I restrict who can use Companion?
+
+Companion does not know who the users of your app are. Anyone who can reach it
+can sign in to their own provider accounts through it and send files to the
+destinations you allow. These options limit what it does:
+
+- [`uploadUrls`](#uploadurls) limits where Companion may upload to, and
+  [`s3.bucket`](#s3bucket-companion_aws_bucket) where its S3 signing can write.
+- [`corsOrigins`](#corsorigins-required) limits which websites can use Companion
+  from a browser. It does not stop scripts outside a browser, which can send any
+  `Origin` header.
+- [`enableUrlEndpoint`](#enableurlendpoint-companion_enable_url_endpoint) and
+  [`enableGooglePickerEndpoint`](#enablegooglepickerendpoint-companion_enable_google_picker_endpoint)
+  are off by default; leave them off unless you use them.
+- [`maxFileSize`](#maxfilesize-companion_max_file_size) caps the size of a
+  single file that Companion uploads. Files the browser sends straight to S3
+  with signatures from `/s3` don’t pass through Companion; limit those with
+  [`s3.conditions`](#s3conditions).
+- [`uploadHeaders`](#uploadheaders-companion_upload_headers) adds fixed headers
+  to every upload, so your upload server can reject uploads that did not come
+  through your Companion.
+
+To allow only your logged-in users, run Companion in
+[Express middleware mode](#express-middleware-mode) and put your own
+authentication middleware in front of it. (In standalone mode, put a reverse
+proxy that checks authentication in front of it instead.) Let `OPTIONS`
+requests through: browsers send CORS preflights without your headers or
+cookies, and Companion answers them itself. Of custom headers, Companion’s CORS
+setup only allows `Authorization`, `uppy-auth-token` and
+`uppy-credentials-params`. What the middleware can check depends on the
+request:
+
+- Requests Uppy makes with `fetch` carry the
+  [`companionHeaders`](/docs/google-drive#companionheaders) you set on the
+  provider plugin, for example `{ Authorization: 'Bearer <token>' }`, and your
+  cookies for the Companion domain when `companionCookiesRule` is `'include'`.
+  These requests list folders and start uploads.
+- The S3 requests from [`@uppy/aws-s3`](/docs/aws-s3) in Companion mode
+  (`companionEndpoint`) carry neither custom headers nor cookies, so
+  authentication middleware that requires them also blocks S3 signing.
+- The OAuth routes are browser navigations in a popup, so they carry cookies but
+  not `companionHeaders`, and the provider redirects to the callback. These are
+  `/:provider/connect`, `/:provider/redirect`, `/:provider/callback`,
+  `/:provider/send-token`, and Grant’s `/connect/:oauthProvider/*` (Grant uses
+  its own names, such as `googledrive` for `drive`). Check a cookie on them or let them through: they sign a user
+  in to their own provider account but do not upload anything.
+- Thumbnails (`/:provider/thumbnail/:id`) are loaded as images, so they also
+  carry only cookies.
+- `/health`, `/metrics` (when enabled), and Zoom’s
+  `/zoom/deauthorization/callback` are called by other servers, not by Uppy.
+- The WebSocket server from `companion.socket()` listens on your HTTP server,
+  not in Express, so Express middleware does not see it. Its connections are
+  for logins and uploads that an HTTP request already started: a client that
+  has the token of one can follow it and pause, resume, or cancel it.
+
+Your middleware can also attach the user to `req`, and
+[`s3.getKey`](#s3getkey-filename-metadata-req-) can use it to upload each user’s
+files under their own prefix. To have your upload server check the user, set
+`headers` on the uploader plugin (for example [Tus](/docs/tus) or
+[XHR Upload](/docs/xhr-upload)): Companion passes them on to the upload
+destination for remote files, unless `uploadHeaders` sets the same header.
+
 ### How to use provider redirect URIs?
 
 When generating your provider API keys on their corresponding developer
