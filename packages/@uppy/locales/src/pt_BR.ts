@@ -146,7 +146,7 @@ pt_BR.strings = {
   importFiles: 'Importar arquivos de:',
   importFrom: 'Importar de %{name}',
   inferiorSize:
-    'Este arquivo é menor que o tamanho máximo permitido de %{size}',
+    'Este arquivo é menor que o tamanho mínimo permitido de %{size}',
   itemActionsNamed: 'Ações para %{name}',
   itemDeleted: 'Excluído: "%{name}"',
   itemMoved: 'Movido para "%{path}"',
