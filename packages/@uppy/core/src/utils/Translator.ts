@@ -177,7 +177,11 @@ export default class Translator {
     if (hasPluralForms) {
       if (options && typeof options.smart_count !== 'undefined') {
         const plural = this.locale.pluralize(options.smart_count)
-        return interpolate(string[plural], options)
+        // A locale with more plural forms than the string it fell back to (for
+        // example a Russian locale missing a key that only en_US has) asks for
+        // a form that doesn't exist: use the last one rather than nothing.
+        const forms = Object.values(string)
+        return interpolate(string[plural] ?? forms[forms.length - 1], options)
       }
       throw new Error(
         'Attempted to use a string with plural forms, but no value was given for %{smart_count}',

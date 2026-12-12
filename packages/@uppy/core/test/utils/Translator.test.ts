@@ -136,6 +136,25 @@ describe('Translator', () => {
       )
     })
 
+    it('should use the last plural form when the locale asks for one the string lacks', () => {
+      // Russian has three forms; a key it lacks falls back to English's two.
+      const translator = new Translator([
+        english,
+        { strings: russian.strings, pluralize: russian.pluralize },
+      ])
+      const { filesChosen: _, ...withoutKey } = russian.strings
+      const fallback = new Translator([
+        english,
+        { strings: withoutKey, pluralize: russian.pluralize },
+      ])
+      expect(translator.translate('filesChosen', { smart_count: 5 })).toEqual(
+        'Выбрано 5 файлов',
+      )
+      expect(fallback.translate('filesChosen', { smart_count: 5 })).toEqual(
+        '5 files selected',
+      )
+    })
+
     it('should support strings without plural forms', () => {
       const translator = new Translator({
         strings: {
