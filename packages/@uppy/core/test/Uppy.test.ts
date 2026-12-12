@@ -1781,7 +1781,7 @@ describe('src/Core', () => {
       function setup() {
         const core = new Core()
         const failsLeft = new Map<string, number>()
-        core.addUploader(async (fileIDs) => {
+        core.addUploader((fileIDs) => {
           for (const id of fileIDs) {
             const left = failsLeft.get(id) ?? 0
             failsLeft.set(id, left - 1)
