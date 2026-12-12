@@ -131,7 +131,10 @@ const config = {
         sitemap: { lastmod: 'datetime' },
         docs: {
           breadcrumbs: false,
-          remarkPlugins: [require('./src/remark/comparison-icons.cjs')],
+          remarkPlugins: [
+            require('./src/remark/comparison-icons.cjs'),
+            require('./src/remark/options-toc.cjs'),
+          ],
           sidebarPath: require.resolve('./sidebars.js'),
           editUrl: 'https://github.com/transloadit/uppy/blob/main/website/',
         },
