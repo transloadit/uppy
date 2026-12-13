@@ -1,5 +1,7 @@
 ---
 sidebar_position: 4
+# The s3 and server options have sub-options (h5).
+toc_max_heading_level: 5
 ---
 
 # Companion
@@ -513,7 +515,7 @@ Configuration options for the underlying server.
 | `path` `COMPANION_PATH`                  | `String`          | The server path to where the Companion app is sitting. For instance, if Companion is at `example.com/companion`, then the path would be `/companion`).                                                                                                                                                                                                                                                                                       |
 | `implicitPath` `COMPANION_IMPLICIT_PATH` | `String`          | If the URL’s path in your reverse proxy is different from your Companion path in your express app, then you need to set this path as `implicitPath`. For instance, if your Companion URL is `example.com/mypath/companion`. Where the path `/mypath` is defined in your NGINX server, while `/companion` is set in your express app. Then you need to set the option `implicitPath` to `/mypath`, and set the `path` option to `/companion`. |
 
-##### `server`.`validHosts` `COMPANION_DOMAINS`
+##### `server.validHosts` `COMPANION_DOMAINS`
 
 If you are setting an `oauthDomain`, you need to specify this option, so the
 oauth handler can validate the host of the Uppy instance requesting the
@@ -675,7 +677,7 @@ takes one argument which is an object with the following properties:
 - `req`, Express.js `Request` object. Do not use any Companion internals from
   the req object, as these might change in any minor version of Companion.
 
-#### `s3.forcePathStyle` `COMPANION_AWS_FORCE_PATH_STYLE`
+##### `s3.forcePathStyle` `COMPANION_AWS_FORCE_PATH_STYLE`
 
 This adds support for setting the S3 client’s `forcePathStyle` option. That is
 necessary to use Uppy/Companion alongside localstack in development
@@ -773,22 +775,22 @@ Other conditions are not applied to multipart uploads. Credentials from
 `/s3/sts`, and files that Companion uploads to S3 itself (from providers and
 URLs), ignore all conditions. **Default**: `[]`.
 
-#### `COMPANION_AWS_USE_ACCELERATE_ENDPOINT`
+##### `s3.useAccelerateEndpoint` `COMPANION_AWS_USE_ACCELERATE_ENDPOINT`
 
 Enable S3
-[Transfer Acceleration](https://docs.aws.amazon.com/AmazonS3/latest/userguide/transfer-acceleration.html).
-This is a standalone-only option.
+[Transfer Acceleration](https://docs.aws.amazon.com/AmazonS3/latest/userguide/transfer-acceleration.html)
+(`boolean`, default: `false`).
 
-#### `COMPANION_AWS_EXPIRES`
+##### `s3.expires` `COMPANION_AWS_EXPIRES`
 
 Set `X-Amz-Expires` query parameter in the presigned urls (in seconds, default:
-300\). This is a standalone-only option.
+800\).
 
-#### `COMPANION_AWS_ACL`
+##### `s3.acl` `COMPANION_AWS_ACL`
 
 Set a
 [Canned ACL](https://docs.aws.amazon.com/AmazonS3/latest/dev/acl-overview.html#canned-acl)
-for uploaded objects. This is a standalone-only option.
+for uploaded objects (`string`, default: none).
 
 #### `customProviders`
 
