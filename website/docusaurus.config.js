@@ -207,6 +207,8 @@ const config = {
   themeConfig:
     /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
     ({
+      // List options (h4) in the "On this page" sidebar, not only sections.
+      tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 4 },
       image: 'img/og_image.jpg',
       metadata: [
         { property: 'og:type', content: 'website' },

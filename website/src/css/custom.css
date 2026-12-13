@@ -916,6 +916,50 @@ div[data-uppy-element='dropzone'] p {
   font-weight: 600;
 }
 
+/* Options, Methods and Events entries fold their h4 entries away
+   (src/theme/TOCItems/Tree.tsx). Same stroked chevron as the docs sidebar. */
+.docs-wrapper .toc-group__row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.docs-wrapper .toc-group__row > a {
+  flex: 1;
+  min-width: 0;
+}
+
+.docs-wrapper .toc-group__toggle {
+  /* Heavier than the sidebar's chevron: here it is the only sign the entry
+     opens, so it has to read at a glance. */
+  --toc-group-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5 10.5 8 6 12.5'/%3E%3C/svg%3E");
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--u-ink-700);
+}
+
+.docs-wrapper .toc-group__toggle::before {
+  content: '';
+  width: 0.8125rem;
+  height: 0.8125rem;
+  background: currentColor;
+  opacity: 0.8;
+  -webkit-mask: var(--toc-group-chevron) center / contain no-repeat;
+  mask: var(--toc-group-chevron) center / contain no-repeat;
+  transition: transform 150ms ease;
+}
+
+.docs-wrapper .toc-group__toggle:hover::before {
+  opacity: 1;
+}
+
+.docs-wrapper .toc-group__toggle[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+
 /* ----- "On this page", mobile -----
    Docusaurus ships this as a grey block with the same heavy filled caret the
    sidebar used. Given a card and the stroked chevron it matches the rest of the
