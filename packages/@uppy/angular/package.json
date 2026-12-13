@@ -52,12 +52,12 @@
     "@angular/core": "^22.3.0",
     "@angular/platform-browser": "^22.3.0",
     "@uppy-dev/tsconfig": "workspace:^",
-    "@vitest/browser-playwright": "^5.1.1",
+    "@vitest/browser-playwright": "^5.1.2",
     "ng-packagr": "^22.3.0",
-    "playwright": "1.65.1",
+    "playwright": "1.65.2",
     "rxjs": "~7.8.0",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "sideEffects": false
 }
