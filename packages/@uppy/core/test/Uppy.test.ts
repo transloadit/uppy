@@ -3003,6 +3003,41 @@ describe('src/Core', () => {
       expect(core.i18n('failedToAddFiles')).toBe('Failed to add files')
       expect(logger.error).not.toHaveBeenCalled()
     })
+
+    it('gives plugins the English plural form for untranslated core strings', () => {
+      // Russian has three forms: 21 takes the first one, English the second.
+      const ruPluralize = (n: number) => {
+        if (n % 10 === 1 && n % 100 !== 11) return 0
+        if ([2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100))
+          return 1
+        return 2
+      }
+      using core = new Core({
+        locale: {
+          strings: { files: { 0: '%{smart_count} файл', 1: 'x', 2: 'y' } },
+          pluralize: ruPluralize,
+        },
+      })
+      class TestPlugin<M extends Meta, B extends Body> extends BasePlugin<
+        PluginOpts,
+        M,
+        B
+      > {
+        constructor(uppy: Core<M, B>) {
+          super(uppy, {})
+          this.id = 'TestPlugin'
+          this.type = 'acquirer'
+          this.i18nInit()
+        }
+      }
+      core.use(TestPlugin)
+      const plugin = core.getPlugin('TestPlugin')!
+
+      expect(plugin.i18n('youCanOnlyUploadX', { smart_count: 21 })).toBe(
+        'You can only upload 21 files',
+      )
+      expect(plugin.i18n('files', { smart_count: 21 })).toBe('21 файл')
+    })
   })
 
   describe('default restrictions', () => {

@@ -103,6 +103,46 @@ describe('Transloadit', () => {
     )
   })
 
+  it.each([
+    [
+      'uses the plugin locale for the network error',
+      new NetworkError(new Error('Failed to fetch')),
+      'plugin network error',
+    ],
+    [
+      'keeps a network error message that was customized',
+      Object.assign(new Error('Proxy refused the request'), {
+        isNetworkError: true,
+      }),
+      'Proxy refused the request',
+    ],
+  ])('%s', async (_, error, expected) => {
+    using uppy = new Core({
+      locale: {
+        strings: { networkError: 'core network error' },
+        pluralize: () => 0,
+      },
+    })
+    uppy.use(Transloadit, {
+      assemblyOptions: {
+        params: {
+          auth: { key: 'some auth key string' },
+          template_id: 'some template id string',
+        },
+      },
+      locale: { strings: { networkError: 'plugin network error' } },
+    })
+
+    uppy.getPlugin('Transloadit').client.createAssembly = () =>
+      Promise.reject(error)
+
+    uppy.addFile({ source: 'test', name: 'abc', data: new Uint8Array(100) })
+
+    await expect(uppy.upload()).rejects.toThrow(
+      `Transloadit: Could not create Assembly: ${expected}`,
+    )
+  })
+
   it('should complete when resuming after pause', async () => {
     const assemblyStatusBase = {
       assembly_id: 'test-assembly-id',
