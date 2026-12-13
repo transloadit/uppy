@@ -1045,8 +1045,11 @@ request:
   cookies for the Companion domain when `companionCookiesRule` is `'include'`.
   These requests list folders and start uploads.
 - The S3 requests from [`@uppy/aws-s3`](/docs/aws-s3) in Companion mode
-  (`companionEndpoint`) carry neither custom headers nor cookies, so
-  authentication middleware that requires them also blocks S3 signing.
+  (`companionEndpoint`) carry no custom headers. They are sent without
+  credentials, so they carry your cookies only when Companion is on the same
+  origin as your app (for example mounted at `/companion`). If Companion is on
+  another origin, middleware that requires a cookie or header also blocks S3
+  signing.
 - The OAuth routes are browser navigations in a popup, so they carry cookies but
   not `companionHeaders`, and the provider redirects to the callback. These are
   `/:provider/connect`, `/:provider/redirect`, `/:provider/callback`,
@@ -1064,7 +1067,10 @@ request:
 
 Your middleware can also attach the user to `req`, and
 [`s3.getKey`](#s3getkey-filename-metadata-req-) can use it to upload each user’s
-files under their own prefix. To have your upload server check the user, set
+files under their own prefix. Companion also serves `/s3/sts`, which hands out
+temporary credentials that can write anywhere in `s3.bucket` and ignore
+`s3.getKey` and `s3.conditions`. Uppy doesn’t use it, so block it in your
+middleware if you rely on per-user prefixes or size limits. To have your upload server check the user, set
 `headers` on the uploader plugin (for example [Tus](/docs/tus) or
 [XHR Upload](/docs/xhr-upload)): Companion passes them on to the upload
 destination for remote files, unless `uploadHeaders` sets the same header.
