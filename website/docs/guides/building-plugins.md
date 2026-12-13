@@ -285,15 +285,20 @@ class MyUploader extends BasePlugin {
           onProgress,
           signal: controller.signal,
         })
-        this.uppy.emit('upload-success', this.uppy.getFile(id), {
-          status: 200,
-          body: result,
-          uploadURL: result.url,
-        })
+        // The file may have been removed just as the upload finished.
+        const file = this.uppy.getFile(id)
+        if (file && !controller.signal.aborted) {
+          this.uppy.emit('upload-success', file, {
+            status: 200,
+            body: result,
+            uploadURL: result.url,
+          })
+        }
       } catch (err) {
         // A cancelled file is gone: don't report it as failed.
-        if (!controller.signal.aborted) {
-          this.uppy.emit('upload-error', this.uppy.getFile(id), err)
+        const file = this.uppy.getFile(id)
+        if (file && !controller.signal.aborted) {
+          this.uppy.emit('upload-error', file, err)
         }
       } finally {
         this.uppy.off('file-removed', onRemoved)

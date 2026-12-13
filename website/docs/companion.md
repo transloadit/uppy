@@ -1070,8 +1070,9 @@ Your middleware can also attach the user to `req`, and
 [`s3.getKey`](#s3getkey-filename-metadata-req-) can use it to upload each user’s
 files under their own prefix. Companion also serves `/s3/sts`, which hands out
 temporary credentials that can write anywhere in `s3.bucket` and ignore
-`s3.getKey` and `s3.conditions`. Uppy doesn’t use it, so block it in your
-middleware if you rely on per-user prefixes or size limits. To have your upload server check the user, set
+`s3.getKey` and `s3.conditions`. `@uppy/aws-s3` with `companionEndpoint`
+doesn’t use it (only a `getCredentials()` you write yourself would), so block
+it in your middleware if you rely on per-user prefixes or size limits. To have your upload server check the user, set
 `headers` on the uploader plugin (for example [Tus](/docs/tus) or
 [XHR Upload](/docs/xhr-upload)): Companion passes them on to the upload
 destination for remote files, unless `uploadHeaders` sets the same header.

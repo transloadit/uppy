@@ -17,8 +17,11 @@ async function unsplash(path: string, accessToken: string) {
   })
   // These errors make Companion answer with a useful status instead of a 500.
   // A 401 tells the client to ask the user to sign in again.
-  if (resp.status === 401) throw new errors.ProviderAuthError()
-  if (!resp.ok) throw new errors.ProviderApiError(resp.statusText, resp.status)
+  if (!resp.ok) {
+    await resp.body?.cancel()
+    if (resp.status === 401) throw new errors.ProviderAuthError()
+    throw new errors.ProviderApiError(resp.statusText, resp.status)
+  }
   return resp.json() as Promise<any>
 }
 
