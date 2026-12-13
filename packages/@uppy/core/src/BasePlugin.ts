@@ -91,9 +91,12 @@ export default class BasePlugin<
   }
 
   i18nInit(): void {
+    // Uppy's layers, not the merged uppy.locale, so each string keeps the
+    // plural rule of the locale it came from.
     const translator = new Translator([
       this.defaultLocale,
-      this.uppy.locale,
+      this.uppy.defaultLocale,
+      this.uppy.opts.locale,
       this.opts.locale,
     ])
     this.i18n = translator.translate.bind(translator)

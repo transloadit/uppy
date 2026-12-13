@@ -33,10 +33,10 @@
   "devDependencies": {
     "@uppy-dev/tsconfig": "workspace:^",
     "@uppy/core": "workspace:^",
-    "@vitest/browser-playwright": "^5.1.1",
-    "playwright": "1.65.1",
+    "@vitest/browser-playwright": "^5.1.2",
+    "playwright": "1.65.2",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1",
+    "vitest": "^5.1.2",
     "vitest-browser-vue": "^3.1.0",
     "vue": "^3.5.43"
   },

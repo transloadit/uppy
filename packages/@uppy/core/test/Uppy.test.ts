@@ -13,6 +13,8 @@ import Core from '../lib/index.js'
 import { debugLogger } from '../lib/loggers.js'
 import { RestrictionError } from '../lib/Restricter.js'
 import UIPlugin from '../lib/UIPlugin.js'
+import ErrorWithCause from '../lib/utils/ErrorWithCause.js'
+import NetworkError from '../lib/utils/NetworkError.js'
 import AcquirerPlugin1 from './mocks/acquirerPlugin1.js'
 import AcquirerPlugin2 from './mocks/acquirerPlugin2.js'
 // @ts-expect-error untyped
@@ -2657,6 +2659,108 @@ describe('src/Core', () => {
       ])
     })
 
+    it('should show a translated message for network errors', () => {
+      using core = new Core({
+        locale: {
+          strings: { networkError: 'translated network error' },
+          pluralize: () => 0,
+        },
+      })
+      core.setState({
+        files: {
+          // @ts-expect-error
+          fileId: {
+            id: 'fileId',
+            name: 'filename',
+          },
+        },
+      })
+      const error = new NetworkError(new Error('Failed to fetch'))
+      core.emit('upload-error', core.getFile('fileId'), error)
+      expect(core.getFile('fileId').error).toEqual('translated network error')
+      expect(core.getState().info).toEqual([
+        {
+          message: 'Failed to upload filename',
+          details: 'translated network error',
+          type: 'error',
+        },
+      ])
+      expect(error.message).toMatch(/network error/)
+    })
+
+    it('should keep the message of an error that wraps a network error', () => {
+      using core = new Core({
+        locale: {
+          strings: { networkError: 'translated network error' },
+          pluralize: () => 0,
+        },
+      })
+      core.setState({
+        files: {
+          // @ts-expect-error
+          fileId: {
+            id: 'fileId',
+            name: 'filename',
+          },
+        },
+      })
+      const error = new ErrorWithCause('Could not post https://example.com', {
+        cause: new NetworkError(new Error('Failed to fetch')),
+      })
+      core.emit('upload-error', core.getFile('fileId'), error)
+      expect(core.getFile('fileId').error).toEqual(
+        'Could not post https://example.com',
+      )
+    })
+
+    it('should translate a copied network error', () => {
+      using core = new Core({
+        locale: {
+          strings: { networkError: 'translated network error' },
+          pluralize: () => 0,
+        },
+      })
+      core.setState({
+        files: {
+          // @ts-expect-error
+          fileId: {
+            id: 'fileId',
+            name: 'filename',
+          },
+        },
+      })
+      // @uppy/transloadit re-emits errors copied onto a plain Error like this.
+      const networkError = new NetworkError(new Error('Failed to fetch'))
+      const error = Object.assign(new Error(networkError.message), networkError)
+      core.emit('upload-error', core.getFile('fileId'), error)
+      expect(core.getFile('fileId').error).toEqual('translated network error')
+    })
+
+    it('should keep a network error message that was customized', () => {
+      using core = new Core({
+        locale: {
+          strings: { networkError: 'translated network error' },
+          pluralize: () => 0,
+        },
+      })
+      core.setState({
+        files: {
+          // @ts-expect-error
+          fileId: {
+            id: 'fileId',
+            name: 'filename',
+          },
+        },
+      })
+      // As a Tus onError callback can do before the error is emitted.
+      const error = new NetworkError(new Error('Failed to fetch'))
+      error.message = 'Reconnect to the company VPN and retry'
+      core.emit('upload-error', core.getFile('fileId'), error)
+      expect(core.getFile('fileId').error).toEqual(
+        'Reconnect to the company VPN and retry',
+      )
+    })
+
     it('should reset the error state when receiving the upload event', () => {
       using core = new Core()
       // @ts-expect-error test does not care about missing properties
@@ -2898,6 +3002,41 @@ describe('src/Core', () => {
       // Used by the Google Picker when adding the picked files fails
       expect(core.i18n('failedToAddFiles')).toBe('Failed to add files')
       expect(logger.error).not.toHaveBeenCalled()
+    })
+
+    it('gives plugins the English plural form for untranslated core strings', () => {
+      // Russian has three forms: 21 takes the first one, English the second.
+      const ruPluralize = (n: number) => {
+        if (n % 10 === 1 && n % 100 !== 11) return 0
+        if ([2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100))
+          return 1
+        return 2
+      }
+      using core = new Core({
+        locale: {
+          strings: { files: { 0: '%{smart_count} файл', 1: 'x', 2: 'y' } },
+          pluralize: ruPluralize,
+        },
+      })
+      class TestPlugin<M extends Meta, B extends Body> extends BasePlugin<
+        PluginOpts,
+        M,
+        B
+      > {
+        constructor(uppy: Core<M, B>) {
+          super(uppy, {})
+          this.id = 'TestPlugin'
+          this.type = 'acquirer'
+          this.i18nInit()
+        }
+      }
+      core.use(TestPlugin)
+      const plugin = core.getPlugin('TestPlugin')!
+
+      expect(plugin.i18n('youCanOnlyUploadX', { smart_count: 21 })).toBe(
+        'You can only upload 21 files',
+      )
+      expect(plugin.i18n('files', { smart_count: 21 })).toBe('21 файл')
     })
   })
 
