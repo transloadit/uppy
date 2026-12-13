@@ -22,7 +22,7 @@ eu_ES.strings = {
   addMore: 'Gehitu gehiago',
   addMoreFiles: 'Gehitu fitxategi gehiago',
   aggregateExceedsSize:
-    '%{size} fitxategi hautatu dituzu, baina gehienezko tamaina %{sizeAllowed} da',
+    '%{size} tamainako fitxategiak hautatu dituzu, baina gehienezko tamaina %{sizeAllowed} da',
   allFilesFromFolderNamed: '%{name} karpetako fitxategi guztiak',
   allowAccessDescription:
     'Kamerarekin argazkiak ateratzeko edo bideoak grabatzeko, eman kamera erabiltzeko baimena webgune honi.',
