@@ -986,6 +986,9 @@ div[data-uppy-element='dropzone'] p {
 .docs-wrapper .options-index__list {
   columns: 11rem auto;
   column-gap: 1.5rem;
+}
+
+.docs-wrapper .options-index__list ul {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -994,6 +997,55 @@ div[data-uppy-element='dropzone'] p {
 .docs-wrapper .options-index__list li {
   margin: 0;
   break-inside: avoid;
+}
+
+/* Sub-options (Companion's `s3.*`, `server.*`) hang under their parent. */
+.docs-wrapper .options-index__list li ul {
+  margin: 0.125rem 0 0.25rem 0.25rem;
+  padding-left: 0.625rem;
+  border-left: 1px solid var(--u-line-strong);
+}
+
+/* The button only exists for phones; see the media query below. */
+.docs-wrapper .options-index__toggle {
+  display: none;
+}
+
+@media (max-width: 576px) {
+  .docs-wrapper p.options-index__count {
+    display: none;
+  }
+
+  .docs-wrapper .options-index__toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 2.75rem;
+    margin: -0.5rem 0;
+  }
+
+  .docs-wrapper .options-index__toggle::after {
+    content: '';
+    width: 0.8125rem;
+    height: 0.8125rem;
+    background: currentColor;
+    -webkit-mask: var(--u-chevron-right) center / contain no-repeat;
+    mask: var(--u-chevron-right) center / contain no-repeat;
+    transition: transform 150ms ease;
+  }
+
+  .docs-wrapper .options-index--open .options-index__toggle {
+    margin-bottom: 0.25rem;
+  }
+
+  .docs-wrapper .options-index--open .options-index__toggle::after {
+    transform: rotate(90deg);
+  }
+
+  .docs-wrapper .options-index:not(.options-index--open) .options-index__list {
+    display: none;
+  }
 }
 
 .docs-wrapper .options-index__list a {
