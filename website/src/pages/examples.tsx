@@ -293,7 +293,7 @@ const Uppy = ({ state, locale }: UppyProps) => {
         disabled={state.disabled}
         note={
           state.restrictions
-            ? 'Images and video only, 2–3 files, up to 1 MB'
+            ? 'Images and video only, 2 to 3 files, up to 1 MB'
             : null
         }
         metaFields={
@@ -329,7 +329,7 @@ export default function Examples() {
           folder for many more examples.
         </Admonition>
         <Admonition type="tip" title="Process uploads with Transloadit">
-          Use the canonical{' '}
+          Follow the{' '}
           <Link to="/docs/guides/uppy-transloadit">
             Uppy + Transloadit framework guide
           </Link>{' '}
@@ -346,8 +346,8 @@ export default function Examples() {
             the styles or compose them together with your own components.
           </li>
           <li>
-            <b>Hooks.</b> Attach our logic to your own components, no
-            restrictions, create a tailor-made UI.
+            <b>Hooks.</b> Attach Uppy’s logic to your own components and build
+            whatever UI you need.
           </li>
         </ul>
         <div className={styles['dashboard-docs-stackblitz']}>
@@ -366,16 +366,16 @@ export default function Examples() {
           </p>
         </div>
         <p>
-          Dashboard is the full-featured UI for Uppy that shows nice file
-          previews and upload progress, lets you edit metadata, and unites
-          acquire plugins, such as Google Drive and Webcam, under one roof.
+          Dashboard is Uppy’s full-featured UI. It shows file previews and
+          upload progress, lets you edit metadata, and puts acquire plugins such
+          as Google Drive and Webcam in one place.
         </p>
         <BrowserOnly>{() => <DashboardExample />}</BrowserOnly>
         <section>
           <Heading as="h2" id="headless-components-and-hooks">
             Headless components and hooks
           </Heading>
-          <p>For when you want a more custom, flexible UI.</p>
+          <p>Use these when you want a more custom, flexible UI.</p>
 
           <ExampleLinks entries={examples.headless} />
           <HeadlessExampleTabs />
@@ -403,7 +403,7 @@ function ExampleLinks({ entries }: { entries: Example[] }) {
       {entries.map(({ directory, title, description, codesandbox, guide }) => (
         <li key={directory}>
           <Link href={`${examples.repository}/${directory}`}>{title}</Link>
-          {' — '}
+          {': '}
           {description}
           {codesandbox && (
             <>
