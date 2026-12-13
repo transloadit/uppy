@@ -7,6 +7,9 @@ import { memo, useEffect, useState } from 'react'
 
 type Heading = Props['toc'][number]
 
+const contains = (headings: readonly Heading[], id: string): boolean =>
+  headings.some((h) => h.id === id || contains(h.children, id))
+
 // Swizzled from @docusaurus/theme-classic. The TOC goes down to h4 so every
 // option is listed, which makes long pages fill the sidebar; this collapses
 // the h4 entries under their h3 (Options, Methods, Events) behind a toggle.
@@ -55,17 +58,21 @@ function TOCGroup({
   const [open, setOpen] = useState(false)
   const { hash } = useLocation()
 
-  // Open the group when the URL points at one of its entries, so a deep link
-  // to an option shows where it is.
+  // Open the group when the URL points at one of its entries, at any level,
+  // so a deep link to an option shows where it is.
   useEffect(() => {
-    if (heading.children.some((child) => `#${child.id}` === hash)) {
-      setOpen(true)
+    try {
+      if (contains(heading.children, decodeURIComponent(hash.slice(1)))) {
+        setOpen(true)
+      }
+    } catch {
+      // a malformed fragment such as `#%` points at nothing
     }
   }, [hash, heading.children])
 
   const label = heading.value.replace(/<[^>]*>/g, '')
   return (
-    <li>
+    <li className="toc-group">
       <div className="toc-group__row">
         <HeadingLink
           heading={heading}
@@ -80,14 +87,16 @@ function TOCGroup({
           onClick={() => setOpen(!open)}
         />
       </div>
-      {open && (
+      {/* Closed entries stay rendered (hidden) so Docusaurus can still mark
+          the one being read as active; the CSS then highlights the group. */}
+      <div hidden={!open}>
         <TOCItemTree
           isChild
           toc={heading.children}
           className={className}
           linkClassName={linkClassName}
         />
-      )}
+      </div>
     </li>
   )
 }

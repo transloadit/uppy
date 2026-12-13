@@ -943,6 +943,7 @@ div[data-uppy-element='dropzone'] p {
 
 .docs-wrapper .toc-group__toggle::before {
   content: '';
+  flex-shrink: 0;
   width: 0.8125rem;
   height: 0.8125rem;
   background: currentColor;
@@ -958,6 +959,24 @@ div[data-uppy-element='dropzone'] p {
 
 .docs-wrapper .toc-group__toggle[aria-expanded='true']::before {
   transform: rotate(90deg);
+}
+
+/* A closed group stands in for the entry being read inside it. */
+.docs-wrapper
+  .toc-group:has(> [hidden] .table-of-contents__link--active)
+  > .toc-group__row
+  > a {
+  color: var(--u-pink-700);
+  font-weight: 600;
+}
+
+/* The phone TOC pads all its buttons, which left this one no room for the
+   arrow. */
+.docs-wrapper .theme-doc-toc-mobile .toc-group__toggle {
+  width: 2rem;
+  height: 2rem;
+  margin: -0.375rem 0;
+  padding: 0;
 }
 
 /* ----- Options index -----
