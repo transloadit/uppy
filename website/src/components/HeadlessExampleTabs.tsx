@@ -13,7 +13,7 @@ export default function HeadlessExampleTabs() {
   return (
     <Tabs>
       {examples.headless.map(
-        ({ directory, title, entry, language, codesandbox }) => (
+        ({ directory, title, entry, language, stackblitz }) => (
           <TabItem key={directory} value={directory} label={title}>
             <div className={styles.card}>
               <div className={styles.header}>
@@ -27,11 +27,11 @@ export default function HeadlessExampleTabs() {
                 </Link>
                 <Link
                   className="button button--primary button--sm"
-                  href={codesandbox}
+                  href={stackblitz}
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Open in CodeSandbox
+                  Open in StackBlitz
                 </Link>
               </div>
               <div className={styles.codeWrap}>

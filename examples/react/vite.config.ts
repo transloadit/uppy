@@ -7,9 +7,6 @@ import { defineConfig } from 'vite'
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [msw(), react(), tailwindcss()],
-  server: {
-    allowedHosts: ['.csb.app'],
-  },
   test: {
     browser: {
       enabled: true,
