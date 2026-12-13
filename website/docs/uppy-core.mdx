@@ -702,12 +702,18 @@ Sometimes you might need to add a remote file to Uppy. This can be achieved by
 
 Sometimes you might need to mark some files as “already uploaded”, so that the
 user sees them, but they won’t actually be uploaded by Uppy. This can be
-achieved by looping through the files and marking their upload as started and
-complete. `uploadStarted` is a timestamp, not a boolean:
+achieved by adding them and then marking their upload as started and complete.
+Mark only the files you added this way, not everything in `uppy.getFiles()`, or
+files the user picks will be skipped too. `uploadStarted` is a timestamp, not a
+boolean:
 
 ```js
-for (const file of uppy.getFiles()) {
-  uppy.setFileState(file.id, {
+// `existingFiles` are the files your app already has, e.g. { name, type, data }.
+const alreadyUploaded = existingFiles.map((file) => uppy.addFile(file))
+
+for (const id of alreadyUploaded) {
+  const file = uppy.getFile(id)
+  uppy.setFileState(id, {
     progress: {
       ...file.progress,
       uploadStarted: Date.now(),
