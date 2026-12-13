@@ -775,22 +775,22 @@ Other conditions are not applied to multipart uploads. Credentials from
 `/s3/sts`, and files that Companion uploads to S3 itself (from providers and
 URLs), ignore all conditions. **Default**: `[]`.
 
-##### `COMPANION_AWS_USE_ACCELERATE_ENDPOINT`
+##### `s3.useAccelerateEndpoint` `COMPANION_AWS_USE_ACCELERATE_ENDPOINT`
 
 Enable S3
-[Transfer Acceleration](https://docs.aws.amazon.com/AmazonS3/latest/userguide/transfer-acceleration.html).
-This is a standalone-only option.
+[Transfer Acceleration](https://docs.aws.amazon.com/AmazonS3/latest/userguide/transfer-acceleration.html)
+(`boolean`, default: `false`).
 
-##### `COMPANION_AWS_EXPIRES`
+##### `s3.expires` `COMPANION_AWS_EXPIRES`
 
 Set `X-Amz-Expires` query parameter in the presigned urls (in seconds, default:
-300\). This is a standalone-only option.
+800\).
 
-##### `COMPANION_AWS_ACL`
+##### `s3.acl` `COMPANION_AWS_ACL`
 
 Set a
 [Canned ACL](https://docs.aws.amazon.com/AmazonS3/latest/dev/acl-overview.html#canned-acl)
-for uploaded objects. This is a standalone-only option.
+for uploaded objects (`string`, default: none).
 
 #### `customProviders`
 
