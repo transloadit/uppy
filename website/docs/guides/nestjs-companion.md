@@ -13,6 +13,7 @@ Express 5, which `@nestjs/platform-express` 11 and later also use.
 
 ```shell
 npm install @uppy/companion express-session
+npm install -D @types/express-session
 ```
 
 `@uppy/companion` is an ES module. If your Nest app compiles to CommonJS, run it
@@ -77,7 +78,12 @@ bootstrap()
 See [Options](/docs/companion#options) for everything else Companion accepts.
 
 The `express-session` default store keeps sessions in memory. When you run more
-than one instance, use a shared store, such as Redis with `connect-redis`.
+than one instance, use a shared store, such as Redis with `connect-redis`, and
+also set Companion’s [`redisUrl`](/docs/companion#redisurl-companion_redis_url)
+or `redisOptions`. Companion tells the browser about logins and upload progress
+over a WebSocket, and without Redis an OAuth callback or upload handled by one
+instance can’t reach a WebSocket connected to another. See
+[Running many instances](/docs/companion#running-many-instances).
 
 ## Things to watch for
 
