@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 
 import Link from '@docusaurus/Link'
 import { useLocation } from '@docusaurus/router'
+import { htmlToText } from '@site/src/utils/html-to-text'
 import { memo, useEffect, useState } from 'react'
 
 type Heading = Props['toc'][number]
@@ -70,7 +71,7 @@ function TOCGroup({
     }
   }, [hash, heading.children])
 
-  const label = heading.value.replace(/<[^>]*>/g, '')
+  const label = htmlToText(heading.value)
   return (
     <li className="toc-group">
       <div className="toc-group__row">

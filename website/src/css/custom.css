@@ -1067,6 +1067,13 @@ div[data-uppy-element='dropzone'] p {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .docs-wrapper .toc-group__toggle::before,
+  .docs-wrapper .options-index__toggle::after {
+    transition: none;
+  }
+}
+
 .docs-wrapper .options-index__list a {
   display: inline-block;
   padding: 0.125rem 0;

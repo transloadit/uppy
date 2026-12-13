@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { useDoc } from '@docusaurus/plugin-content-docs/client'
+import { htmlToText } from '@site/src/utils/html-to-text'
 import { useState } from 'react'
 
 type Entry = { id: string; value: string; children: Entry[] }
@@ -8,7 +9,7 @@ type Entry = { id: string; value: string; children: Entry[] }
 // The option name is a heading's first inline code; Companion headings follow
 // it with env var names (`secret` `COMPANION_SECRET`) that only add noise here.
 const optionName = (html: string) =>
-  (html.match(/<code>(.*?)<\/code>/)?.[1] ?? html).replace(/<[^>]*>/g, '')
+  htmlToText(html.match(/<code>(.*?)<\/code>/)?.[1] ?? html)
 
 const Links = ({ entries }: { entries: Entry[] }) => (
   <ul>
@@ -46,7 +47,7 @@ export default function OptionsToc({
 
   if (start === -1 || options.length === 0) return null
   const count = options.reduce((n, option) => n + 1 + option.children.length, 0)
-  const label = `${count} options`
+  const label = `${count} ${count === 1 ? 'option' : 'options'}`
   return (
     <nav
       className={`options-index${open ? ' options-index--open' : ''}`}
