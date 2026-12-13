@@ -7,18 +7,27 @@
       "directory": "react",
       "title": "React",
       "description": "Compose a file picker, webcam, image editor, and remote sources with React components and hooks.",
+      "entry": "src/App.tsx",
+      "language": "tsx",
+      "stackblitz": "https://stackblitz.com/github/transloadit/uppy/tree/main/examples/react?file=src%2FApp.tsx",
       "guide": { "title": "React components and hooks", "route": "/docs/react" }
     },
     {
       "directory": "vue",
       "title": "Vue",
       "description": "Build a custom upload UI with Vue 3 components and resumable tus uploads.",
+      "entry": "src/App.vue",
+      "language": "markup",
+      "stackblitz": "https://stackblitz.com/github/transloadit/uppy/tree/main/examples/vue?file=src%2FApp.vue",
       "guide": { "title": "Vue components and hooks", "route": "/docs/vue" }
     },
     {
       "directory": "sveltekit",
       "title": "SvelteKit",
       "description": "Build a custom upload UI with Svelte components, including screen capture and image editing.",
+      "entry": "src/routes/+page.svelte",
+      "language": "markup",
+      "stackblitz": "https://stackblitz.com/github/transloadit/uppy/tree/main/examples/sveltekit?file=src%2Froutes%2F%2Bpage.svelte",
       "guide": {
         "title": "Upload files from SvelteKit",
         "route": "/docs/sveltekit"
