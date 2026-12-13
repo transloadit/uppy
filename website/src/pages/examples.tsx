@@ -29,6 +29,7 @@ import {
   Zoom,
 } from 'uppy'
 
+import HeadlessExampleTabs from '../components/HeadlessExampleTabs'
 import examples from '../examples.json'
 import locales from '../locales.js'
 import styles from './examples.module.css'
@@ -377,6 +378,7 @@ export default function Examples() {
           <p>For when you want a more custom, flexible UI.</p>
 
           <ExampleLinks entries={examples.headless} />
+          <HeadlessExampleTabs />
         </section>
         <section>
           <Heading as="h2">More examples</Heading>

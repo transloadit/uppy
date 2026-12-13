@@ -148,6 +148,7 @@ const config = {
   ],
   plugins: [
     require.resolve('./src/plugins/agent-readiness.js'),
+    require.resolve('./src/plugins/example-sources.js'),
     [
       '@docusaurus/plugin-client-redirects',
       {
