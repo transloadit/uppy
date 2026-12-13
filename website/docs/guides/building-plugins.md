@@ -261,6 +261,15 @@ class MyUploader extends BasePlugin {
     this.uppy.emit('upload-start', this.uppy.getFilesByIds(fileIDs))
 
     const uploads = fileIDs.map(async (id) => {
+      // Stop the transfer when the file is removed or the upload cancelled.
+      const controller = new AbortController()
+      const onRemoved = (file) => {
+        if (file.id === id) controller.abort()
+      }
+      const onCancelAll = () => controller.abort()
+      this.uppy.on('file-removed', onRemoved)
+      this.uppy.on('cancel-all', onCancelAll)
+
       const onProgress = (bytesUploaded) => {
         const file = this.uppy.getFile(id)
         if (!file) return // removed while uploading
@@ -272,14 +281,23 @@ class MyUploader extends BasePlugin {
       }
       try {
         // `sendFile` stands in for your own upload code.
-        const result = await sendFile(this.uppy.getFile(id), onProgress)
+        const result = await sendFile(this.uppy.getFile(id), {
+          onProgress,
+          signal: controller.signal,
+        })
         this.uppy.emit('upload-success', this.uppy.getFile(id), {
           status: 200,
           body: result,
           uploadURL: result.url,
         })
       } catch (err) {
-        this.uppy.emit('upload-error', this.uppy.getFile(id), err)
+        // A cancelled file is gone: don't report it as failed.
+        if (!controller.signal.aborted) {
+          this.uppy.emit('upload-error', this.uppy.getFile(id), err)
+        }
+      } finally {
+        this.uppy.off('file-removed', onRemoved)
+        this.uppy.off('cancel-all', onCancelAll)
       }
     })
 
