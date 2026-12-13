@@ -189,8 +189,8 @@ export default class Translator {
         // A custom string with fewer forms than its locale's rule asks for
         // (say, two forms under a Russian locale): use the last one rather
         // than nothing.
-        const forms = Object.values(string)
-        return interpolate(string[plural] ?? forms[forms.length - 1], options)
+        const form = string[plural] ?? Object.values(string).at(-1)
+        return interpolate(form, options)
       }
       throw new Error(
         'Attempted to use a string with plural forms, but no value was given for %{smart_count}',
