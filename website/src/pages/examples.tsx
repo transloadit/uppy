@@ -7,8 +7,6 @@ import Link from '@docusaurus/Link'
 import Admonition from '@theme/Admonition'
 import Heading from '@theme/Heading'
 import Layout from '@theme/Layout'
-import TabItem from '@theme/TabItem'
-import Tabs from '@theme/Tabs'
 import { useLocalStorage } from '@uidotdev/usehooks'
 import Dashboard from '@uppy/react/dashboard'
 import { useCallback, useEffect, useState } from 'react'
@@ -372,40 +370,13 @@ export default function Examples() {
           acquire plugins, such as Google Drive and Webcam, under one roof.
         </p>
         <BrowserOnly>{() => <DashboardExample />}</BrowserOnly>
-        <section className={styles['stackblitz-section']}>
-          <Heading as="h2">Headless components and hooks</Heading>
+        <section>
+          <Heading as="h2" id="headless-components-and-hooks">
+            Headless components and hooks
+          </Heading>
           <p>For when you want a more custom, flexible UI.</p>
 
           <ExampleLinks entries={examples.headless} />
-          <BrowserOnly>
-            {() => (
-              <Tabs>
-                {/* Each frame needs its own name — three untitled editors are
-                  three identical "frame" entries in a screen reader's list. */}
-                <TabItem value="react" label="React">
-                  <iframe
-                    title="React headless components example on StackBlitz"
-                    style={{ width: '100%', height: '600px' }}
-                    src="https://stackblitz.com/github/transloadit/uppy/tree/main/examples/react?embed=1&view=editor&showSidebar=1&hideTerminal=1&ctl=1&file=src%2FApp.tsx"
-                  ></iframe>
-                </TabItem>
-                <TabItem value="vue" label="Vue">
-                  <iframe
-                    title="Vue headless components example on StackBlitz"
-                    style={{ width: '100%', height: '600px' }}
-                    src="https://stackblitz.com/github/transloadit/uppy/tree/main/examples/vue?embed=1&view=editor&showSidebar=1&hideTerminal=1&ctl=1&file=src%2FApp.vue"
-                  ></iframe>
-                </TabItem>
-                <TabItem value="svelte" label="Svelte">
-                  <iframe
-                    title="Svelte headless components example on StackBlitz"
-                    style={{ width: '100%', height: '600px' }}
-                    src="https://stackblitz.com/github/transloadit/uppy/tree/main/examples/sveltekit?embed=1&view=editor&showSidebar=1&hideTerminal=1&ctl=1&file=src%2Froutes%2F%2Bpage.svelte"
-                  ></iframe>
-                </TabItem>
-              </Tabs>
-            )}
-          </BrowserOnly>
         </section>
         <section>
           <Heading as="h2">More examples</Heading>
@@ -420,17 +391,27 @@ type Example = {
   directory: string
   title: string
   description: string
+  codesandbox?: string
   guide?: { title: string; route: string }
 }
 
 function ExampleLinks({ entries }: { entries: Example[] }) {
   return (
     <ul>
-      {entries.map(({ directory, title, description, guide }) => (
+      {entries.map(({ directory, title, description, codesandbox, guide }) => (
         <li key={directory}>
           <Link href={`${examples.repository}/${directory}`}>{title}</Link>
           {' — '}
           {description}
+          {codesandbox && (
+            <>
+              {' '}
+              <Link href={codesandbox} target="_blank" rel="noreferrer">
+                Open in CodeSandbox
+              </Link>
+              {guide ? ' ·' : '.'}
+            </>
+          )}
           {guide && (
             <>
               {' '}

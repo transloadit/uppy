@@ -1,0 +1,12 @@
+{
+  "$schema": "https://codesandbox.io/schemas/tasks.json",
+  "setupTasks": [{ "name": "Install dependencies", "command": "npm install" }],
+  "tasks": {
+    "dev": {
+      "name": "dev",
+      "command": "npm run dev -- --host",
+      "runAtStart": true,
+      "preview": { "port": 5173 }
+    }
+  }
+}

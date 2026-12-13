@@ -7,18 +7,21 @@
       "directory": "react",
       "title": "React",
       "description": "Compose a file picker, webcam, image editor, and remote sources with React components and hooks.",
+      "codesandbox": "https://codesandbox.io/p/devbox/github/transloadit/uppy/tree/main/examples/react?file=%2Fsrc%2FApp.tsx",
       "guide": { "title": "React components and hooks", "route": "/docs/react" }
     },
     {
       "directory": "vue",
       "title": "Vue",
       "description": "Build a custom upload UI with Vue 3 components and resumable tus uploads.",
+      "codesandbox": "https://codesandbox.io/p/devbox/github/transloadit/uppy/tree/main/examples/vue?file=%2Fsrc%2FApp.vue",
       "guide": { "title": "Vue components and hooks", "route": "/docs/vue" }
     },
     {
       "directory": "sveltekit",
       "title": "SvelteKit",
       "description": "Build a custom upload UI with Svelte components, including screen capture and image editing.",
+      "codesandbox": "https://codesandbox.io/p/devbox/github/transloadit/uppy/tree/main/examples/sveltekit?file=%2Fsrc%2Froutes%2F%2Bpage.svelte",
       "guide": {
         "title": "Upload files from SvelteKit",
         "route": "/docs/sveltekit"
