@@ -28,9 +28,11 @@ parts and the options it leaves out.
 
 :::note
 
-Custom providers are classes, so you can only add them when you run Companion as
-[Express middleware](/docs/companion#express-middleware-mode) with
-`companion.app()`, not as the standalone server.
+Custom providers are classes, so you can’t add them through the standalone
+server’s JSON or environment configuration. Pass them in code: to
+`companion.app()` when you run Companion as
+[Express middleware](/docs/companion#express-middleware-mode), or to the
+`@uppy/companion/standalone` factory, which takes the same options.
 
 :::
 
@@ -70,27 +72,40 @@ const { app: companionApp } = companion.app({
 Companion handles OAuth with [Grant](https://github.com/simov/grant). For a
 provider with a static `oauthProvider`, `config` becomes the Grant configuration
 stored under that `oauthProvider` name: `authorize_url`, `access_url`, `oauth`
-(`1` or `2`), `key`, `secret`, `scope`, `custom_params` and any other
+(`2`; see below for OAuth 1), `key`, `secret`, `scope`, `custom_params` and any other
 [Grant option](https://github.com/simov/grant#configuration). If
 `oauthProvider` is a name Grant already knows (see Grant’s list of supported
 providers), Grant fills in the URLs and you only need `key` and `secret`.
 Companion sets `callback`, `transport` and `state` itself.
 
-Register this redirect URI with the OAuth app at the service:
+Companion keeps only the `access_token` and `refresh_token` of the OAuth
+response. An OAuth 1 provider that signs its API calls with the token secret
+(`access_secret`) can’t list files after sign-in, so stick to OAuth 2 services.
 
-```text
-{server.protocol}://{server.host}{server.path}/connect/{oauthProvider}/callback
-```
+In TypeScript, `module` is typed as Companion’s internal `Provider` class, which
+`@uppy/companion` doesn’t export, so assigning your own class needs a
+`// @ts-expect-error` comment above `module`, as in the example. It works at
+runtime.
 
-For the example above, running on `localhost:3020` without a `server.path`,
-that is `http://localhost:3020/connect/myunsplash/callback`.
+The redirect URI you register with the OAuth app at the service depends on
+where the key and secret are:
+
+- **In `config`, as above:** Grant’s own redirect URI,
+  `{server.protocol}://{server.host}{server.path}/connect/{oauthProvider}/callback`.
+  For the example on `localhost:3020` without a `server.path`, that is
+  `http://localhost:3020/connect/myunsplash/callback`.
+- **In [`providerOptions`](/docs/companion#provideroptions) under the provider
+  name** (`providerOptions: { myunsplash: { key, secret } }`, where
+  `refreshToken()` reads them too): Companion uses its own redirect route, the
+  same as for built-in providers,
+  `{server.protocol}://{server.host}{server.path}/{providerName}/redirect`, for
+  example `http://localhost:3020/myunsplash/redirect`.
 
 :::caution
 
-Companion does not yet add `server.path` (or `server.implicitPath`) to the
-final callback of a custom provider, so OAuth sign-in for a custom provider
-ends in a 404 when Companion runs under a path. Run it at the root of its host
-for now.
+With the key and secret only in `config`, Companion does not add `server.path`
+(or `server.implicitPath`) to the final callback, so OAuth sign-in ends in a 404
+when Companion runs under a path. Put them in `providerOptions` in that case.
 
 :::
 
@@ -100,7 +115,8 @@ Companion creates one instance of your class per request, with
 `{ providerName, allowLocalUrls, secret, providerGrantConfig }`, then calls the
 method for the route. The built-in providers extend an internal base class with
 the defaults below; `@uppy/companion` does not export it, so a custom provider
-declares what it needs itself. Every method may return a value or a promise.
+declares what it needs itself. Every instance method may return a value or a
+promise; `grantDynamicToUserSession` must return its object synchronously.
 
 Static members:
 
@@ -128,9 +144,12 @@ providers that is `{ accessToken, refreshToken }` plus what
 
 Companion first takes the size from `download()`. Only if that is missing (or
 0) does it call `size()`; return `undefined` when you cannot know it. Uploads
-without a size work with XHR and S3 destinations, but a Tus upload then fails
-unless Companion runs with `tusDeferredUploadLength: true`. If `download()` throws after it opened a stream,
-destroy the stream so its connection is not leaked.
+without a size work with XHR and S3 destinations. For a Tus destination, either
+set `streamingUpload: false`, so Companion downloads the file to disk first and
+measures it, or keep streaming and set `tusDeferredUploadLength: true` with a
+Tus server that supports deferred length (tusd does). Otherwise the upload fails.
+If `download()` throws after it opened a stream, destroy the stream so its
+connection is not leaked.
 
 To make Companion answer with a useful status instead of a 500, throw the
 errors from `companion.errors`:
@@ -144,7 +163,9 @@ errors from `companion.errors`:
 
 ### List response
 
-`list()` and `search()` return:
+`list()` and `search()` return the object below. Uppy follows `nextPagePath`
+only for folder listings: for `search()` it shows the first page, so return all
+results there or as many as you want shown.
 
 ```js
 {
@@ -166,8 +187,8 @@ errors from `companion.errors`:
       modifiedDate: '2020-06-29T19:59:58Z',
     },
   ],
-  // If the listing is paginated: the path to the next page, which comes back
-  // as `directory` plus query parameters. Otherwise null.
+  // list() only: if the listing is paginated, the path to the next page, which
+  // comes back as `directory` plus query parameters. Otherwise null.
   nextPagePath: 'folder-id?cursor=abc',
 }
 ```
@@ -272,7 +293,8 @@ Options that match the server side:
 - For a simple-auth provider, `ProviderViews`’ `renderAuthForm` renders the
   form, and the client needs a `Provider` subclass whose `login()` calls
   `loginSimpleAuth()` (the default `login()` starts OAuth) and whose `logout()`
-  only removes the token. The form data you pass to the `onAuth` argument
+  removes the token and returns `{ ok: true, revoked: true }`; Uppy reads `ok`
+  to reset the view. The form data you pass to the `onAuth` argument
   reaches `simpleAuth()` as `requestBody.form`. The
   [WebDAV plugin](https://github.com/transloadit/uppy/blob/main/packages/@uppy/webdav/src/Webdav.tsx)
   shows both.

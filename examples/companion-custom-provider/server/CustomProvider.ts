@@ -2,21 +2,23 @@ import type { ProviderListResponse } from '@uppy/companion'
 
 import { Readable } from 'node:stream'
 
+import { errors } from '@uppy/companion'
+
 const BASE_URL = 'https://api.unsplash.com'
 
 interface UserSession {
   accessToken: string
 }
 
+// `path` is an API path, or a full URL Unsplash returned.
 async function unsplash(path: string, accessToken: string) {
-  const resp = await fetch(`${BASE_URL}${path}`, {
+  const resp = await fetch(path.startsWith('/') ? `${BASE_URL}${path}` : path, {
     headers: { Authorization: `Bearer ${accessToken}` },
   })
-  if (!resp.ok) {
-    throw new Error(
-      `Erroneous HTTP response (${resp.status} ${resp.statusText})`,
-    )
-  }
+  // These errors make Companion answer with a useful status instead of a 500.
+  // A 401 tells the client to ask the user to sign in again.
+  if (resp.status === 401) throw new errors.ProviderAuthError()
+  if (!resp.ok) throw new errors.ProviderApiError(resp.statusText, resp.status)
   return resp.json() as Promise<any>
 }
 
@@ -75,17 +77,18 @@ export default class MyCustomProvider {
     id: string
     providerUserSession: UserSession
   }) {
-    // Unsplash asks apps to fetch the file through this endpoint, which
-    // answers with the URL of the image itself.
-    const { url } = await unsplash(
-      `/photos/${encodeURIComponent(id)}/download`,
+    // Unsplash asks apps to fetch the file through the photo's
+    // download_location, which counts the download for the author and
+    // answers with the URL of the image itself. Use the URL as returned: its
+    // query string carries attribution parameters.
+    const photo = await unsplash(
+      `/photos/${encodeURIComponent(id)}`,
       accessToken,
     )
+    const { url } = await unsplash(photo.links.download_location, accessToken)
     const resp = await fetch(url)
     if (!resp.ok || !resp.body) {
-      throw new Error(
-        `Erroneous HTTP response (${resp.status} ${resp.statusText})`,
-      )
+      throw new errors.ProviderApiError(resp.statusText, resp.status)
     }
 
     const contentLength = Number.parseInt(
