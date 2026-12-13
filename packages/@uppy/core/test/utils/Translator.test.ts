@@ -136,22 +136,51 @@ describe('Translator', () => {
       )
     })
 
-    it('should use the last plural form when the locale asks for one the string lacks', () => {
-      // Russian has three forms; a key it lacks falls back to English's two.
-      const translator = new Translator([
-        english,
-        { strings: russian.strings, pluralize: russian.pluralize },
-      ])
+    it('should pick the plural form of a fallback string by its own locale', () => {
+      // filesChosen falls back to English, so English rules choose the form.
       const { filesChosen: _, ...withoutKey } = russian.strings
-      const fallback = new Translator([
+      const ru = new Translator([
         english,
         { strings: withoutKey, pluralize: russian.pluralize },
       ])
-      expect(translator.translate('filesChosen', { smart_count: 5 })).toEqual(
+      const zh = new Translator([
+        english,
+        { strings: { chooseFile: '选择文件' }, pluralize: () => 0 },
+      ])
+      expect(ru.translate('filesChosen', { smart_count: 1 })).toEqual(
+        '1 file selected',
+      )
+      expect(ru.translate('filesChosen', { smart_count: 5 })).toEqual(
+        '5 files selected',
+      )
+      expect(ru.translate('filesChosen', { smart_count: 21 })).toEqual(
+        '21 files selected',
+      )
+      expect(zh.translate('filesChosen', { smart_count: 2 })).toEqual(
+        '2 files selected',
+      )
+      // Russian strings still use Russian rules.
+      const full = new Translator([english, russian])
+      expect(full.translate('filesChosen', { smart_count: 5 })).toEqual(
         'Выбрано 5 файлов',
       )
-      expect(fallback.translate('filesChosen', { smart_count: 5 })).toEqual(
-        '5 files selected',
+    })
+
+    it('should use the last plural form when a string has fewer than its rule asks for', () => {
+      const translator = new Translator([
+        english,
+        russian,
+        {
+          strings: {
+            filesChosen: {
+              0: '%{smart_count} file',
+              1: '%{smart_count} files',
+            },
+          },
+        },
+      ])
+      expect(translator.translate('filesChosen', { smart_count: 5 })).toEqual(
+        '5 files',
       )
     })
 
