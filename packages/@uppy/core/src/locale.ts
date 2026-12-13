@@ -32,11 +32,14 @@ export default {
     companionUnauthorizeHint:
       'To unauthorize to your %{provider} account, please go to %{url}',
     failedToUpload: 'Failed to upload %{file}',
+    networkError:
+      'This looks like a network error, the endpoint might be blocked by an internet provider or a firewall.',
     noInternetConnection: 'No Internet connection',
     connectedToInternet: 'Connected to the Internet',
     // Strings for remote providers
     noFilesFound: 'You have no files or folders here',
     noSearchResults: 'Unfortunately, there are no results for this search',
+    sharedWithMe: 'Shared with me',
     selectX: {
       0: 'Select %{smart_count}',
       1: 'Select %{smart_count}',
@@ -64,6 +67,10 @@ export default {
     resetSearch: 'Reset search',
     emptyFolderAdded: 'No files were added from empty folder',
     addedNumFiles: 'Added %{numFiles} file(s)',
+    filesAlreadyExist: {
+      0: 'Not adding %{smart_count} file because it already exists',
+      1: 'Not adding %{smart_count} files because they already exist',
+    },
     folderAlreadyAdded: 'The folder "%{folder}" was already added',
     folderAdded: {
       0: 'Added %{smart_count} file from %{folder}',

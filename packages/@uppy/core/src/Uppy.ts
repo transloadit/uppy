@@ -50,6 +50,7 @@ import {
   Translator,
   toError,
 } from './utils/index.js'
+import { NETWORK_ERROR_MESSAGE } from './utils/NetworkError.js'
 
 export type Processor = (
   fileIDs: string[],
@@ -928,6 +929,15 @@ export class Uppy<
     }
   }
 
+  // NetworkError's message is fixed English; its original stays in the logs.
+  // Only the default message is replaced: a wrapper ("Could not post <url>")
+  // or a message an onError callback rewrote is shown as it is.
+  #userFacingMessage(error: { message: string; isNetworkError?: boolean }) {
+    return error.isNetworkError && error.message === NETWORK_ERROR_MESSAGE
+      ? this.i18n('networkError')
+      : error.message
+  }
+
   #informAndEmit(
     errors: {
       name: string
@@ -1743,7 +1753,7 @@ export class Uppy<
       file,
       response,
     ) => {
-      let errorMsg = error.message || 'Unknown error'
+      let errorMsg = this.#userFacingMessage(error) || 'Unknown error'
       if (error.details) {
         errorMsg += ` ${error.details}`
       }
@@ -1769,7 +1779,7 @@ export class Uppy<
           this.i18n('failedToUpload', { file: file?.name ?? '' }),
         ) as any // we may want a new custom error here
         newError.isUserFacing = true // todo maybe don't do this with all errors?
-        newError.details = error.message
+        newError.details = this.#userFacingMessage(error)
         if (error.details) {
           newError.details += ` ${error.details}`
         }
