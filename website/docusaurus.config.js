@@ -51,6 +51,7 @@ const config = {
   organizationName: 'transloadit', // Usually your GitHub org/user name.
   projectName: 'uppy.io', // Usually your repo name.
   trailingSlash: true,
+  clientModules: [require.resolve('./src/client/open-details-on-hash.ts')],
   markdown: {
     format: 'detect',
     hooks: {
