@@ -25,32 +25,28 @@ const Links = ({ entries }: { entries: Entry[] }) => (
  * Inserted into every `### Options` section by `src/remark/options-toc.cjs`.
  * Lists the h4 options, with their h5 sub-options, that follow the heading
  * `heading` up to the next h3 or h2, taken from the page TOC so options from
- * imported partials are included. `exclude` holds the ids of options in a
- * collapsed `<details>` block.
+ * imported partials are included.
  */
 export default function OptionsToc({
   heading,
-  exclude = '',
 }: {
   heading: string
-  exclude?: string
 }): ReactNode {
   const { toc } = useDoc()
   const [open, setOpen] = useState(false)
 
-  const excluded = new Set(exclude.split(' '))
   const start = toc.findIndex((item) => item.id === heading)
   const end = toc.findIndex((item, i) => i > start && item.level <= 3)
   const options: Entry[] = []
   for (const item of toc.slice(start + 1, end === -1 ? undefined : end)) {
-    if (excluded.has(item.id)) continue
     const entry: Entry = { id: item.id, value: item.value, children: [] }
     if (item.level === 4) options.push(entry)
     else if (item.level === 5) options.at(-1)?.children.push(entry)
   }
 
   if (start === -1 || options.length === 0) return null
-  const label = `${options.length} options`
+  const count = options.reduce((n, option) => n + 1 + option.children.length, 0)
+  const label = `${count} options`
   return (
     <nav
       className={`options-index${open ? ' options-index--open' : ''}`}

@@ -13,15 +13,34 @@ const heading = (depth, id, value = id) => ({
   children: [{ type: 'text', value }],
 })
 const paragraph = { type: 'paragraph', children: [] }
-const details = (...children) => ({
+const element = (name) => ({
   type: 'mdxJsxFlowElement',
-  name: 'Details',
+  name,
   attributes: [],
-  children,
+  children: [],
+})
+// What MDX gives for `import <name> from '<path>'`.
+const importOf = (name, path) => ({
+  type: 'mdxjsEsm',
+  data: {
+    estree: {
+      body: [
+        {
+          type: 'ImportDeclaration',
+          source: { value: path },
+          specifiers: [{ type: 'ImportDefaultSpecifier', local: { name } }],
+        },
+      ],
+    },
+  },
 })
 const ids = (tree) =>
   tree.children.map((n) =>
-    n.type === 'heading' ? n.data.id : n.name === 'OptionsToc' ? 'TOC' : 'p',
+    n.type === 'heading'
+      ? n.data.id
+      : n.name === 'OptionsToc'
+        ? 'TOC'
+        : (n.name ?? 'p'),
   )
 
 test('puts an OptionsToc before the first option of each "### Options" section', () => {
@@ -54,23 +73,26 @@ test('puts an OptionsToc before the first option of each "### Options" section',
   ])
 })
 
-test('excludes options inside a <details> block', () => {
+test('puts the OptionsToc before an imported Markdown partial', () => {
   const tree = {
     type: 'root',
     children: [
+      importOf('CompanionOptions', './_companion-options.mdx'),
+      importOf('Tabs', '@theme/Tabs'),
       heading(3, 'options', 'Options'),
-      heading(4, 'id'),
-      details(paragraph, heading(4, 'params'), heading(4, 'fields')),
-      heading(3, 'events', 'Events'),
-      details(heading(4, 'not-an-option')),
+      element('Tabs'),
+      element('CompanionOptions'),
+      heading(4, 'clientId'),
     ],
   }
 
   optionsToc()(tree)
 
-  assert.deepEqual(tree.children[1].attributes[1], {
-    type: 'mdxJsxAttribute',
-    name: 'exclude',
-    value: 'params fields',
-  })
+  assert.deepEqual(ids(tree).slice(2), [
+    'options',
+    'Tabs',
+    'TOC',
+    'CompanionOptions',
+    'clientId',
+  ])
 })
