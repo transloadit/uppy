@@ -460,8 +460,13 @@ export default class Transloadit<
     } catch (e) {
       const err = toError(e)
       // TODO: use AssemblyError?
+      // NetworkError's message is fixed English, so show the translated one.
+      const message =
+        'isNetworkError' in err && err.isNetworkError
+          ? this.uppy.i18n('networkError')
+          : err.message
       const wrapped = new ErrorWithCause(
-        `${this.i18n('creatingAssemblyFailed')}: ${err.message}`,
+        `${this.i18n('creatingAssemblyFailed')}: ${message}`,
         { cause: err },
       )
       if ('details' in err) {

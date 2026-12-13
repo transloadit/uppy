@@ -42,7 +42,6 @@ import DefaultStore from './store/index.js'
 import supportsUploadProgress from './supportsUploadProgress.js'
 import createEmitter from './utils/createEmitter.js'
 import {
-  ErrorWithCause,
   getErrorMessage,
   getFileNameAndExtension,
   getFileType,
@@ -51,6 +50,7 @@ import {
   Translator,
   toError,
 } from './utils/index.js'
+import { NETWORK_ERROR_MESSAGE } from './utils/NetworkError.js'
 
 export type Processor = (
   fileIDs: string[],
@@ -930,9 +930,10 @@ export class Uppy<
   }
 
   // NetworkError's message is fixed English; its original stays in the logs.
-  // Errors that only wrap one (e.g. "Could not post <url>") keep their message.
+  // Only the default message is replaced: a wrapper ("Could not post <url>")
+  // or a message an onError callback rewrote is shown as it is.
   #userFacingMessage(error: { message: string; isNetworkError?: boolean }) {
-    return error.isNetworkError && !(error instanceof ErrorWithCause)
+    return error.isNetworkError && error.message === NETWORK_ERROR_MESSAGE
       ? this.i18n('networkError')
       : error.message
   }

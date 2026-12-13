@@ -2736,6 +2736,31 @@ describe('src/Core', () => {
       expect(core.getFile('fileId').error).toEqual('translated network error')
     })
 
+    it('should keep a network error message that was customized', () => {
+      using core = new Core({
+        locale: {
+          strings: { networkError: 'translated network error' },
+          pluralize: () => 0,
+        },
+      })
+      core.setState({
+        files: {
+          // @ts-expect-error
+          fileId: {
+            id: 'fileId',
+            name: 'filename',
+          },
+        },
+      })
+      // As a Tus onError callback can do before the error is emitted.
+      const error = new NetworkError(new Error('Failed to fetch'))
+      error.message = 'Reconnect to the company VPN and retry'
+      core.emit('upload-error', core.getFile('fileId'), error)
+      expect(core.getFile('fileId').error).toEqual(
+        'Reconnect to the company VPN and retry',
+      )
+    })
+
     it('should reset the error state when receiving the upload event', () => {
       using core = new Core()
       // @ts-expect-error test does not care about missing properties

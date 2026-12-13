@@ -1,6 +1,7 @@
 ---
 '@uppy/core': patch
 '@uppy/locales': patch
+'@uppy/transloadit': patch
 ---
 
-Show network errors with the new translatable `networkError` string instead of the fixed English message from `NetworkError`, both in the "Failed to upload" notification and in the file's error. The original error message is still logged.
+Show network errors with the new translatable `networkError` string instead of the fixed English message from `NetworkError`: in the "Failed to upload" notification, in the file's error, and after "Could not create Assembly" in `@uppy/transloadit`. A message you changed yourself (for example in a Tus `onError` callback) is shown as it is. The original error is still logged.
