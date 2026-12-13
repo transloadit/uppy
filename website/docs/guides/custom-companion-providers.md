@@ -136,7 +136,7 @@ providers that is `{ accessToken, refreshToken }` plus what
 | `list({ providerUserSession, directory, query, companion })`          | Yes                                       | A [list response](#list-response). `directory` is the `requestPath` of the folder, or `undefined` for the root.                          |
 | `download({ id, providerUserSession, query, companion })`             | Yes                                       | `{ stream, size }`: a Node.js `Readable` with the file contents and its size in bytes, or `undefined`. `id` is the file’s `requestPath`. |
 | `size({ id, providerUserSession, query })`                            | Yes, if `download()` can return no `size` | The size in bytes, or `undefined` if unknown.                                                                                            |
-| `logout({ providerUserSession, companion })`                          | For OAuth providers                       | `{ revoked }`: whether the token was revoked. When it is `false`, add `manual_revoke_url`: Uppy shows it to the user. Add `manual_revoke_url` if the user has to revoke access themselves.                       |
+| `logout({ providerUserSession, companion })`                          | For OAuth providers                       | `{ revoked }`: whether the token was revoked. When it is `false`, add `manual_revoke_url`: Uppy shows it to the user.                       |
 | `refreshToken({ refreshToken, clientId, clientSecret, redirectUri })` | If the client sets `supportsRefreshToken` | `{ accessToken }`                                                                                                                        |
 | `simpleAuth({ requestBody, companion })`                              | For simple-auth providers                 | The session object, stored in the token and passed back as `providerUserSession`.                                                        |
 | `search({ providerUserSession, query, companion })`                   | If the client sets `supportsSearch`       | A list response for `query.q`, searched from `query.path` if set.                                                                        |
@@ -154,18 +154,21 @@ connection is not leaked.
 To make Companion answer with a useful status instead of a 500, throw the
 errors from `companion.errors`:
 
-- `ProviderAuthError()` when the token is no longer valid: the client asks the
+- `new ProviderAuthError()` when the token is no longer valid: the client asks the
   user to sign in again.
-- `ProviderUserError({ message })` for errors the user should see; the message
+- `new ProviderUserError({ message })` for errors the user should see; the message
   is shown as is.
-- `ProviderApiError(message, statusCode)` for other errors from the service’s
+- `new ProviderApiError(message, statusCode)` for other errors from the service’s
   API.
 
 ### List response
 
 `list()` and `search()` return the object below. Uppy follows `nextPagePath`
 only for folder listings: for `search()` it shows the first page, so return all
-results there or as many as you want shown.
+results there or as many as you want shown. Uppy also rebuilds the folder tree
+from each search result’s `requestPath`, so there it must be the item’s full
+path from the root, `/`-separated and URL-encoded (`%2Fphotos%2Fcat.jpg`),
+which `list()` then receives, decoded, as `directory` for folders.
 
 ```js
 {
@@ -242,6 +245,7 @@ export default class MyCustomProvider extends UIPlugin {
     this.provider = new Provider(uppy, {
       companionUrl: this.opts.companionUrl,
       companionHeaders: this.opts.companionHeaders,
+      companionCookiesRule: this.opts.companionCookiesRule,
       // must match the key in Companion's `customProviders`
       provider: 'myunsplash',
       pluginId: this.id,
@@ -287,7 +291,8 @@ Options that match the server side:
   `refreshToken()` for it. Companion reads the `clientId` and `clientSecret` it
   passes from [`providerOptions`](/docs/companion#provideroptions) under your
   provider’s name, not from `customProviders`, so set `key` and `secret` there
-  too.
+  too. That changes the redirect URI to register, as described under
+  [Register the provider](#register-the-provider).
 - `ProviderViews`’ `supportsSearch: true` searches through `search()` on the
   server instead of filtering the current folder in the browser.
 - For a simple-auth provider, `ProviderViews`’ `renderAuthForm` renders the

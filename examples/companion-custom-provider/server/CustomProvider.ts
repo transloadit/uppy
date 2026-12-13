@@ -88,6 +88,7 @@ export default class MyCustomProvider {
     const { url } = await unsplash(photo.links.download_location, accessToken)
     const resp = await fetch(url)
     if (!resp.ok || !resp.body) {
+      await resp.body?.cancel()
       throw new errors.ProviderApiError(resp.statusText, resp.status)
     }
 

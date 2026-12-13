@@ -1053,7 +1053,8 @@ request:
 - The OAuth routes are browser navigations in a popup, so they carry cookies but
   not `companionHeaders`, and the provider redirects to the callback. These are
   `/:provider/connect`, `/:provider/redirect`, `/:provider/callback`,
-  `/:provider/send-token`, and Grant’s `/connect/:oauthProvider/*` (Grant uses
+  `/:provider/send-token`, and Grant’s `/connect/:oauthProvider` and
+  `/connect/:oauthProvider/*` (Grant uses
   its own names, such as `googledrive` for `drive`). Check a cookie on them or let them through: they sign a user
   in to their own provider account but do not upload anything.
 - Thumbnails (`/:provider/thumbnail/:id`) are loaded as images, so they also

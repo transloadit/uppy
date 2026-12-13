@@ -724,6 +724,11 @@ for (const id of alreadyUploaded) {
     },
   })
 }
+// Uppy recalculates the total only on upload progress, so if these are the
+// only files, set it yourself or Dashboard won't show them as complete.
+if (uppy.getFiles().every((file) => file.progress.uploadComplete)) {
+  uppy.setState({ totalProgress: 100 })
+}
 ```
 
 :::
