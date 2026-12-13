@@ -393,27 +393,17 @@ type Example = {
   directory: string
   title: string
   description: string
-  codesandbox?: string
   guide?: { title: string; route: string }
 }
 
 function ExampleLinks({ entries }: { entries: Example[] }) {
   return (
     <ul>
-      {entries.map(({ directory, title, description, codesandbox, guide }) => (
+      {entries.map(({ directory, title, description, guide }) => (
         <li key={directory}>
           <Link href={`${examples.repository}/${directory}`}>{title}</Link>
           {': '}
           {description}
-          {codesandbox && (
-            <>
-              {' '}
-              <Link href={codesandbox} target="_blank" rel="noreferrer">
-                Open in CodeSandbox
-              </Link>
-              {guide ? ' ·' : '.'}
-            </>
-          )}
           {guide && (
             <>
               {' '}
