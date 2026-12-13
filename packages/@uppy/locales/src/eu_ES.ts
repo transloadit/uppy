@@ -148,7 +148,7 @@ eu_ES.strings = {
     'Fitxategi hau baimendutako tamaina (%{size}) baino txikiagoa da',
   itemActionsNamed: '%{name} elementuaren ekintzak',
   itemDeleted: '"%{name}" ezabatu da',
-  itemMoved: '"%{path}" karpetara eraman da',
+  itemMoved: 'Lekuz aldatu da: "%{path}"',
   itemRenamed: 'Izena aldatu da: "%{name}"',
   itemsDeleted: {
     '0': '%{smart_count} elementu ezabatu da',
