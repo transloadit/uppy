@@ -5,7 +5,10 @@ import http from 'node:http'
 import { describe, expect, test, vi } from 'vitest'
 
 import logger from '../dist/server/logger.js'
-import { ProviderApiError } from '../dist/server/provider/error.js'
+import {
+  ProviderApiError,
+  ProviderUserError,
+} from '../dist/server/provider/error.js'
 import WebdavProvider from '../dist/server/provider/webdav/index.js'
 
 const providerUserSession = { webdavUrl: 'https://example.com/webdav/' }
@@ -85,10 +88,17 @@ describe('webdav simpleAuth errors', () => {
     logged.mockRestore()
   })
 
-  test('a rejected login is an auth error', async () => {
+  // An auth error would make Uppy show the login form again without a word.
+  test('a rejected login is a user error the client shows', async () => {
     const { err, logged } = failingAuth(401)
+    const e = await err
 
-    expect(((await err) as ProviderApiError).isAuthError).toBe(true)
+    expect(e).toBeInstanceOf(ProviderUserError)
+    expect((e as ProviderUserError).json).toEqual({
+      code: 'WEBDAV_LOGIN_FAILED',
+      message:
+        'The WebDAV server rejected the login. Check the URL and password',
+    })
     logged.mockRestore()
   })
 })
@@ -159,7 +169,8 @@ describe('webdav transport errors', () => {
     const { port } = server.address() as AddressInfo
     try {
       const { err } = await run('simpleAuth', `http://127.0.0.1:${port}/dav/`)
-      expect((err as unknown as ProviderApiError).isAuthError).toBe(true)
+      // Only a kept 401 is reported as a rejected login.
+      expect(err?.json).toMatchObject({ code: 'WEBDAV_LOGIN_FAILED' })
     } finally {
       server.close()
     }

@@ -246,6 +246,15 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
       ) {
         throw userError('WEBDAV_CANNOT_CONNECT', 'Cannot connect to server')
       }
+      // No session exists yet, so a 401 here means wrong credentials, not an
+      // expired login: answered as an auth error, Uppy would silently show
+      // the login form again.
+      if (isRecord(err) && err['status'] === 401) {
+        throw userError(
+          'WEBDAV_LOGIN_FAILED',
+          'The WebDAV server rejected the login. Check the URL and password',
+        )
+      }
       throw mapped
     }
   }
