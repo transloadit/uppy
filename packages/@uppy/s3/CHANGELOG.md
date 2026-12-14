@@ -1,5 +1,27 @@
 # @uppy/s3
 
+## 0.2.2
+
+### Patch Changes
+
+- c52f0c2: Say when connecting to a provider fails, and let it be retried.
+  
+  - A failed login now shows the connect screen again, so the user can retry. Before, when S3 auto-connected and Companion could not be reached, the plugin showed an empty folder with no way to connect.
+  - S3 and Transloadit Storage: a `getGrant()` that rejects now shows "Connection with Companion failed", like a failed request, instead of only being logged. Its message is not shown; a `UserFacingApiError` it throws is still shown as is.
+  - An OAuth login that cannot reach Companion for its pre-auth token (with `companionKeysParams`) now shows "Connection with Companion failed" instead of only being logged.
+  - An OAuth login that fails for any reason other than the user closing the login window (the callback socket closes, Companion reports an error, no token comes back) now shows "Connection with Companion failed" instead of "Authentication aborted".
+- 2a383b6: Fix two provider search bugs and an ordering bug in provider folders.
+  
+  - A search result whose path has no segments (such as `/`) no longer crashes the Dashboard with "Partial tree not complete".
+  - Search results that share a path (older Companion versions sent `undefined` for some Dropbox items) are now listed as one entry instead of repeating the first one.
+  - A file or folder that a search or an S3 deep link added to a folder before that folder listed it now stays below the loaded items while you scroll, until the page that contains it loads, instead of sitting between the first and second page.
+- 1430c20: When a listing reports a different bucket than the one before it (a renewed grant for another bucket, or a reconnect, without logging out), the plugin now starts over at the root: the loaded folders and the selection are dropped and the user is told to select the files again. Before, files and folders selected in the first bucket could be imported, or expanded, from the second one, where the same key can be another file.
+- 808cc50: `openFolderPath()` keeps the panel busy until it reaches the folder, so toolbar actions and Done wait for it instead of using a folder on the way.
+- 4c7fed6: S3: opening a granted deep folder such as `tenant/photos/2026/` now lists only that folder instead of the root and every folder above it. Empty or missing folders are still checked against their parent's listing, so a stale link still stops at the nearest existing folder. A path outside the grant shows the root.
+  
+  Remote providers: a folder that was added to the tree before its parent was listed (for its breadcrumbs or as a search result) now appears in the parent's listing order once the parent is opened, and no longer appears twice when it is on a later page.
+- 4f311e8: With `getGrant`, when `openFolderPath()` rejects a path (outside the grant, or with `.` or `..` segments), the browser now stays in the folder it was showing instead of jumping back to the root.
+
 ## 0.2.1
 
 ### Patch Changes

@@ -1,7 +1,7 @@
 {
   "name": "@uppy/aws-s3",
   "description": "Upload from the browser straight to Amazon S3 or S3-compatible storage (Cloudflare R2, MinIO), with presigned URLs and multipart for large files.",
-  "version": "6.3.1",
+  "version": "6.4.0",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
