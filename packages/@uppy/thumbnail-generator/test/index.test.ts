@@ -142,7 +142,7 @@ describe('uploader/ThumbnailGeneratorPlugin', () => {
       const plugin = new ThumbnailGeneratorPlugin(core)
       plugin.install()
 
-      vi.spyOn(URL, 'revokeObjectURL')
+      using revoke = vi.spyOn(URL, 'revokeObjectURL')
       vi.spyOn(plugin, 'createThumbnail')
 
       const fileId1 = core.addFile({
@@ -161,12 +161,12 @@ describe('uploader/ThumbnailGeneratorPlugin', () => {
       expect(plugin.queue).toHaveLength(0)
 
       expect(plugin.createThumbnail).toHaveBeenCalledTimes(1)
-      expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+      expect(revoke).not.toHaveBeenCalled()
 
       await delay(110)
 
       core.removeFile(fileId1)
-      expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1)
+      expect(revoke).toHaveBeenCalledTimes(1)
     })
 
     it('skips a queued file that is gone from state and keeps going', async () => {
@@ -253,6 +253,35 @@ describe('uploader/ThumbnailGeneratorPlugin', () => {
 
       expect(failed).not.toHaveBeenCalled()
       expect(plugin.queueProcessing).toBe(false)
+    })
+
+    it('keeps going when a thumbnail:error listener throws', async () => {
+      using core = new Uppy()
+      const plugin = new ThumbnailGeneratorPlugin(core)
+      plugin.install()
+      vi.spyOn(plugin, 'createThumbnail')
+        .mockRejectedValueOnce(new Error('Could not create thumbnail'))
+        .mockResolvedValue('thumbnail')
+      core.on('thumbnail:error', () => {
+        throw new Error('listener failed')
+      })
+      const generated = vi.fn()
+      const allGenerated = vi.fn()
+      core.on('thumbnail:generated', generated)
+      core.on('thumbnail:all-generated', allGenerated)
+
+      core.addFile({ name: 'bar.jpg', type: 'image/jpeg', data: new Blob() })
+      const fileId2 = core.addFile({
+        name: 'bar2.jpg',
+        type: 'image/jpeg',
+        data: new Blob(),
+      })
+      await delay(0)
+
+      expect(generated).toHaveBeenCalledOnce()
+      expect(generated.mock.calls[0]?.[0]).toMatchObject({ id: fileId2 })
+      expect(plugin.queueProcessing).toBe(false)
+      expect(allGenerated).toHaveBeenCalledOnce()
     })
   })
 
