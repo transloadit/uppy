@@ -759,7 +759,7 @@ export class Uppy<
       )
     }
 
-    this.setState({ ...defaultUploadState, files: {} })
+    this.setState({ ...defaultUploadState, files: {}, currentUploads: {} })
   }
 
   addPreProcessor(fn: Processor): void {
@@ -2404,6 +2404,10 @@ export class Uppy<
         }
       }
 
+      // A postprocess-complete listener may have cleared the upload.
+      currentUpload = getCurrentUpload()
+    }
+    if (currentUpload) {
       const files = currentUpload.fileIDs.map((fileID) => this.getFile(fileID))
       const successful = files.filter((file) => !file.error)
       const failed = files.filter((file) => file.error)
