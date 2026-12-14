@@ -102,5 +102,7 @@ export default {
       'This file was selected in another storage session. Reconnect and select it again',
     webdavCannotConnect: 'Cannot connect to server',
     webdavInvalidUrl: 'Enter a valid WebDAV URL',
+    webdavLoginFailed:
+      'The WebDAV server rejected the login. Check the URL and password',
   },
 }
