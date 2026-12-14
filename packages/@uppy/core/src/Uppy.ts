@@ -2404,9 +2404,13 @@ export class Uppy<
       this.#removeUpload(uploadID)
     }
     // The `upload` listener cleared the error when this upload started. If it
-    // only retried some files, others may still have failed: report them again.
-    const stillFailed = this.getFiles().find((file) => file.error)
-    if (stillFailed && !this.getState().error) {
+    // only retried some files, others may still have failed: report them again
+    // once no other upload is running. Files missing required metadata are
+    // validation errors, not failed uploads, so they don't count.
+    const { currentUploads, error } = this.getState()
+    const [stillFailedID] = this.#getFilesToRetry()
+    if (stillFailedID && !error && Object.keys(currentUploads).length === 0) {
+      const stillFailed = this.getFile(stillFailedID)
       this.setState({
         error: `${this.i18n('failedToUpload', { file: stillFailed.name ?? '' })} ${stillFailed.error}`,
       })

@@ -1777,12 +1777,14 @@ describe('src/Core', () => {
     })
 
     describe('global error after retrying one file', () => {
-      // Fails each file as often as `failsLeft` says, then succeeds.
-      function setup() {
-        const core = new Core()
+      // Fails each file as often as `failsLeft` says, then succeeds. A file's
+      // upload first waits for its entry in `holds`, if it has one.
+      function setup(core: Core<any, any>) {
         const failsLeft = new Map<string, number>()
-        core.addUploader((fileIDs) => {
+        const holds = new Map<string, Promise<void>>()
+        core.addUploader(async (fileIDs) => {
           for (const id of fileIDs) {
+            await holds.get(id)
             const left = failsLeft.get(id) ?? 0
             failsLeft.set(id, left - 1)
             if (left > 0) {
@@ -1795,16 +1797,17 @@ describe('src/Core', () => {
             }
           }
         })
-        const add = (name: string, fails: number) => {
-          const id = core.addFile({ name, data: new Blob([name]) })
+        const add = (name: string, fails: number, meta = {}) => {
+          const id = core.addFile({ name, data: new Blob([name]), meta })
           failsLeft.set(id, fails)
           return id
         }
-        return { core, add }
+        return { add, holds }
       }
 
       it('keeps the error while another file still failed', async () => {
-        const { core, add } = setup()
+        using core = new Core()
+        const { add } = setup(core)
         const b = add('b.txt', 1)
         add('c.txt', 1)
         await core.upload()
@@ -1815,7 +1818,8 @@ describe('src/Core', () => {
       })
 
       it('clears the error once no file failed', async () => {
-        const { core, add } = setup()
+        using core = new Core()
+        const { add } = setup(core)
         const b = add('b.txt', 1)
         const c = add('c.txt', 1)
         await core.upload()
@@ -1827,7 +1831,8 @@ describe('src/Core', () => {
       })
 
       it('does not report an error while the retry runs', async () => {
-        const { core, add } = setup()
+        using core = new Core()
+        const { add } = setup(core)
         const b = add('b.txt', 1)
         add('c.txt', 1)
         await core.upload()
@@ -1837,6 +1842,50 @@ describe('src/Core', () => {
         await core.retryUpload(b)
 
         expect(errors).toEqual([null])
+      })
+
+      it('does not count a file that is missing required metadata', async () => {
+        using core = new Core({
+          restrictions: { requiredMetaFields: ['caption'] },
+        })
+        const { add } = setup(core)
+        const a = add('a.txt', 2, { caption: 'a' })
+        await core.upload()
+        add('b.txt', 0)
+        // Retries a.txt, which fails again, then stops at b.txt's missing caption.
+        await expect(core.upload()).rejects.toThrow()
+        const b = core.getFiles().find((file) => file.name === 'b.txt')
+        expect(b?.missingRequiredMetaFields).toEqual(['caption'])
+
+        await core.retryUpload(a)
+
+        expect(core.getState().error).toBe(null)
+      })
+
+      it('waits for the other running uploads before reporting the error', async () => {
+        using core = new Core()
+        const { add, holds } = setup(core)
+        const a = add('a.txt', 1)
+        const b = add('b.txt', 1)
+        add('c.txt', 1)
+        await core.upload()
+
+        let release!: () => void
+        holds.set(
+          a,
+          new Promise((resolve) => {
+            release = resolve
+          }),
+        )
+        const retryA = core.retryUpload(a)
+        await core.retryUpload(b)
+
+        expect(core.getState().error).toBe(null)
+
+        release()
+        await retryA
+
+        expect(core.getState().error).toBe('Failed to upload c.txt network')
       })
     })
   })
