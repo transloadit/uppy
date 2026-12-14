@@ -224,6 +224,14 @@ jobs:
       - name: Install dependencies
         run: corepack yarn workspaces focus @uppy-dev/build
       - run: corepack yarn run check:ci
+      # en_US.ts is generated from every plugin's locale.ts but committed.
+      - name: Check that en_US.ts is up to date
+        run: |
+          node packages/@uppy/locales/script/build-en_US.ts
+          corepack yarn run check packages/@uppy/locales/src/en_US.ts
+          git diff --exit-code -- packages/@uppy/locales/src/en_US.ts
+          # git diff ignores untracked files, so also fail if the commit deleted it.
+          test -z "$(git status --porcelain -- packages/@uppy/locales/src/en_US.ts)"
 
   lint_mdx:
     name: Lint (MDX)

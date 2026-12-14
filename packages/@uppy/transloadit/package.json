@@ -21,7 +21,9 @@
     "resize",
     "watermark",
     "uppy",
-    "uppy-plugin"
+    "uppy-plugin",
+    "video transcoding",
+    "thumbnails"
   ],
   "homepage": "https://uppy.io",
   "bugs": {
@@ -53,10 +55,10 @@
     "@uppy-dev/msw-setup": "workspace:^",
     "@uppy-dev/tsconfig": "workspace:^",
     "@uppy/core": "workspace:^",
-    "@vitest/browser-playwright": "^5.1.1",
+    "@vitest/browser-playwright": "^5.1.2",
     "msw": "^3.0.3",
-    "playwright": "1.65.1",
+    "playwright": "1.65.2",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }

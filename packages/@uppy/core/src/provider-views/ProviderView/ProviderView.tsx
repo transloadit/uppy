@@ -1222,12 +1222,29 @@ export default class ProviderView<M extends Meta, B extends Body> {
     this.previousCheckbox = ourItem.id
   }
 
+  // Companion names this virtual Google Drive folder in English. Translate it
+  // only for display: the tree keeps Companion's name, so upload paths
+  // (relativePath) don't depend on the locale.
+  #localizeName = <T extends PartialTreeFolder | PartialTreeFile>(
+    node: T,
+  ): T =>
+    node.type !== 'root' &&
+    this.provider.provider === 'drive' &&
+    node.id === 'shared-with-me'
+      ? {
+          ...node,
+          data: { ...node.data, name: this.plugin.uppy.i18n('sharedWithMe') },
+        }
+      : node
+
   getDisplayedPartialTree = (): (PartialTreeFile | PartialTreeFolderNode)[] => {
     const { partialTree, currentFolderId, searchString } =
       this.plugin.getPluginState()
-    const inThisFolder = partialTree.filter(
-      (item) => item.type !== 'root' && item.parentId === currentFolderId,
-    ) as (PartialTreeFile | PartialTreeFolderNode)[]
+    const inThisFolder = (
+      partialTree.filter(
+        (item) => item.type !== 'root' && item.parentId === currentFolderId,
+      ) as (PartialTreeFile | PartialTreeFolderNode)[]
+    ).map(this.#localizeName)
 
     // If provider supports server side search, we don't filter the items client side
     const filtered =
@@ -1245,7 +1262,7 @@ export default class ProviderView<M extends Meta, B extends Body> {
 
   getBreadcrumbs = (): PartialTreeFolder[] => {
     const { partialTree, currentFolderId } = this.plugin.getPluginState()
-    return getBreadcrumbs(partialTree, currentFolderId)
+    return getBreadcrumbs(partialTree, currentFolderId).map(this.#localizeName)
   }
 
   getSelectedAmount = (): number => {

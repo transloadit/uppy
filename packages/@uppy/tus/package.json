@@ -1,6 +1,6 @@
 {
   "name": "@uppy/tus",
-  "description": "Resumable uploads for Uppy using Tus.io",
+  "description": "Uppy's tus client for resumable browser uploads, built on tus-js-client. It works with tusd, @tus/server, Supabase Storage and Transloadit.",
   "version": "6.0.1",
   "license": "MIT",
   "type": "module",
@@ -16,7 +16,10 @@
     "uppy-plugin",
     "upload",
     "resumable",
-    "tus"
+    "tus",
+    "tus-js-client",
+    "resumable upload",
+    "supabase"
   ],
   "homepage": "https://uppy.io",
   "bugs": {
@@ -42,10 +45,10 @@
   "devDependencies": {
     "@uppy-dev/tsconfig": "workspace:^",
     "@uppy/core": "workspace:^",
-    "@vitest/browser-playwright": "^5.1.1",
-    "playwright": "1.65.1",
+    "@vitest/browser-playwright": "^5.1.2",
+    "playwright": "1.65.2",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "peerDependencies": {
     "@uppy/core": "workspace:^"

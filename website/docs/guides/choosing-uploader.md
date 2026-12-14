@@ -36,8 +36,14 @@ and server integration to work. You can checkout the client and server
 language. You can store files on the Tus server itself, but you can also use
 service integrations (such as S3) to store files externally.
 
+In a web app, use [`@uppy/tus`][]. It wraps [`tus-js-client`][] and adds file
+selection, restrictions, previews, multi-file progress, and pause/resume UI.
+
 If you want reliable, resumable uploads: use [`@uppy/tus`][] to connect to your
 Tus server in a few lines of code.
+
+If you store files in Supabase Storage, see
+[Resumable uploads to Supabase Storage](./supabase-storage.md).
 
 :::tip
 
@@ -55,7 +61,10 @@ as [Transloadit](/docs/transloadit) or [Tus](/docs/tus)) setup. This may in some
 cases be preferable, for instance, to reduce costs or the complexity of running
 a server and load balancer with [Tus](/docs/tus). Uppy has the
 [`@uppy/aws-s3`][] plugin for this. It supports both multipart and non-multipart
-uploads (controlled by the `shouldUseMultipart` option.
+uploads (controlled by the `shouldUseMultipart` option).
+
+See [Next.js uploads to S3 or Cloudflare R2](./nextjs-s3.md) for an App Router
+example that signs upload URLs on the server.
 
 :::info
 
@@ -69,6 +78,11 @@ using the powers of Transloadit services.
 [`@uppy/xhr-upload`][] handles classic HTML multipart form uploads as well as
 uploads using the HTTP `PUT` method.
 
+See [Building your own UI with Uppy](./building-your-own-ui-with-uppy.mdx#upload-from-a-plain-html-form) for
+an upload form built with Core and XHR Upload.
+
+For Vercel Blob, see [Direct uploads to Vercel Blob with Next.js](./vercel-blob.md).
+
 [s3-robot]: https://transloadit.com/services/file-exporting/s3-store/
 [transloadit-services]: https://transloadit.com/services/
 [transloadit-concepts]: https://transloadit.com/docs/getting-started/concepts/
@@ -78,3 +92,4 @@ uploads using the HTTP `PUT` method.
 [`@uppy/xhr-upload`]: /docs/xhr-upload
 [tus]: https://tus.io/
 [tus-implementations]: https://tus.io/implementations.html
+[`tus-js-client`]: https://github.com/tus/tus-js-client

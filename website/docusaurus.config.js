@@ -51,6 +51,7 @@ const config = {
   organizationName: 'transloadit', // Usually your GitHub org/user name.
   projectName: 'uppy.io', // Usually your repo name.
   trailingSlash: true,
+  clientModules: [require.resolve('./src/client/open-details-on-hash.ts')],
   markdown: {
     format: 'detect',
     hooks: {
@@ -103,7 +104,7 @@ const config = {
             name: 'Uppy',
             applicationCategory: 'DeveloperApplication',
             description:
-              'Uppy is an open source JavaScript file uploader for the browser. It uploads from disk and from remote sources such as Google Drive, Dropbox and OneDrive, resumes interrupted uploads over the tus protocol, and has official bindings for React, Vue, Svelte and Angular.',
+              'Uppy is an open source JavaScript file uploader for the browser. It uploads from disk and from remote sources such as Google Drive, Dropbox and OneDrive, resumes interrupted uploads over the tus protocol, and has official bindings for React, Vue, Svelte and Angular. It uploads directly to S3, Cloudflare R2, Supabase Storage and Vercel Blob, and can compress or resize images in the browser before upload. Uppy is MIT licensed and works without any paid service.',
             url: 'https://uppy.io',
             downloadUrl: 'https://www.npmjs.com/package/uppy',
             codeRepository: 'https://github.com/transloadit/uppy',
@@ -131,7 +132,10 @@ const config = {
         sitemap: { lastmod: 'datetime' },
         docs: {
           breadcrumbs: false,
-          remarkPlugins: [require('./src/remark/comparison-icons.cjs')],
+          remarkPlugins: [
+            require('./src/remark/comparison-icons.cjs'),
+            require('./src/remark/options-toc.cjs'),
+          ],
           sidebarPath: require.resolve('./sidebars.js'),
           editUrl: 'https://github.com/transloadit/uppy/blob/main/website/',
         },
@@ -148,6 +152,7 @@ const config = {
   ],
   plugins: [
     require.resolve('./src/plugins/agent-readiness.js'),
+    require.resolve('./src/plugins/example-sources.js'),
     [
       '@docusaurus/plugin-client-redirects',
       {
@@ -204,6 +209,8 @@ const config = {
   themeConfig:
     /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
     ({
+      // List options (h4) in the "On this page" sidebar, not only sections.
+      tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 4 },
       image: 'img/og_image.jpg',
       metadata: [
         { property: 'og:type', content: 'website' },

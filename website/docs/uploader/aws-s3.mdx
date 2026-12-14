@@ -13,6 +13,13 @@ The `@uppy/aws-s3` plugin uploads files from the browser directly to an S3
 bucket, or to any S3-compatible service such as Cloudflare R2, MinIO, or
 DigitalOcean Spaces.
 
+:::note
+
+`@uppy/aws-s3` uploads files. To browse or import files that are already in an
+S3-compatible bucket, use the experimental `@uppy/s3` plugin.
+
+:::
+
 Small files are sent in a single request (a presigned `PUT` in the direct modes,
 a `POST` form upload through Companion), large files as a multipart upload.
 Every request to S3 has to be signed, and you choose how that happens:
@@ -132,6 +139,19 @@ bucket, and object key. See [`signRequest`](#signrequestrequest) for the
 operations your endpoint has to handle, and the
 [Node.js example](https://github.com/transloadit/uppy/tree/main/examples/aws-nodejs)
 for a working `/s3/presign` route built on the AWS SDK.
+
+:::caution
+
+If you sign with AWS SDK v3 (`>=3.729.0`), pass
+`requestChecksumCalculation: 'WHEN_REQUIRED'` to `new S3Client(...)`.
+Otherwise `getSignedUrl` adds a default CRC32 checksum query parameter
+(`x-amz-checksum-crc32`) that cannot match the bytes the browser uploads, and S3
+rejects the upload.
+
+:::
+
+To sign single-request uploads in a Next.js App Router route handler, see
+[Next.js uploads to S3 or Cloudflare R2](../guides/nextjs-s3.md).
 
 ### Sign on the client
 

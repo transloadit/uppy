@@ -1,5 +1,6 @@
 {
   "name": "@uppy/vue",
+  "description": "Vue components and composables for Uppy, the open source file uploader.",
   "version": "4.0.1",
   "license": "MIT",
   "type": "module",
@@ -12,6 +13,13 @@
     "typecheck": "tsc --build",
     "test": "vitest run --silent='passed-only'"
   },
+  "keywords": [
+    "file uploader",
+    "uppy",
+    "uppy-plugin",
+    "vue",
+    "vue3"
+  ],
   "files": [
     "src",
     "lib",
@@ -25,10 +33,10 @@
   "devDependencies": {
     "@uppy-dev/tsconfig": "workspace:^",
     "@uppy/core": "workspace:^",
-    "@vitest/browser-playwright": "^5.1.1",
-    "playwright": "1.65.1",
+    "@vitest/browser-playwright": "^5.1.2",
+    "playwright": "1.65.2",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1",
+    "vitest": "^5.1.2",
     "vitest-browser-vue": "^3.1.0",
     "vue": "^3.5.43"
   },

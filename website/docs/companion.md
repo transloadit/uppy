@@ -1,5 +1,7 @@
 ---
 sidebar_position: 4
+# The s3 and server options have sub-options (h5).
+toc_max_heading_level: 5
 ---
 
 # Companion
@@ -265,6 +267,9 @@ options object you passed to `companion.app()`.
 
 :::
 
+For a NestJS app, see
+[Companion in a NestJS app](/docs/guides/nestjs-companion).
+
 ### Running many instances
 
 We recommend running at least two instances in production, so that if the
@@ -513,7 +518,7 @@ Configuration options for the underlying server.
 | `path` `COMPANION_PATH`                  | `String`          | The server path to where the Companion app is sitting. For instance, if Companion is at `example.com/companion`, then the path would be `/companion`).                                                                                                                                                                                                                                                                                       |
 | `implicitPath` `COMPANION_IMPLICIT_PATH` | `String`          | If the URL’s path in your reverse proxy is different from your Companion path in your express app, then you need to set this path as `implicitPath`. For instance, if your Companion URL is `example.com/mypath/companion`. Where the path `/mypath` is defined in your NGINX server, while `/companion` is set in your express app. Then you need to set the option `implicitPath` to `/mypath`, and set the `path` option to `/companion`. |
 
-##### `server`.`validHosts` `COMPANION_DOMAINS`
+##### `server.validHosts` `COMPANION_DOMAINS`
 
 If you are setting an `oauthDomain`, you need to specify this option, so the
 oauth handler can validate the host of the Uppy instance requesting the
@@ -624,6 +629,24 @@ needs: for Google, `prompt` must include `consent` to get refresh tokens, so use
 `scope`, this option has no environment variable; set it in the JSON
 configuration file with standalone Companion.
 
+##### `providerOptions[provider].credentialsURL`
+
+An endpoint Companion asks for a provider’s OAuth `key` and `secret` (optional).
+When the Uppy client sets `companionKeysParams`, Companion sends the endpoint a
+`POST` with the JSON body `{ provider, parameters }`, where `parameters` is that
+`companionKeysParams` value, and expects `{ credentials: { key, secret } }`
+back. Signing in this way also needs `preAuthSecret`. For Zoom, also return the
+app’s `verificationToken` inside `credentials`. If the provider’s `key` is unset
+(an empty `COMPANION_<SERVICE>_KEY` counts as set), Facebook and Zoom requests
+other than sign-in that carry no `companionKeysParams`, such as Zoom’s
+deauthorization callback, also ask the endpoint, with `parameters: null`. Token
+refresh and Box logout always use the configured `key` and `secret`.
+
+The endpoint must answer directly within 10 seconds: Companion does not follow
+redirects, so configure its final URL. With standalone Companion, set
+`COMPANION_<SERVICE>_KEYS_ENDPOINT`: `BOX`, `DROPBOX`, `FACEBOOK`, `GOOGLE`
+(Google Drive), `ONEDRIVE` or `ZOOM`.
+
 #### `s3`
 
 Companion comes with signature endpoints for AWS S3. These can be used by the
@@ -675,7 +698,7 @@ takes one argument which is an object with the following properties:
 - `req`, Express.js `Request` object. Do not use any Companion internals from
   the req object, as these might change in any minor version of Companion.
 
-#### `s3.forcePathStyle` `COMPANION_AWS_FORCE_PATH_STYLE`
+##### `s3.forcePathStyle` `COMPANION_AWS_FORCE_PATH_STYLE`
 
 This adds support for setting the S3 client’s `forcePathStyle` option. That is
 necessary to use Uppy/Companion alongside localstack in development
@@ -773,28 +796,28 @@ Other conditions are not applied to multipart uploads. Credentials from
 `/s3/sts`, and files that Companion uploads to S3 itself (from providers and
 URLs), ignore all conditions. **Default**: `[]`.
 
-#### `COMPANION_AWS_USE_ACCELERATE_ENDPOINT`
+##### `s3.useAccelerateEndpoint` `COMPANION_AWS_USE_ACCELERATE_ENDPOINT`
 
 Enable S3
-[Transfer Acceleration](https://docs.aws.amazon.com/AmazonS3/latest/userguide/transfer-acceleration.html).
-This is a standalone-only option.
+[Transfer Acceleration](https://docs.aws.amazon.com/AmazonS3/latest/userguide/transfer-acceleration.html)
+(`boolean`, default: `false`).
 
-#### `COMPANION_AWS_EXPIRES`
+##### `s3.expires` `COMPANION_AWS_EXPIRES`
 
 Set `X-Amz-Expires` query parameter in the presigned urls (in seconds, default:
-300\). This is a standalone-only option.
+800\).
 
-#### `COMPANION_AWS_ACL`
+##### `s3.acl` `COMPANION_AWS_ACL`
 
 Set a
 [Canned ACL](https://docs.aws.amazon.com/AmazonS3/latest/dev/acl-overview.html#canned-acl)
-for uploaded objects. This is a standalone-only option.
+for uploaded objects (`string`, default: none).
 
 #### `customProviders`
 
 This option enables you to add custom providers along with the already supported
-providers. See [adding custom providers](#how-to-add-custom-providers) for more
-information.
+providers. See the
+[custom Companion providers guide](/docs/guides/custom-companion-providers).
 
 #### `logClientVersion`
 
@@ -1002,6 +1025,76 @@ a token over the WebSocket, and Companion falls back to sending it with
 `window.opener.postMessage` from the OAuth callback page. An Uppy 6 client needs
 Companion 7, so upgrade Companion first.
 
+### How do I restrict who can use Companion?
+
+Companion does not know who the users of your app are. Anyone who can reach it
+can sign in to their own provider accounts through it and send files to the
+destinations you allow. These options limit what it does:
+
+- [`uploadUrls`](#uploadurls) limits where Companion may upload to, and
+  [`s3.bucket`](#s3bucket-companion_aws_bucket) where its S3 signing can write.
+- [`corsOrigins`](#corsorigins-required) limits which websites can use Companion
+  from a browser. It does not stop scripts outside a browser, which can send any
+  `Origin` header.
+- [`enableUrlEndpoint`](#enableurlendpoint-companion_enable_url_endpoint) and
+  [`enableGooglePickerEndpoint`](#enablegooglepickerendpoint-companion_enable_google_picker_endpoint)
+  are off by default; leave them off unless you use them.
+- [`maxFileSize`](#maxfilesize-companion_max_file_size) caps the size of a
+  single file that Companion uploads. Files the browser sends straight to S3
+  with signatures from `/s3` don’t pass through Companion; limit those with
+  [`s3.conditions`](#s3conditions).
+- [`uploadHeaders`](#uploadheaders-companion_upload_headers) adds fixed headers
+  to every upload, so your upload server can reject uploads that did not come
+  through your Companion.
+
+To allow only your logged-in users, run Companion in
+[Express middleware mode](#express-middleware-mode) and put your own
+authentication middleware in front of it. (In standalone mode, put a reverse
+proxy that checks authentication in front of it instead.) Let `OPTIONS`
+requests through: browsers send CORS preflights without your headers or
+cookies, and Companion answers them itself. Of custom headers, Companion’s CORS
+setup only allows `Authorization`, `uppy-auth-token` and
+`uppy-credentials-params`. What the middleware can check depends on the
+request:
+
+- Requests Uppy makes with `fetch` carry the
+  [`companionHeaders`](/docs/google-drive#companionheaders) you set on the
+  provider plugin, for example `{ Authorization: 'Bearer <token>' }`, and your
+  cookies for the Companion domain when `companionCookiesRule` is `'include'`.
+  These requests list folders and start uploads.
+- The S3 requests from [`@uppy/aws-s3`](/docs/aws-s3) in Companion mode
+  (`companionEndpoint`) carry no custom headers. They are sent without
+  credentials, so they carry your cookies only when Companion is on the same
+  origin as your app (for example mounted at `/companion`). If Companion is on
+  another origin, middleware that requires a cookie or header also blocks S3
+  signing.
+- The OAuth routes are browser navigations in a popup, so they carry cookies but
+  not `companionHeaders`, and the provider redirects to the callback. These are
+  `/:provider/connect`, `/:provider/redirect`, `/:provider/callback`,
+  `/:provider/send-token`, and Grant’s `/connect/:oauthProvider` and
+  `/connect/:oauthProvider/*` (Grant uses
+  its own names, such as `googledrive` for `drive`). Check a cookie on them or let them through: they sign a user
+  in to their own provider account but do not upload anything.
+- Thumbnails (`/:provider/thumbnail/:id`) are loaded as images, so they also
+  carry only cookies.
+- `/health`, `/metrics` (when enabled), and Zoom’s
+  `/zoom/deauthorization/callback` are called by other servers, not by Uppy.
+- The WebSocket server from `companion.socket()` listens on your HTTP server,
+  not in Express, so Express middleware does not see it. Its connections are
+  for logins and uploads that an HTTP request already started: a client that
+  has the token of one can follow it and pause, resume, or cancel it.
+
+Your middleware can also attach the user to `req`, and
+[`s3.getKey`](#s3getkey-filename-metadata-req-) can use it to upload each user’s
+files under their own prefix. Companion also serves `/s3/sts`, which hands out
+temporary credentials that can write anywhere in `s3.bucket` and ignore
+`s3.getKey` and `s3.conditions`. `@uppy/aws-s3` with `companionEndpoint`
+doesn’t use it (only a `getCredentials()` you write yourself would), so block
+it in your middleware if you rely on per-user prefixes or size limits. To have your upload server check the user, set
+`headers` on the uploader plugin (for example [Tus](/docs/tus) or
+[XHR Upload](/docs/xhr-upload)): Companion passes them on to the upload
+destination for remote files, unless `uploadHeaders` sets the same header.
+
 ### How to use provider redirect URIs?
 
 When generating your provider API keys on their corresponding developer
@@ -1030,126 +1123,10 @@ on running Companion in Kubernetes.
 
 ### How to add custom providers?
 
-As of now, Companion supports the
-[providers listed here](https://uppy.io/docs/companion/#Supported-providers) out
-of the box, but you may also choose to add your own custom providers. You can do
-this by passing the `customProviders` option when calling the Uppy `app` method.
-The custom provider is expected to support Oauth 1 or 2 for
-authentication/authorization.
-
-```javascript
-import providerModule from './path/to/provider/module'
-
-const options = {
-  customProviders: {
-    myprovidername: {
-      config: {
-        authorize_url: 'https://mywebsite.com/authorize',
-        access_url: 'https://mywebsite.com/token',
-        oauth: 2,
-        key: '***',
-        secret: '***',
-        scope: ['read', 'write'],
-      },
-      module: providerModule,
-    },
-  },
-}
-
-uppy.app(options)
-```
-
-The `customProviders` option should be an object containing each custom
-provider. Each custom provider would, in turn, be an object with two keys,
-`config` and `module`. The `config` option would contain Oauth API settings,
-while the `module` would point to the provider module.
-
-To work well with Companion, the **module** must be a class with the following
-methods. Note that the methods must be `async`, return a `Promise` or reject
-with an `Error`):
-
-1. `async list ({ token, directory, query })` - Returns a object containing a
-   list of user files (such as a list of all the files in a particular
-   directory). See [example returned list data structure](#list-data). `token` -
-   authorization token (retrieved from oauth process) to send along with your
-   request
-   - `directory` - the id/name of the directory from which data is to be
-     retrieved. This may be ignored if it doesn’t apply to your provider
-   - `query` - expressjs query params object received by the server (in case
-     some data you need in there).
-2. `async download ({ token, id, query })` - Downloads a particular file from
-   the provider. Returns an object with a single property `{ stream }` - a
-   [`stream.Readable`](https://nodejs.org/api/stream.html#stream_class_stream_readable),
-   which will be read from and uploaded to the destination. To prevent memory
-   leaks, make sure you release your stream if you reject this method with an
-   error.
-   - `token` - authorization token (retrieved from oauth process) to send along
-     with your request.
-   - `id` - ID of the file being downloaded.
-   - `query` - expressjs query params object received by the server (in case
-     some data you need in there).
-3. `async size ({ token, id, query })` - Returns the byte size of the file that
-   needs to be downloaded as a `Number`. If the size of the object is not known,
-   `null` may be returned.
-   - `token` - authorization token (retrieved from oauth process) to send along
-     with your request.
-   - `id` - ID of the file being downloaded.
-   - `query` - expressjs query params object received by the server (in case
-     some data you need in there).
-
-The class must also have:
-
-- A unique `static authProvider` string property - a lowercased value which
-  indicates name of the [`grant`](https://github.com/simov/grant) OAuth2
-  provider to use (e.g `google` for Google). If your provider doesn’t use
-  OAuth2, you can omit this property.
-- A `static` property `static version = 2`, which is the current version of the
-  Companion Provider API.
-
-See also
-[example code with a custom provider](https://github.com/transloadit/uppy/tree/main/examples/companion-custom-provider/server).
-
-#### list data
-
-```json
-{
-  // username or email of the user whose provider account is being accessed
-  "username": "johndoe",
-  // list of files and folders in the directory. An item is considered a folder
-  //  if it mainly exists as a collection to contain sub-items
-  "items": [
-    {
-      // boolean value of whether or NOT it's a folder
-      "isFolder": false,
-      // icon image URL
-      "icon": "https://random-api.url.com/fileicon.jpg",
-      // name of the item
-      "name": "myfile.jpg",
-      // the mime type of the item. Only relevant if the item is NOT a folder
-      "mimeType": "image/jpg",
-      // the id (in string) of the item
-      "id": "uniqueitemid",
-      // thumbnail image URL. Only relevant if the item is NOT a folder
-      "thumbnail": "https://random-api.url.com/filethumbnail.jpg",
-      // for folders this is typically the value that will be passed as "directory" in the list(...) method.
-      // For files, this is the value that will be passed as id in the download(...) method.
-      "requestPath": "file-or-folder-requestpath",
-      // datetime string (in ISO 8601 format) of when this item was last modified
-      "modifiedDate": "2020-06-29T19:59:58Z",
-      // the size in bytes of the item. Only relevant if the item is NOT a folder
-      "size": 278940,
-      "custom": {
-        // an object that may contain some more custom fields that you may need to send to the client. Only add this object if you have a need for it.
-        "customData1": "the value",
-        "customData2": "the value"
-      }
-      // more items here
-    }
-  ],
-  // if the "items" list is paginated, this is the request path needed to fetch the next page.
-  "nextPagePath": "directory-name?cursor=cursor-to-next-page"
-}
-```
+Pass your own provider classes in the [`customProviders`](#customproviders)
+option. See the
+[custom Companion providers guide](/docs/guides/custom-companion-providers) for
+the provider interface and the matching client plugin.
 
 ### How to run Companion locally?
 

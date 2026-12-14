@@ -4,7 +4,11 @@
 
 Uppy is a sleek, modular JavaScript file uploader that integrates seamlessly
 with any application. It’s fast, has a comprehensible API and lets you worry
-about more important problems than building a file uploader.
+about more important problems than building a file uploader. Use it to upload
+directly from the browser to S3, Cloudflare R2, Supabase Storage, Vercel Blob or
+your own server, resume large uploads over tus, and compress or resize images
+before upload. It works with React, Next.js, Vue, Svelte and Angular, and needs
+no paid service.
 
 - **Fetch** files from local disk, remote URLs, Google Drive, Dropbox, Box,
   or snap and record selfies with a camera
@@ -260,14 +264,16 @@ our time to open source and haven’t gone bankrupt yet. :D
 
 ### Does Uppy support S3 uploads?
 
-Yes, please check out the [docs](https://uppy.io/docs/aws-s3/) for more
-information.
+Yes. `@uppy/aws-s3` uploads from the browser straight to S3 or S3-compatible
+storage such as Cloudflare R2 and MinIO, and switches to multipart for large
+files. See the [S3 docs](https://uppy.io/docs/aws-s3/) and the
+[Next.js + S3/R2 guide](https://uppy.io/docs/guides/nextjs-s3/).
 
 ### Can I use Uppy with Rails/Node.js/Go/PHP?
 
 Yes, whatever you want on the backend will work with `@uppy/xhr-upload` plugin,
 since it only does a `POST` or `PUT` request. Here’s a
-[PHP backend example](https://uppy.io/docs/xhr-upload/#Uploading-to-a-PHP-Server).
+[PHP backend example](https://uppy.io/docs/xhr-upload/#how-to-upload-to-a-php-server).
 
 If you want resumability with the Tus plugin, use
 [one of the tus server implementations](https://tus.io/implementations.html) 👌🏼

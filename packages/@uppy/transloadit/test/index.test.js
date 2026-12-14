@@ -2,7 +2,7 @@ import '@uppy-dev/msw-setup'
 
 import { network } from 'virtual:msw'
 import Core from '@uppy/core'
-import { RateLimitedQueue } from '@uppy/core/utils'
+import { NetworkError, RateLimitedQueue } from '@uppy/core/utils'
 import Transloadit from '@uppy/transloadit'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
@@ -71,6 +71,76 @@ describe('Transloadit', () => {
     const fileID = Object.keys(uppy.getState().files)[0]
 
     expect(uppy.getFile(fileID).progress.uploadStarted).toBe(null)
+  })
+
+  it('translates a network error while creating the assembly', async () => {
+    using uppy = new Core({
+      locale: {
+        strings: { networkError: 'translated network error' },
+        pluralize: () => 0,
+      },
+    })
+    uppy.use(Transloadit, {
+      assemblyOptions: {
+        params: {
+          auth: { key: 'some auth key string' },
+          template_id: 'some template id string',
+        },
+      },
+    })
+
+    uppy.getPlugin('Transloadit').client.createAssembly = () =>
+      Promise.reject(new NetworkError(new Error('Failed to fetch')))
+
+    uppy.addFile({
+      source: 'test',
+      name: 'abc',
+      data: new Uint8Array(100),
+    })
+
+    await expect(uppy.upload()).rejects.toThrow(
+      'Transloadit: Could not create Assembly: translated network error',
+    )
+  })
+
+  it.each([
+    [
+      'uses the plugin locale for the network error',
+      new NetworkError(new Error('Failed to fetch')),
+      'plugin network error',
+    ],
+    [
+      'keeps a network error message that was customized',
+      Object.assign(new Error('Proxy refused the request'), {
+        isNetworkError: true,
+      }),
+      'Proxy refused the request',
+    ],
+  ])('%s', async (_, error, expected) => {
+    using uppy = new Core({
+      locale: {
+        strings: { networkError: 'core network error' },
+        pluralize: () => 0,
+      },
+    })
+    uppy.use(Transloadit, {
+      assemblyOptions: {
+        params: {
+          auth: { key: 'some auth key string' },
+          template_id: 'some template id string',
+        },
+      },
+      locale: { strings: { networkError: 'plugin network error' } },
+    })
+
+    uppy.getPlugin('Transloadit').client.createAssembly = () =>
+      Promise.reject(error)
+
+    uppy.addFile({ source: 'test', name: 'abc', data: new Uint8Array(100) })
+
+    await expect(uppy.upload()).rejects.toThrow(
+      `Transloadit: Could not create Assembly: ${expected}`,
+    )
   })
 
   it('should complete when resuming after pause', async () => {
@@ -473,6 +543,29 @@ describe('Transloadit', () => {
     await settle()
 
     expect(completed).toEqual(['ASSEMBLY_CANCELED'])
+  })
+
+  it('settles a metadata-only Assembly cancelled before metadata arrives', async () => {
+    let status = { ...finishedStatus, ok: 'ASSEMBLY_UPLOADING' }
+    const { uppy, plugin, assembly } = await restoreConnectedAssembly(
+      () => status,
+      {
+        opts: { waitForMetadata: true },
+        saved: status,
+      },
+    )
+    const completed = vi.fn()
+    uppy.on('transloadit:complete', completed)
+    plugin.client.getAssemblyStatus = vi
+      .fn()
+      .mockRejectedValue(new Error('Unavailable'))
+
+    status = { ...status, ok: 'ASSEMBLY_CANCELED' }
+    assembly.updateStatus(status)
+
+    await expect.poll(() => completed.mock.calls.length).toBe(1)
+    expect(completed.mock.calls[0][0]).toEqual(status)
+    expect(plugin.client.getAssemblyStatus).not.toHaveBeenCalled()
   })
 
   it('ignores status from an assembly that was replaced', async () => {
