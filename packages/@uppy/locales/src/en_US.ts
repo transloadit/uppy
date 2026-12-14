@@ -330,6 +330,8 @@ en_US.strings = {
   },
   webdavCannotConnect: 'Cannot connect to server',
   webdavInvalidUrl: 'Enter a valid WebDAV URL',
+  webdavLoginFailed:
+    'The WebDAV server rejected the login. Check the URL and password',
   xFilesSelected: {
     '0': '%{smart_count} file selected',
     '1': '%{smart_count} files selected',
