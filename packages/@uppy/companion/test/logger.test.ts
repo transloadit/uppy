@@ -281,6 +281,20 @@ test.each(['\x1b[', '\x9b'])(
   },
 )
 
+test('keeps masking intact when a clipped error contains a title and a partial color code', () => {
+  logger.setMaskables(maskables)
+  using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+  const error = new Error()
+  const color = `\x1b[${';'.repeat(MAX_LOG_MESSAGE_LENGTH)}31m`
+  error.stack = `read failed\x1b]title\nfield ToBeMasked${color}1\n    at download`
+  logger.error(error)
+  expect(logged.mock.calls.map(([, line]) => line)).toEqual([
+    'read failed',
+    'field … [truncated]',
+    '    at download',
+  ])
+})
+
 test.each([1, MAX_LOG_MESSAGE_LENGTH * 2])(
   'an unfinished title of length %d in an error message leaves its diagnostics intact',
   (size) => {

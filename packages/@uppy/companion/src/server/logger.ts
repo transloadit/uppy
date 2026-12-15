@@ -103,6 +103,9 @@ function beforeIncompleteOSC(input: string): string {
   return open === -1 ? input : input.slice(0, open)
 }
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: Remove trailing ESC and CSI fragments before masking.
+const partialEscape = /[\x1b\x9b][[\]\x20-\x3f]*$/u
+
 // An unfinished title belongs to the field that supplied it. Keep later
 // stack frames and fields, even when the title spans the input limit.
 function stripIncompleteTitles(value: string, keepFinal = false): string {
@@ -126,7 +129,8 @@ function stripIncompleteTitles(value: string, keepFinal = false): string {
     Math.max(head.length, value.length - MAX_LOG_MESSAGE_LENGTH),
   )
   const frame = end.indexOf('\n    at ')
-  const message = maskMessage(stripVTControlCharacters(visible), true)
+  const input = visible.replace(partialEscape, '')
+  const message = maskMessage(stripVTControlCharacters(input), true)
   return `${message}… [truncated]${frame < 0 ? '' : end.slice(frame)}`
 }
 
@@ -206,13 +210,7 @@ function writeLog(params: Parameters<typeof log>[0]): void {
   // Strip before masking so an escape inside a secret cannot split the match.
   const raw = msgString.slice(0, MAX_LOG_MESSAGE_LENGTH)
   const joined = stripIncompleteTitles(raw, true).replaceAll('\r', '')
-  // The terminal matcher can leave a partial CSI parameter list as text.
-  // Remove it before measuring how much of a split value to withhold.
-  const input = beforeIncompleteOSC(joined).replace(
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: Match both ESC and CSI introducers.
-    /[\x1b\x9b][[\]\x20-\x3f]*$/u,
-    '',
-  )
+  const input = beforeIncompleteOSC(joined).replace(partialEscape, '')
   const cut = msgString.length - raw.length + (joined.length - input.length)
   const stripped = stripVTControlCharacters(input)
   const maskedFull = maskMessage(stripped, cut > 0)

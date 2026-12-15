@@ -158,12 +158,14 @@ class RefusedRequestError extends Error {}
 function parseTusDestination(value: string, base?: string): URL {
   try {
     const url = new URL(value, base)
-    // WHATWG skips extra slashes before an authority, and also accepts
-    // backslashes for HTTP URLs. Keep escapes in paths and credentials.
-    const input = value
-      .trim()
-      .replace(/[\r\n\t]/g, '')
-      .replaceAll('\\', '/')
+    // Like new URL(), trim only C0 controls and space at the edges.
+    let start = 0
+    let end = value.length
+    while (start < end && value.charCodeAt(start) <= 0x20) start++
+    while (end > start && value.charCodeAt(end - 1) <= 0x20) end--
+    const trimmed = value.slice(start, end)
+    const input = trimmed.replace(/[\r\n\t]/g, '').replaceAll('\\', '/')
+    // Skip extra slashes before the authority. Escapes in paths are fine.
     const rest = input.replace(/^https?:/i, '')
     const hasAuthority =
       rest.startsWith('//') ||

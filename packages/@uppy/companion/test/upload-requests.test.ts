@@ -73,7 +73,7 @@ function upload(location: string, initialUrl = endpoint, patchUrl?: string) {
   return { sent, result, source }
 }
 
-test('validating tus requests adds no URL deprecation warning', async () => {
+test('tus URL validation adds no parser warning with an in-memory transport', async () => {
   using warnings = vi.spyOn(process, 'emitWarning')
   const { result, sent } = upload('1')
   await expect(result).resolves.toMatchObject({ url: `${endpoint}1` })
@@ -301,8 +301,9 @@ test.each([
   '//uploads%2Eexample/files/1',
   'https:///uploads%2Eexample/files/1',
   '////uploads%2Eexample/files/1',
+  '\x1f https://uploads%2Eexample/files/1 \x00',
 ])(
-  'checks the original Location %s before reading the file',
+  'checks the original Location %j before reading the file',
   async (location) => {
     const { result, sent, source } = upload(location)
     await expect(result).rejects.toThrow(/destination|hostname/i)
