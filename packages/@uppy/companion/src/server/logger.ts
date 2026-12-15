@@ -1,11 +1,5 @@
 import { inspect, stripVTControlCharacters, styleText } from 'node:util'
 
-// TODO: Replace with RegExp.escape when we drop Node.js 22.
-/** Escape a string for use in a RegExp, as escape-string-regexp does. */
-function escapeStringRegexp(string: string): string {
-  return string.replace(/[|\\{}()[\]^$+*?.]/g, '\\$&').replace(/-/g, '\\x2d')
-}
-
 type Colors = Parameters<typeof styleText>[0]
 type LogLevel = 'error' | 'info' | 'warn' | 'debug'
 
@@ -22,9 +16,9 @@ export const MAX_LOG_MESSAGE_LENGTH = 10_000
  * request options, which hold the Authorization header and uploadHeaders.
  */
 function formatError(err: Error, depth = 0): string {
-  let out = errorField(err.stack ?? `${err.name}: ${err.message}`)
+  let out = stripIncompleteTitles(err.stack ?? `${err.name}: ${err.message}`)
   const code = (err as { code?: unknown }).code
-  if (typeof code === 'string') out += ` {code: ${errorField(code)}}`
+  if (typeof code === 'string') out += ` {code: ${stripIncompleteTitles(code)}}`
   const statusCode = (err as { statusCode?: unknown }).statusCode
   if (typeof statusCode === 'number') out += ` {statusCode: ${statusCode}}`
   const { cause } = err
@@ -32,43 +26,40 @@ function formatError(err: Error, depth = 0): string {
     out +=
       cause instanceof Error
         ? `\n  [cause]: ${formatError(cause, depth + 1)}`
-        : `\n  [cause]: ${errorField(inspect(cause, { depth: 1 }))}`
+        : `\n  [cause]: ${stripIncompleteTitles(inspect(cause, { depth: 1 }))}`
   }
   return out
 }
 
-// A cut can leave any proper prefix of a configured value. Precompute the
-// KMP failure table once, so checking repeated prefixes stays linear even
-// for values longer than the message. Keep offsets in UTF-16 code units.
+// Keep indices in UTF-16 code units even when uppercasing expands a character.
+function foldCase(text: string): string[] {
+  return text.split('').map((unit) => unit.toUpperCase())
+}
+
+// Use a KMP failure table for both overlapping matches and a partial value
+// at the input limit. No match can span more than the bounded input.
 function makeMaskable(value: string) {
-  const prefix = value
-    .slice(0, Math.min(MAX_LOG_MESSAGE_LENGTH, value.length - 1))
-    .split('')
-    .map((unit) => unit.toUpperCase())
-  const fallback = new Uint16Array(prefix.length)
+  const pattern = foldCase(value.slice(0, MAX_LOG_MESSAGE_LENGTH))
+  const fallback = new Uint16Array(pattern.length)
   function advance(matched: number, unit: string): number {
-    while (matched && prefix[matched] !== unit) matched = fallback[matched - 1]!
-    return prefix[matched] === unit ? matched + 1 : matched
+    while (matched && pattern[matched] !== unit)
+      matched = fallback[matched - 1]!
+    return pattern[matched] === unit ? matched + 1 : matched
   }
-  for (let i = 1; i < prefix.length; i++) {
-    fallback[i] = advance(fallback[i - 1]!, prefix[i]!)
+  for (let i = 1; i < pattern.length; i++) {
+    fallback[i] = advance(fallback[i - 1]!, pattern[i]!)
   }
-  return {
-    full:
-      value.length <= MAX_LOG_MESSAGE_LENGTH
-        ? new RegExp(escapeStringRegexp(value), 'gi')
-        : undefined,
-    partialLength(text: string): number {
-      let matched = 0
-      for (
-        let i = Math.max(0, text.length - prefix.length);
-        i < text.length;
-        i++
-      ) {
-        matched = advance(matched, text[i]!.toUpperCase())
+  return (text: string[], ends: Uint16Array): number => {
+    let matched = 0
+    for (let i = 0; i < text.length; i++) {
+      matched = advance(matched, text[i]!)
+      if (matched === value.length) {
+        const start = i + 1 - matched
+        ends[start] = Math.max(ends[start]!, i + 1)
+        matched = fallback[matched - 1]!
       }
-      return matched
-    },
+    }
+    return matched
   }
 }
 
@@ -79,12 +70,24 @@ export function setMaskables(maskables: readonly string[]): void {
   valuesToMask = maskables.filter(Boolean).map(makeMaskable)
 }
 
-function maskMessage(msg: string): string {
-  let out = msg
-  for (const { full } of valuesToMask) {
-    if (full) out = out.replace(full, '******')
+function maskMessage(msg: string, clipped: boolean): string {
+  if (!valuesToMask.length) return msg
+  // Mark spans in the original text so one replacement never hides another
+  // match. Only withhold an unfinished suffix if the input was cut.
+  const text = foldCase(msg)
+  const ends = new Uint16Array(text.length)
+  let partial = 0
+  for (const mark of valuesToMask) partial = Math.max(partial, mark(text, ends))
+  const limit = clipped ? text.length - partial : text.length
+  let out = ''
+  let next = 0
+  for (let i = 0; i < limit; i++) {
+    const end = ends[i]!
+    if (!end) continue
+    if (i >= next) out += `${msg.slice(next, i)}******`
+    next = Math.max(next, end)
   }
-  return out
+  return out + msg.slice(next, limit)
 }
 
 // An unfinished OSC string makes the terminal matcher look for its end
@@ -102,15 +105,19 @@ function beforeIncompleteOSC(input: string): string {
 
 // An unfinished title belongs to the field that supplied it. Keep later
 // stack frames and fields, even when the title spans the input limit.
-function errorField(value: string): string {
+function stripIncompleteTitles(value: string, keepFinal = false): string {
   if (!value.slice(0, MAX_LOG_MESSAGE_LENGTH).includes('\x1b')) return value
   const text = value.replaceAll('\r', '')
   const prefix = beforeIncompleteOSC(text)
   if (prefix === text) return value
-  // After the last terminator every remaining opener is incomplete.
+  // Leave a final unfinished title for the clipping and masking step.
+  const tail = text.slice(prefix.length)
   return (
+    prefix +
     // biome-ignore lint/suspicious/noControlCharactersInRegex: ESC ] starts a terminal title.
-    prefix + text.slice(prefix.length).replace(/\x1b\][^\n\u2028\u2029]*/gu, '')
+    tail.replace(/\x1b\][^\n\u2028\u2029]*/gu, (title, offset: number) =>
+      keepFinal && offset + title.length === tail.length ? title : '',
+    )
   )
 }
 
@@ -185,7 +192,7 @@ function writeLog(params: Parameters<typeof log>[0]): void {
     return inspect(arg)
   }
 
-  const msgString = msgToString()
+  const msgString = stripIncompleteTitles(msgToString(), true)
   // Bound the input to the terminal escape matcher, including the prefix.
   // Strip before masking so an escape inside a secret cannot split the match.
   const raw = msgString.slice(0, MAX_LOG_MESSAGE_LENGTH)
@@ -198,15 +205,8 @@ function writeLog(params: Parameters<typeof log>[0]): void {
     '',
   )
   const cut = msgString.length - raw.length + (joined.length - input.length)
-  const maskedFull = maskMessage(stripVTControlCharacters(input))
-  // Keep the diagnostic up to the longest possible partial match.
-  let partial = 0
-  if (cut > 0) {
-    for (const { partialLength } of valuesToMask) {
-      partial = Math.max(partial, partialLength(maskedFull))
-    }
-  }
-  const length = Math.min(MAX_LOG_MESSAGE_LENGTH, maskedFull.length - partial)
+  const maskedFull = maskMessage(stripVTControlCharacters(input), cut > 0)
+  const length = Math.min(MAX_LOG_MESSAGE_LENGTH, maskedFull.length)
   const withheld = Math.max(0, maskedFull.length - length)
   // A raw input count and a masked suffix count need not share a unit.
   const marker =

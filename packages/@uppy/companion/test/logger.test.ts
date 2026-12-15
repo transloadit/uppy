@@ -353,3 +353,59 @@ test('keeps only the unrelated prefix when a title ends a partial value', () => 
     'WebDAV listing failed … [truncated',
   )
 })
+
+test.each([
+  ['blue', 'blue-green-orange', 'BLUE-green-or'],
+  ['green', 'blue-green-orange', 'blue-GREEN-or'],
+  ['blue-green', 'green-orange', 'blue-green-or'],
+] as const)(
+  'keeps overlapping values masked at the input limit (case %#)',
+  (first, second, suffix) => {
+    using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const prefix = 'x'.repeat(MAX_LOG_MESSAGE_LENGTH - suffix.length)
+    try {
+      for (const order of [
+        [first, second],
+        [second, first],
+      ]) {
+        logger.setMaskables(order)
+        logger.info(`${prefix}${suffix}ange`)
+        const text = logged.mock.calls.at(-1)?.[1] as string
+        expect(text.startsWith(prefix)).toBe(true)
+        expect(text.slice(prefix.length)).toMatch(/^(?:\*{6})?… \[truncated/)
+      }
+    } finally {
+      logger.setMaskables(maskables)
+    }
+  },
+)
+
+test('masks the entire span of overlapping complete values', () => {
+  using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+  try {
+    logger.setMaskables(['abc', 'bcd', 'cdcd'])
+    logger.info('before ABCdcd after')
+    expect(logged.mock.calls[0]?.[1]).toBe('before ****** after')
+  } finally {
+    logger.setMaskables(maskables)
+  }
+})
+
+test.each(['plain', 'provider'])(
+  'keeps later lines of a %s message after an unfinished title',
+  (kind) => {
+    using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const message =
+      'listing failed\x1b]title\nmore details\x1b]title\u2028last line'
+    logger.error(
+      kind === 'plain'
+        ? message
+        : Object.assign(new Error(message), { name: 'ProviderApiError' }),
+    )
+    const lines = logged.mock.calls.map(([, text]) => text)
+    expect(lines[0]).toBe('listing failed')
+    expect(lines[1]).toBe('more details')
+    expect(lines[2]).toMatch(/^last line/)
+    expect(lines.join('')).not.toContain('title')
+  },
+)

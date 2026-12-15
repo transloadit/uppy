@@ -189,25 +189,25 @@ getPatcher().patch('fetch', async (url: unknown, options: unknown) => {
   // webdav's hot-patcher has no typed fetch boundary.
   const requestOptions = options as RequestInit
   const headers = new Headers(requestOptions.headers)
-  // Avoids a decompressor where the server honours it (a server that ignores
-  // it gets one, as on main). A compressed body is still capped by `size`,
-  // which node-fetch counts after decompression.
+  const listing = requestOptions.method?.toUpperCase() === 'PROPFIND'
+  const ownListing =
+    listing &&
+    requestOptions.signal &&
+    listingSignals.has(requestOptions.signal)
+  // Decode our listings after grouping the incoming chunks. Leave other
+  // clients' decoding and login challenges to node-fetch and the SDK.
   headers.set('accept-encoding', 'identity')
   const response = await fetch(url as RequestInfo, {
     ...requestOptions,
+    ...(ownListing && { compress: false }),
     headers,
     size: MAX_WEBDAV_RESPONSE_BYTES,
   })
-  if (requestOptions.method?.toUpperCase() === 'PROPFIND') {
+  if (listing) {
     // The SDK treats any status below 400 as a listing, even a redirect
     // without a destination. Only pass on a validated success body.
     if (!response.ok) {
-      if (
-        !requestOptions.signal ||
-        !listingSignals.has(requestOptions.signal)
-      ) {
-        return response
-      }
+      if (!ownListing) return response
       ;(response.body as Readable | null)?.destroy()
       throw Object.assign(new Error('WebDAV PROPFIND failed'), {
         status: response.status,
@@ -220,8 +220,11 @@ getPatcher().patch('fetch', async (url: unknown, options: unknown) => {
       size: MAX_WEBDAV_RESPONSE_BYTES,
       headers: response.headers,
     }
+    const coding = ownListing
+      ? response.headers.get('content-encoding')?.toLowerCase()
+      : undefined
     const xml = await new Response(
-      response.body && batchBytes(response.body as Readable),
+      response.body && batchBytes(response.body as Readable, coding),
       bodyOptions,
     ).text()
     validateResponseXml(xml)

@@ -2,6 +2,7 @@ import type { Transform } from 'node:stream'
 
 import type { Request } from 'express'
 
+import crypto from 'node:crypto'
 import { Readable } from 'node:stream'
 
 import got from 'got'
@@ -75,6 +76,36 @@ test('validating tus requests adds no URL deprecation warning', async () => {
   await expect(result).resolves.toMatchObject({ url: `${endpoint}1` })
   expect(sent).toEqual(['POST', 'PATCH'])
   expect(warnings.mock.calls.flat()).not.toContain('DEP0169')
+})
+
+async function createEmptyUpload(location: string) {
+  const server = nock('https://uploads.example')
+    .post('/files/')
+    .matchHeader('upload-length', '0')
+    .reply(201, '', { Location: location })
+  const uploader = new Uploader({
+    companionOptions: { ...defaultOptions, uploadUrls: [endpoint] },
+    protocol: 'tus',
+    endpoint,
+    metadata: {},
+    pathPrefix: '',
+    size: 0,
+  })
+  onTestFinished(() => uploader.removeEmitterListeners())
+  const result = await uploader.uploadStream(Readable.from([]), {} as Request)
+  server.done()
+  return result
+}
+
+test('empty tus uploads need no MD5 support', async () => {
+  using hashes = vi.spyOn(crypto, 'createHash')
+  expect((await createEmptyUpload('1'))?.url).toBe(`${endpoint}1`)
+  expect(hashes.mock.calls.map(([algorithm]) => algorithm)).not.toContain('md5')
+})
+
+test('empty tus uploads return the checked creation URL', async () => {
+  const result = await createEmptyUpload('name with spaces')
+  expect(result?.url).toBe(`${endpoint}name%20with%20spaces`)
 })
 
 test('the tus transport keeps the checked port, path and query through creation and PATCH', async () => {

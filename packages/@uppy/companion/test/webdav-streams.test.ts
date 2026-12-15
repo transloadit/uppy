@@ -5,6 +5,7 @@ import { buffer } from 'node:stream/consumers'
 import { createSecureContext, DEFAULT_CIPHERS } from 'node:tls'
 import {
   brotliCompressSync,
+  createGunzip,
   deflateRawSync,
   deflateSync,
   gzipSync,
@@ -147,6 +148,28 @@ test('keeps the byte limit on reassembled, decompressed listings', async () => {
       providerUserSession: { webdavUrl: 'https://files.example/' },
     } as never),
   ).rejects.toThrow(/over limit/)
+})
+
+test('groups small compressed listing fragments before decoding', async () => {
+  const xml = `<d:multistatus xmlns:d="DAV:">${' '.repeat(2048)}</d:multistatus>`
+  const data = gzipSync(xml, { level: 0 })
+  const fragments = Readable.from(
+    Array.from(data, (byte) => Buffer.from([byte])),
+  )
+  nock('https://files.example')
+    .intercept('/', 'PROPFIND')
+    .reply(207, fragments, { 'Content-Encoding': 'gzip' })
+  const sample = createGunzip()
+  const prototype = Object.getPrototypeOf(sample) as typeof sample
+  sample.destroy()
+  using writes = vi.spyOn(prototype, 'write')
+  const provider = new WebdavProvider({ allowLocalUrls: false })
+  const { items } = await provider.list({
+    providerUserSession: { webdavUrl: 'https://files.example/' },
+  } as never)
+  expect(items).toEqual([])
+  expect(writes.mock.calls.length).toBeGreaterThan(0)
+  expect(writes.mock.calls.length).toBeLessThan(5)
 })
 
 test('drops share headers when the download moves to a different origin', async () => {

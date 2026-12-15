@@ -1146,7 +1146,6 @@ export default class Uploader {
   async #uploadTus(stream: NodeReadableStream): Promise<UploadResult> {
     const uploader = this
 
-    const isFileStream = stream instanceof ReadStream
     const emptyFile = this.size === 0
     if (emptyFile) {
       // tus completes a zero-length upload on creation without reading the
@@ -1155,6 +1154,9 @@ export default class Uploader {
         if (chunk.length) throw new Error('Expected an empty download')
       }
     }
+    // Keep an empty source on the stream path, which needs no fingerprint.
+    const source = emptyFile ? Readable.from([]) : stream
+    const isFileStream = source instanceof ReadStream
     // chunkSize needs to be a finite value if the stream is not a file stream (fs.createReadStream)
     // https://github.com/tus/tus-js-client/blob/4479b78032937ac14da9b0542e489ac6fe7e0bc7/lib/node/fileReader.js#L50
     const chunkSize = this.options.chunkSize || (isFileStream ? Infinity : 50e6)
@@ -1277,7 +1279,11 @@ export default class Uploader {
           uploader.onProgress(bytesUploaded, bytesTotal)
         },
         onSuccess({ lastResponse }) {
-          const url = uploader.tus?.url ?? null
+          // An empty upload finishes on POST, without a subsequent PATCH.
+          const url =
+            (emptyFile ? uploader.#createdTusUrl : undefined) ??
+            uploader.tus?.url ??
+            null
           // Pass on the destination's answer, as multipart does, but only a
           // JSON one: clients JSON.parse responseText and would fail the upload
           // on anything else. tus servers usually answer without a body.
@@ -1314,10 +1320,7 @@ export default class Uploader {
         tusOptions.uploadSize = this.size
       }
 
-      this.tus = new tus.Upload(
-        emptyFile ? Buffer.alloc(0) : stream,
-        tusOptions,
-      )
+      this.tus = new tus.Upload(source, tusOptions)
 
       this.#scheduleTusControl()
     })
