@@ -477,8 +477,35 @@ standalone-only option.
 
 #### `redisUrl` `COMPANION_REDIS_URL`
 
-URL to running Redis server. This can be used to scale Companion horizontally
-using many instances. See [Running many instances](#running-many-instances).
+URL to a running Redis server. Configuring Redis (via `redisUrl` or
+[`redisOptions`](#redisoptions-companion_redis_options)) enables horizontal
+scaling across multiple Companion instances (see
+[Running many instances](#running-many-instances)) and persists short-lived
+state across WebSocket reconnects.
+
+When Redis is configured, Companion uses it for:
+
+- **Express OAuth sessions (standalone mode):** stored via `connect-redis` under
+  `COMPANION_REDIS_EXPRESS_SESSION_PREFIX` (default `companion-session:`), using
+  the session cookie’s 10-minute `maxAge`. (In Express middleware mode, sessions
+  are managed by your host app’s own session middleware.)
+- **Upload state (`saveState`):** Companion persists throttled upload progress
+  updates (at most once per second) and terminal `success`/`error` payloads
+  under `companion:<uploadToken>` with a 10-minute TTL (refreshed on each
+  update). When a client WebSocket reconnects, Companion reads this key and
+  replays the latest state.
+- **OAuth callback handoff:** short-lived entries (60-second TTL, atomically
+  read and deleted) under `companion:auth-callback:<token>` (prefixed with
+  `redisPubSubScope:` when set) so OAuth completion reaches a waiting WebSocket
+  even if another instance handled the callback.
+- **Pub/sub events:** upload progress and control events broadcast across
+  instances (scoped by [`redisPubSubScope`](#redispubsubscope-companion_redis_pubsub_scope)
+  when set).
+
+When neither `redisUrl` nor `redisOptions` is set, standalone sessions, event
+pub/sub, and the 60-second OAuth callback retention stay in memory within a
+single process, and upload progress state is not persisted for WebSocket
+reconnects.
 
 #### `COMPANION_REDIS_EXPRESS_SESSION_PREFIX`
 

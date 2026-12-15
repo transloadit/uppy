@@ -322,6 +322,8 @@ It receives an object with:
 
 - `method`: `'PUT' | 'POST' | 'GET' | 'DELETE'`, the HTTP method of the request.
 - `key`: `string`, the object key.
+- `contentType`: `string`, optional. Present on single-part `PUT` requests (the
+  file’s MIME type, or `'application/octet-stream'`).
 - `uploadId`: `string`, only present for multipart operations.
 - `partNumber`: `number`, only present when uploading a part.
 
@@ -330,7 +332,8 @@ It must return a promise for an object with:
 - `url`: `string`, the presigned URL.
 - `key`: `string`, optional. The key your server stored the object under. Uppy
   uses it for the rest of the upload and reports it in `upload-success`. Leave
-  it out if the server used the key Uppy sent.
+  it out if the server used the key Uppy sent. When `fields` is present,
+  `fields.key` wins over this.
 - `headers`: `object`, optional. The headers this URL was signed with, from its
   `X-Amz-SignedHeaders`, with the values you signed. Uppy sends them with the
   request. A `Content-Type` here replaces the one Uppy sets from the file’s
@@ -339,6 +342,14 @@ It must return a promise for an object with:
   a URL signed with one can’t be used from a browser. Each header must also be
   in your bucket’s CORS `AllowedHeaders` (see
   [Bucket and CORS setup](#bucket-and-cors-setup)).
+- `fields`: `object`, optional. Form fields for an S3 presigned `POST` policy
+  (such as `policy`, `x-amz-signature`, and `key`). Only valid for single-part
+  `{ method: 'PUT', key }` requests; when present, Uppy uploads the file as a
+  `multipart/form-data` `POST` to `url` instead of a `PUT`. `fields.key` must be
+  the concrete object key (the `${filename}` placeholder, a `file` field, and
+  `success_action_redirect` are rejected). Include `Content-Type` in `fields`
+  (using `request.contentType`) rather than `headers`, as a `Content-Type`
+  header is dropped on this path so the browser can set the multipart boundary.
 
 These are the operations your endpoint has to sign:
 
@@ -371,6 +382,16 @@ The same goes for `headers`: return only what that request was signed with.
 object. Returning them on every request sends them where they were not signed,
 and a `Content-Type` on the `POST` that completes a multipart upload replaces
 the `application/xml` Uppy needs there.
+
+**Errors in `signRequest`:** `@uppy/aws-s3` does not automatically retry
+`signRequest()` itself. If `signRequest()` throws or rejects (for example,
+because your signing endpoint returned a non-2xx response), the upload fails
+immediately and emits [`upload-error`](/docs/uppy/#upload-error) with that
+error. Implement retries inside `signRequest()` for transient signer failures,
+or let users retry the file via `uppy.retryUpload(file.id)` / `uppy.retryAll()`.
+If you apply your own `AbortController` timeout to a signing `fetch()`, convert
+the resulting `AbortError` into a regular `Error` so Uppy reports it as a failed
+upload rather than treating it as an upload cancellation.
 
 #### `getCredentials()`
 
@@ -422,6 +443,13 @@ The URL of your [Companion][companion docs] instance (`string`). Required unless
 you use [`signRequest`](#signrequestrequest) or
 [`getCredentials`](#getcredentials).
 
+In Uppy 6, `companionEndpoint` replaces the previous `endpoint` option (renamed
+from `companionUrl` in Uppy 4.0). The old `headers` and `cookiesRule` options
+were removed without replacement: `@uppy/aws-s3` sends no custom headers and
+only sends cookies to a same-origin Companion (see the
+[migration guide](/docs/guides/migration-guides#companion-endpoint-becomes-companionendpoint)).
+Remote source plugins such as `@uppy/dropbox` still use `companionUrl`.
+
 #### `allowedMetaFields`
 
 Pass an array of field names to limit the metadata fields that are sent to
@@ -438,6 +466,61 @@ Object metadata is only sent in the [Companion](#companionendpoint) mode. The
 two direct signing modes upload the file contents and nothing else.
 
 :::
+
+### Retries
+
+`@uppy/aws-s3` retries failed S3 (and Companion S3) HTTP requests automatically
+with built-in defaults (there is no `retryDelays` option in Uppy 6):
+
+- **Attempts and backoff:** up to **3 retries** per request with exponential
+  backoff (`150 ms`, `300 ms`, `600 ms`).
+- **What is retried:** network errors, `429` (Too Many Requests), and non-`4xx`
+  error responses (such as `5xx`). Other `4xx` responses fail immediately
+  without retrying.
+- **Offline handling:** before starting a request, if
+  `navigator.onLine === false`, the client waits for the browser’s `online`
+  event. If connectivity drops while a request is already in flight and it fails
+  while offline, it is not retried automatically: the upload fails with
+  [`upload-error`](/docs/uppy/#upload-error), and retrying once back online
+  resumes multipart uploads from already-uploaded parts.
+- **Signing calls:** errors thrown or rejected by
+  [`signRequest()`](#signrequestrequest) are **not** automatically retried.
+  In [`getCredentials()`](#getcredentials) mode, an `ExpiredToken` or
+  `InvalidAccessKeyId` response from S3 clears the credential cache, calls
+  `getCredentials()` again, and retries the request once.
+
+### Events
+
+#### `s3-multipart:part-uploaded`
+
+Fired when an individual part of a local browser multipart upload finishes
+(remote files uploaded through Companion do not emit this event).
+
+```js
+uppy.on('s3-multipart:part-uploaded', (file, part) => {
+  console.log(file.id, part.PartNumber, part.ETag)
+})
+```
+
+- `file`: the [`UppyFile`](/docs/uppy/#working-with-uppy-files) being uploaded.
+- `part`: `{ PartNumber: number, ETag: string }`.
+
+Because multipart parts upload in parallel (up to [`limit`](#limit)), this event
+can fire out of sequential `PartNumber` order.
+
+#### `upload-success`
+
+When a local browser upload (single-part or multipart) completes, Uppy emits
+[`upload-success`](/docs/uppy/#upload-success) with:
+
+- `response.status`: `200`.
+- `response.uploadURL`: the uploaded object’s URL (`location`).
+- `response.body`: `{ location: string, key: string }` (see
+  [Use with TypeScript](#use-with-typescript) for the `AwsBody` type).
+
+For remote files uploaded through Companion, `response.body` is the parsed
+response returned by Companion (from the AWS SDK result, using PascalCase keys
+such as `Location` and `Key`), or `undefined` if Companion returned no body.
 
 ## S3-compatible services
 
