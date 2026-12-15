@@ -205,12 +205,13 @@ function writeLog(params: Parameters<typeof log>[0]): void {
     '',
   )
   const cut = msgString.length - raw.length + (joined.length - input.length)
-  const maskedFull = maskMessage(stripVTControlCharacters(input), cut > 0)
+  const stripped = stripVTControlCharacters(input)
+  const maskedFull = maskMessage(stripped, cut > 0)
   const length = Math.min(MAX_LOG_MESSAGE_LENGTH, maskedFull.length)
   const withheld = Math.max(0, maskedFull.length - length)
   // A raw input count and a masked suffix count need not share a unit.
   const marker =
-    cut && maskedFull !== input
+    cut && maskedFull !== stripped
       ? '… [truncated]'
       : `… [truncated ${cut + withheld} chars]`
   const masked =

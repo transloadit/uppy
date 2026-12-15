@@ -34,7 +34,7 @@ export async function startDownUpload({
   })
 
   // Some providers use zero when the length is unknown.
-  let size: number | null | undefined =
+  let size =
     maybeSize != null && (maybeSize > 0 || (maybeSize === 0 && emptyFile))
       ? maybeSize
       : undefined
@@ -48,11 +48,12 @@ export async function startDownUpload({
     // note that getSize might also return undefined/null, which is usually fine, it just means that
     // the size is unknown and we cannot send the size to the Uploader
     if (size == null && getSize != null) {
-      size = await getSize()
+      const fallback = await getSize()
+      if (fallback != null && fallback > 0) size = fallback
     }
 
     logger.debug('Instantiating uploader.', undefined, req.id)
-    uploader = new Uploader(Uploader.reqToOptions(req, size ?? undefined))
+    uploader = new Uploader(Uploader.reqToOptions(req, size))
   } catch (err) {
     stream.destroy()
     throw err

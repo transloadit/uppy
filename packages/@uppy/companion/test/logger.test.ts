@@ -322,6 +322,13 @@ test('omits a precise truncation count when masking changed the clipped text', (
   expect(logged.mock.calls[0]?.[1]).toMatch(/… \[truncated\]$/)
 })
 
+test('keeps the truncation count for formatted but unmasked text', () => {
+  using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+  const color = '\x1b[31m'
+  logger.info(color + 'x'.repeat(MAX_LOG_MESSAGE_LENGTH))
+  expect(logged.mock.calls[0]?.[1]).toMatch(/… \[truncated 5 chars\]$/)
+})
+
 test.each([
   ['z'.repeat(32), 'WebDAV listing failed', ''],
   ['z'.repeat(20000), 'transfer interrupted', ''],

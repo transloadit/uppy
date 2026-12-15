@@ -451,12 +451,15 @@ test.each(['gzip', 'x-gzip'])(
   },
 )
 
-async function uploadEmptyFile(
+async function uploadWebDAVFile(
   deferred: boolean,
   status: number,
   body?: Buffer,
+  { length, fallbackSize }: { length?: string; fallbackSize?: number } = {
+    length: '0',
+  },
 ) {
-  const { result, server } = mockWebDAVFile('0', 'gzip', status, body)
+  const { result, server } = mockWebDAVFile(length, 'gzip', status, body)
   const completed = Promise.withResolvers<unknown>()
   const endpoint = 'https://uploads.example/files/'
   await startDownUpload({
@@ -484,7 +487,7 @@ async function uploadEmptyFile(
       }),
     } as never,
     download: () => result,
-    getSize: () => undefined,
+    getSize: () => fallbackSize,
   })
   server.done()
   return completed.promise
@@ -502,7 +505,7 @@ test.each([true, false])(
         return [201, '', { Location: '1' }]
       })
     await expect(
-      uploadEmptyFile(deferred, deferred ? 200 : 204),
+      uploadWebDAVFile(deferred, deferred ? 200 : 204),
     ).resolves.toMatchObject({
       action: 'success',
       payload: { complete: true, url: 'https://uploads.example/files/1' },
@@ -516,7 +519,7 @@ test.each([gzipSync('data'), gzipSync('').subarray(0, 5)])(
   async (body) => {
     const uploads = nock('https://uploads.example').post('/files/').reply(400)
     try {
-      await expect(uploadEmptyFile(true, 200, body)).resolves.toMatchObject({
+      await expect(uploadWebDAVFile(true, 200, body)).resolves.toMatchObject({
         action: 'error',
       })
       expect(uploads.isDone()).toBe(false)
@@ -525,6 +528,23 @@ test.each([gzipSync('data'), gzipSync('').subarray(0, 5)])(
     }
   },
 )
+
+test('a zero fallback size leaves a WebDAV upload with unknown length deferred', async () => {
+  const uploads = nock('https://uploads.example')
+    .post('/files/')
+    .matchHeader('upload-defer-length', '1')
+    .reply(201, '', { Location: '1' })
+    .patch('/files/1', 'hello')
+    .reply(204, '', { 'Upload-Offset': '5' })
+  try {
+    await expect(
+      uploadWebDAVFile(true, 200, gzipSync('hello'), { fallbackSize: 0 }),
+    ).resolves.toMatchObject({ action: 'success' })
+    uploads.done()
+  } finally {
+    nock.cleanAll()
+  }
+})
 
 test.each([
   ['0', 'gzip'],

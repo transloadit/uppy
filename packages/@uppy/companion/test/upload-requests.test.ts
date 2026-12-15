@@ -3,6 +3,9 @@ import type { Transform } from 'node:stream'
 import type { Request } from 'express'
 
 import crypto from 'node:crypto'
+import { mkdtemp, rmdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Readable } from 'node:stream'
 
 import got from 'got'
@@ -106,6 +109,81 @@ test('empty tus uploads need no MD5 support', async () => {
 test('empty tus uploads return the checked creation URL', async () => {
   const result = await createEmptyUpload('name with spaces')
   expect(result?.url).toBe(`${endpoint}name%20with%20spaces`)
+})
+
+test.each(['', '   '])(
+  'requires a nonblank tus creation URL (case %#)',
+  async (location) => {
+    await expect(createEmptyUpload(location)).rejects.toThrow(/location/i)
+  },
+)
+
+test('a saved download advertised as nonempty cannot create an empty tus upload', async () => {
+  const pathPrefix = await mkdtemp(join(tmpdir(), 'companion-'))
+  onTestFinished(() => rmdir(pathPrefix))
+  const server = nock('https://uploads.example')
+    .post('/files/')
+    .reply(201, '', { Location: '1' })
+  onTestFinished(() => nock.cleanAll())
+  const uploader = new Uploader({
+    companionOptions: { ...defaultOptions, streamingUpload: false },
+    protocol: 'tus',
+    endpoint,
+    metadata: {},
+    pathPrefix,
+    size: 5,
+  })
+  onTestFinished(() => uploader.removeEmitterListeners())
+  await expect(
+    uploader.uploadStream(Readable.from([]), {} as Request),
+  ).rejects.toThrow(/empty/i)
+  expect(server.isDone()).toBe(false)
+})
+
+function resumeEmptyUpload() {
+  onTestFinished(() => nock.cleanAll())
+  const uploader = new Uploader({
+    companionOptions: { ...defaultOptions, tusDeferredUploadLength: true },
+    protocol: 'tus',
+    endpoint,
+    uploadUrl: `${endpoint}1`,
+    metadata: {},
+    pathPrefix: '',
+    size: 0,
+  })
+  onTestFinished(() => uploader.removeEmitterListeners())
+  return uploader.uploadStream(Readable.from([]), {} as Request)
+}
+
+test('resuming a deferred empty tus upload sends a final zero-length PATCH', async () => {
+  const server = nock('https://uploads.example')
+    .head('/files/1')
+    .reply(200, '', { 'Upload-Offset': '0', 'Upload-Defer-Length': '1' })
+    .patch('/files/1', '')
+    .matchHeader('upload-offset', '0')
+    .matchHeader('upload-length', '0')
+    .reply(204, '', { 'Upload-Offset': '0' })
+  expect((await resumeEmptyUpload())?.url).toBe(`${endpoint}1`)
+  server.done()
+})
+
+test('a completed empty tus upload needs only a HEAD', async () => {
+  const server = nock('https://uploads.example')
+    .head('/files/1')
+    .reply(200, '', { 'Upload-Offset': '0', 'Upload-Length': '0' })
+  expect((await resumeEmptyUpload())?.url).toBe(`${endpoint}1`)
+  server.done()
+})
+
+test('replacing a missing empty tus upload declares zero at creation', async () => {
+  const server = nock('https://uploads.example')
+    .head('/files/1')
+    .reply(404)
+    .post('/files/')
+    .matchHeader('upload-length', '0')
+    .reply(201, '', { Location: '2' })
+  expect((await resumeEmptyUpload())?.url).toBe(`${endpoint}2`)
+  server.done()
 })
 
 test('the tus transport keeps the checked port, path and query through creation and PATCH', async () => {

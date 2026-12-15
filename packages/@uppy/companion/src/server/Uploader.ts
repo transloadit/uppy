@@ -1147,6 +1147,10 @@ export default class Uploader {
     const uploader = this
 
     const emptyFile = this.size === 0
+    // Saving a download to disk replaces the announced size with its actual size.
+    if (this.options.size != null && emptyFile !== (this.options.size === 0)) {
+      throw new Error('Download and reported size disagree on an empty file')
+    }
     if (emptyFile) {
       // tus completes a zero-length upload on creation without reading the
       // source. Check for unexpected data and decoding errors before that.
@@ -1154,8 +1158,9 @@ export default class Uploader {
         if (chunk.length) throw new Error('Expected an empty download')
       }
     }
-    // Keep an empty source on the stream path, which needs no fingerprint.
-    const source = emptyFile ? Readable.from([]) : stream
+    // A buffer has a definite end even when a deferred upload needs one
+    // last empty PATCH. It needs no content fingerprint.
+    const source = emptyFile ? Buffer.alloc(0) : stream
     const isFileStream = source instanceof ReadStream
     // chunkSize needs to be a finite value if the stream is not a file stream (fs.createReadStream)
     // https://github.com/tus/tus-js-client/blob/4479b78032937ac14da9b0542e489ac6fe7e0bc7/lib/node/fileReader.js#L50
@@ -1166,6 +1171,7 @@ export default class Uploader {
     const tusRet = await new Promise<UploadResult>((resolve, reject) => {
       const tusOptions: TusUploadOptions = {
         httpStack: tusHttpStack,
+        ...(emptyFile && { fingerprint: async () => '' }),
         ...(this.options.endpoint != null && {
           endpoint: this.options.endpoint,
         }),
@@ -1180,6 +1186,9 @@ export default class Uploader {
           getURL: () => string
           getMethod: () => string
         }) => {
+          // A deferred HEAD only affects the preparation of its next PATCH.
+          if (emptyFile && this.tus)
+            this.tus.options.uploadLengthDeferred = false
           if (req.getMethod() !== 'DELETE') this.#tusStartPending = false
           // abort() only stops the request in flight: a start() still waiting
           // on its first request clears tus-js-client's aborted flag and goes
@@ -1205,10 +1214,11 @@ export default class Uploader {
         onAfterResponse: (req, res) => {
           this.#requestPending = false
           this.#activityAt = Date.now()
+          const method = req.getMethod()
+          const status = res.getStatus()
+          if (status < 200 || status >= 300) return
           if (
-            req.getMethod() === 'HEAD' &&
-            res.getStatus() >= 200 &&
-            res.getStatus() < 300 &&
+            (method === 'HEAD' || (emptyFile && method === 'PATCH')) &&
             (isFileStream || emptyFile) &&
             this.size != null
           ) {
@@ -1228,18 +1238,17 @@ export default class Uploader {
               this.#rejectUpload?.(error)
               throw error
             }
+            if (emptyFile && method === 'HEAD' && this.tus) {
+              this.tus.options.uploadLengthDeferred =
+                length == null && res.getHeader('Upload-Defer-Length') === '1'
+            }
           }
-          const location = res.getHeader('Location')
           // tus-js-client follows the Location of any 2xx creation response.
-          const status = res.getStatus()
-          if (
-            req.getMethod() !== 'POST' ||
-            status < 200 ||
-            status >= 300 ||
-            !location
-          )
-            return
+          if (method !== 'POST') return
           try {
+            const location = res.getHeader('Location')
+            if (!location?.trim())
+              throw new RefusedRequestError('Missing tus creation location')
             const createdUrl = parseTusDestination(location, req.getURL()).href
             this.#assertAllowedDestination(createdUrl)
             this.#createdTusUrl = createdUrl
