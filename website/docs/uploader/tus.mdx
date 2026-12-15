@@ -146,12 +146,12 @@ A unique identifier for this plugin (`string`, default: `'Tus'`).
 
 #### `endpoint`
 
-URL of the tus server (`string`, default: `null`).
+URL of the tus server (`string`, default: `''`).
 
 #### `headers`
 
 An object or function returning an object with HTTP headers to send along
-requests (`object | function`, default: `null`).
+requests (`object | function`, default: `{}`).
 
 Keys are header names, values are header values.
 
@@ -200,13 +200,13 @@ The remote server must accept CORS and credentials.
 #### `retryDelays`
 
 When uploading a chunk fails, automatically try again after the defined
-millisecond intervals (`Array<number>`, default: `[0, 1000, 3000, 5000]`).
+millisecond intervals (`Array<number>`, default: `[100, 1000, 3000, 5000]`).
 
-By default, we first retry instantly; if that fails, we retry after 1 second; if
-that fails, we retry after 3 seconds, etc.
+By default, we first retry after 100 milliseconds; if that fails, we retry after
+1 second; if that fails, we retry after 3 seconds, etc.
 
-Set to `null` to disable automatic retries, and fail instantly if any chunk
-fails to upload.
+Set to `[]` (or `null` in JavaScript) to disable automatic retries and fail
+instantly if any chunk fails to upload.
 
 #### `onBeforeRequest(req, file)`
 
@@ -256,17 +256,63 @@ new Uppy().use(Tus, {
 Pass an array of field names to limit the metadata fields that will be added to
 uploads as
 [Tus Metadata](https://tus.io/protocols/resumable-upload.html#upload-metadata)
-(`Array`, default: `null`).
+(`boolean | Array<string>`, default: `true`).
 
 - Set it to `false` to not send any fields (or an empty array).
 - Set it to `['name']` to only send the `name` field.
 - Set it to `true` (the default) to send _all_ metadata fields.
+
+This option filters the file’s metadata in the browser before sending it for
+both local uploads and remote uploads through Companion (for remote uploads,
+Companion may still add its own `provider` and `filename` metadata).
 
 #### `limit`
 
 Limit the amount of uploads going on at the same time (`number`, default: `20`).
 
 Setting this to `0` means no limit on concurrent uploads (not recommended).
+
+### Per-file options (`file.tus`)
+
+You can override upload-specific `@uppy/tus` options for an individual file by
+setting `file.tus` with [`uppy.setFileState()`](/docs/uppy/#setfilestatefileid-state)
+before the upload starts. Options such as `endpoint`, `headers`, `chunkSize`,
+`retryDelays`, `uploadUrl`, and `allowedMetaFields` are merged on top of the
+plugin-level options for that file. Constructor-time options (`id`, `limit`,
+`rateLimitedQueue`) and the shared HTTP `429` rate-limit backoff still come from
+the plugin-level configuration.
+
+```js
+uppy.on('file-added', (file) => {
+  uppy.setFileState(file.id, {
+    tus: {
+      endpoint: file.type.startsWith('video/')
+        ? 'https://video.example.com/files/'
+        : 'https://files.example.com/files/',
+      chunkSize: 5 * 1024 * 1024,
+      retryDelays: [100, 1000, 3000, 5000],
+    },
+  })
+})
+```
+
+:::caution
+
+Avoid putting short-lived auth tokens in `file.tus.headers`. When
+[`@uppy/golden-retriever`](/docs/golden-retriever) is enabled, file state is
+persisted in browser storage and restored without re-firing `file-added`, which
+would store the token and reuse it after it expires. Use plugin-level
+[`headers(file)`](#headers) for authentication headers (works for both local and
+remote Companion uploads), or [`onBeforeRequest(req, file)`](#onbeforerequestreq-file)
+for local browser uploads only.
+
+:::
+
+For remote files uploaded through Companion, `file.tus` overrides for
+`endpoint`, `uploadUrl`, and `headers` are forwarded to Companion, and
+`allowedMetaFields` filters the file’s metadata in the browser before it is
+sent. Per-file `chunkSize` and `retryDelays` only affect local browser uploads;
+Companion uses its own chunk size and retry delays.
 
 ### Errors
 
