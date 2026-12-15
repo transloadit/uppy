@@ -58,38 +58,20 @@ set and required IAM permissions.
 ## “SignatureDoesNotMatch” or `403` on a presigned URL
 
 The upload `PUT` or `POST` fails with HTTP `403 Forbidden` (or `400 Bad Request`)
-and an XML error body containing `SignatureDoesNotMatch`, `AccessDenied`,
-`BadDigest`, or `RequestTimeTooSkewed`.
+and an XML error body containing `SignatureDoesNotMatch`, `AccessDenied`, or
+`RequestTimeTooSkewed`.
 
 A SigV4 presigned URL signs the exact HTTP method, path, query parameters, and
 signed headers, so any mismatch causes storage to reject the request:
 
 - Signed `Content-Type` mismatch: the server signed `ContentType: 'image/png'`,
   while the browser sent a different `Content-Type` or omitted it.
-- AWS SDK v3 (`>=3.729.0`) default CRC32 checksum: since
-  `@aws-sdk/client-s3` 3.729.0, `getSignedUrl` from
-  `@aws-sdk/s3-request-presigner` inherits a default `x-amz-checksum-crc32`
-  query parameter computed on the server without the file bytes. The uploaded
-  bytes cannot match that checksum, so S3 and R2 reject the request (often with
-  `403` or `400 BadDigest`).
 - Expired URL or clock skew: the `X-Amz-Expires` window elapsed before the
   request reached storage, or the signing server’s clock drifted from NTP time
   (AWS rejects skew over 15 minutes with `RequestTimeTooSkewed`, or `403`
   `AccessDenied` on a skewed presigned URL).
 - Wrong region or missing IAM permission: the signer used the wrong region
   (Cloudflare R2 expects `'auto'`), or the signing role lacks `s3:PutObject`.
-
-Disable automatic checksums on your AWS SDK v3 client when presigning browser
-uploads:
-
-```ts
-import { S3Client } from '@aws-sdk/client-s3'
-
-const s3 = new S3Client({
-  region: process.env.S3_REGION,
-  requestChecksumCalculation: 'WHEN_REQUIRED',
-})
-```
 
 Send the exact header values you signed, avoid signing browser-forbidden headers
 such as `date`, check NTP sync on the signing server, and verify the signing

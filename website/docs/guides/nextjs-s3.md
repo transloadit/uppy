@@ -62,7 +62,6 @@ const s3 = new S3Client({
         secretAccessKey: process.env.S3_SECRET_ACCESS_KEY!,
       }
     : undefined,
-  requestChecksumCalculation: 'WHEN_REQUIRED',
 })
 
 export async function POST(request: Request) {
@@ -95,11 +94,6 @@ export async function POST(request: Request) {
   return Response.json({ url, key, headers: { 'content-type': type } })
 }
 ```
-
-Keep `requestChecksumCalculation: 'WHEN_REQUIRED'`. Since version 3.729.0,
-`@aws-sdk/client-s3` adds a CRC32 checksum to every `PutObject` by default. The
-server signs the URL without the file, so that checksum can’t match what the
-browser sends, and the upload fails.
 
 The server picks the object key and signs the `Content-Type` and
 `Content-Length` headers. The route returns only `content-type` in `headers`

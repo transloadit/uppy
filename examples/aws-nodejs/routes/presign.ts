@@ -42,15 +42,7 @@ export function createS3Client(
     forcePathStyle: process.env.COMPANION_AWS_FORCE_PATH_STYLE === 'true',
   },
 ): S3Client {
-  return new S3Client({
-    ...config,
-    // Since AWS SDK v3 3.729.0, the client computes a CRC32 checksum by
-    // default and `getSignedUrl` bakes it into the presigned URL
-    // (`x-amz-checksum-crc32`). That checksum is computed over an empty body,
-    // so it never matches the bytes the browser uploads and S3 (or R2)
-    // rejects the PUT. Only add checksums when an operation requires them.
-    requestChecksumCalculation: 'WHEN_REQUIRED',
-  })
+  return new S3Client(config)
 }
 
 let s3Client: S3Client
