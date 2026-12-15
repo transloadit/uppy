@@ -11,11 +11,10 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createReadStream, createWriteStream, ReadStream } from 'node:fs'
 import { stat, unlink } from 'node:fs/promises'
-import { isIPv6 } from 'node:net'
 import { join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { parse as parseLegacyUrl } from 'node:url'
+import { urlToHttpOptions } from 'node:url'
 
 import { Upload } from '@aws-sdk/lib-storage'
 import { FormDataEncoder } from 'form-data-encoder'
@@ -155,29 +154,50 @@ export class ValidationError extends Error {
 /** A request Companion refuses before sending it: retrying it gets the same. */
 class RefusedRequestError extends Error {}
 
-// tus-js-client's Node transport uses url.parse(). Compare the original
-// spelling before normalizing it, including a Location's own authority.
 function parseTusDestination(value: string, base?: string): URL {
   try {
     const url = new URL(value, base)
-    const legacy = parseLegacyUrl(value, false, true)
-    // Only a relative Location inherits the creation request's hostname.
-    const host =
-      base && legacy.hostname == null && !legacy.protocol
-        ? parseLegacyUrl(base).hostname
-        : legacy.hostname
-    if (host && host.length <= 253) {
-      // Only a numeric IPv6 literal can differ in brackets and zero padding.
-      // Compare DNS hostnames verbatim, without a second normalization.
-      const hostname = isIPv6(host)
-        ? new URL(`http://[${host}]`).hostname
-        : host
-      if (hostname === url.hostname) return url
-    }
+    // Keep an explicit hostname in Location. Escapes in credentials, paths
+    // and queries are fine. Count the entire hostname, including a final dot.
+    const authority =
+      /^(?:https?:)?\/\/([^/\\?#]*)/i.exec(value.trim())?.[1] ?? ''
+    const host = authority.slice(authority.lastIndexOf('@') + 1)
+    if (
+      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      url.hostname &&
+      url.hostname.length <= 253 &&
+      !host.includes('%')
+    )
+      return url
   } catch {
-    // Both parsers must accept the destination.
+    // Report invalid destinations through the same non-retryable error.
   }
   throw new RefusedRequestError('Invalid tus destination hostname')
+}
+
+// The Node stack gives request options precedence over its own URL parser.
+// Supply the same WHATWG destination we check, including absent auth and port,
+// and keep tus-js-client's streaming, progress and cancellation behavior.
+const tusHttpStack: tus.HttpStack = {
+  getName: () => 'CompanionHttpStack',
+  createRequest(method, value) {
+    let url: URL
+    let options: ReturnType<typeof urlToHttpOptions>
+    try {
+      url = parseTusDestination(value)
+      options = urlToHttpOptions(url)
+    } catch {
+      // Creation is synchronous. Let onBeforeRequest refuse the empty URL
+      // on the normal async error path, before the transport can send it.
+      return tus.defaultOptions.httpStack.createRequest(method, '')
+    }
+    return new tus.DefaultHttpStack({
+      ...options,
+      host: options.hostname,
+      port: options.port,
+      auth: options.auth,
+    }).createRequest(method, url.href)
+  },
 }
 
 /**
@@ -1123,6 +1143,7 @@ export default class Uploader {
 
     const tusRet = await new Promise<UploadResult>((resolve, reject) => {
       const tusOptions: TusUploadOptions = {
+        httpStack: tusHttpStack,
         ...(this.options.endpoint != null && {
           endpoint: this.options.endpoint,
         }),
@@ -1151,9 +1172,8 @@ export default class Uploader {
             this.tus?.abort().catch(() => {})
             throw new RefusedRequestError('Upload is not running')
           }
-          const url = req.getURL()
-          parseTusDestination(url)
-          this.#assertAllowedDestination(url)
+          const url = parseTusDestination(req.getURL())
+          this.#assertAllowedDestination(url.href)
           this.#requestPending = true
           this.#activityAt = Date.now()
         },

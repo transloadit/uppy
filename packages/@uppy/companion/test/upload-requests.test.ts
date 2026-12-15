@@ -5,13 +5,20 @@ import type { Request } from 'express'
 import { Readable } from 'node:stream'
 
 import got from 'got'
+import nock from 'nock'
 import tus from 'tus-js-client'
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
+import { afterAll, afterEach, expect, onTestFinished, test, vi } from 'vitest'
 
 import { defaultOptions } from '../dist/config/companion.js'
 import Uploader from '../dist/server/Uploader.js'
 
+nock.disableNetConnect()
 afterEach(() => vi.restoreAllMocks())
+afterAll(() => {
+  nock.cleanAll()
+  nock.enableNetConnect()
+  nock.restore()
+})
 
 const endpoint = 'https://uploads.example/files/'
 const host = Array(4).fill('a'.repeat(63)).join('.')
@@ -19,10 +26,15 @@ const host = Array(4).fill('a'.repeat(63)).join('.')
 // Exercise tus's URL resolution and request hooks, with an in-memory transport.
 function upload(location: string, initialUrl = endpoint, patchUrl?: string) {
   const sent: string[] = []
-  const stack = tus.defaultOptions.httpStack
-  const createRequest = stack.createRequest.bind(stack)
-  vi.spyOn(stack, 'createRequest').mockImplementation((method, url) => {
-    const req = createRequest(
+  const stack = tus.DefaultHttpStack.prototype
+  const createRequest = stack.createRequest
+  vi.spyOn(stack, 'createRequest').mockImplementation(function (
+    this: tus.DefaultHttpStack,
+    method,
+    url,
+  ) {
+    const req = createRequest.call(
+      this,
       method,
       method === 'PATCH' ? (patchUrl ?? url) : url,
     )
@@ -58,6 +70,38 @@ function upload(location: string, initialUrl = endpoint, patchUrl?: string) {
   )
   return { sent, result }
 }
+
+test('validating tus requests adds no URL deprecation warning', async () => {
+  using warnings = vi.spyOn(process, 'emitWarning')
+  const { result, sent } = upload('1')
+  await expect(result).resolves.toMatchObject({ url: `${endpoint}1` })
+  expect(sent).toEqual(['POST', 'PATCH'])
+  expect(warnings.mock.calls.flat()).not.toContain('DEP0169')
+})
+
+test('the tus transport keeps the checked port, path and query through creation and PATCH', async () => {
+  const origin = 'https://uploads.example:8443'
+  const server = nock(origin)
+    .post('/files/')
+    .reply(201, '', { Location: 'name%20one?part=1' })
+    .patch('/files/name%20one?part=1', 'x')
+    .reply(204, '', { 'Upload-Offset': '1' })
+  const uploader = new Uploader({
+    companionOptions: { ...defaultOptions, uploadUrls: [origin] },
+    protocol: 'tus',
+    endpoint: `${origin}/files/`,
+    metadata: {},
+    pathPrefix: '',
+    size: 1,
+  })
+  onTestFinished(() => uploader.removeEmitterListeners())
+  const result = await uploader.uploadStream(
+    Readable.from([Buffer.from('x')]),
+    {} as Request,
+  )
+  expect(result?.url).toBe(`${origin}/files/name%20one?part=1`)
+  server.done()
+})
 
 test('checks the hostname length before creating a tus upload', async () => {
   const { result, sent } = upload('1', `https://${host.slice(0, 254)}/files/`)

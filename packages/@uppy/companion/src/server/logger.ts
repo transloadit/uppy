@@ -177,9 +177,10 @@ function writeLog(params: Parameters<typeof log>[0]): void {
   const cut = msgString.length - raw.length + (joined.length - input.length)
   const maskedFull = maskMessage(stripVTControlCharacters(input))
   // A cut through a secret leaves a prefix that maskMessage cannot match.
-  // Keep that much of a partial message out of the log too.
+  // Withhold that margin only at the input limit. Removing an unfinished
+  // title from an otherwise complete message should keep its readable part.
   const length =
-    cut > 0
+    msgString.length > raw.length
       ? Math.max(
           0,
           Math.min(MAX_LOG_MESSAGE_LENGTH, maskedFull.length - longestMaskable),

@@ -302,3 +302,14 @@ test.each([1, MAX_LOG_MESSAGE_LENGTH * 2])(
     expect(text).toContain('transfer interrupted')
   },
 )
+
+test('keeps the readable part of a short message with an unfinished title', () => {
+  logger.setMaskables(['a'.repeat(32)])
+  using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+  try {
+    logger.warn('WebDAV listing failed\x1b]unfinished')
+    expect(logged.mock.calls[0]?.[1]).toContain('WebDAV listing failed')
+  } finally {
+    logger.setMaskables(maskables)
+  }
+})
