@@ -3,12 +3,9 @@
 <img src="https://uppy.io/img/logo.svg" width="120" alt="Uppy logo: a smiling puppy above a pink upwards arrow" align="right">
 
 [![npm version](https://img.shields.io/npm/v/@uppy/tus.svg?style=flat-square)](https://www.npmjs.com/package/@uppy/tus)
-![CI status for Uppy tests](https://github.com/transloadit/uppy/workflows/CI/badge.svg)
-![CI status for Companion tests](https://github.com/transloadit/uppy/workflows/Companion/badge.svg)
-![CI status for browser tests](https://github.com/transloadit/uppy/workflows/End-to-end%20tests/badge.svg)
 
 The Tus plugin brings [tus.io][] resumable file uploading to Uppy by wrapping
-the [tus-js-client][].
+[tus-js-client][].
 
 Tus is funded through [Open Collective](https://opencollective.com/tus). If your
 product relies on resumable uploads, consider sponsoring it.
@@ -22,29 +19,25 @@ a versatile file encoding service.
 import Uppy from '@uppy/core'
 import Tus from '@uppy/tus'
 
-const uppy = new Uppy()
-uppy.use(Tus, {
+const uppy = new Uppy().use(Tus, {
   endpoint: 'https://tusd.tusdemo.net/files/', // use your tus endpoint here
-  resume: true,
-  retryDelays: [0, 1000, 3000, 5000],
+  retryDelays: [100, 1000, 3000, 5000],
 })
 ```
 
 ## Installation
 
 ```bash
-$ npm install @uppy/tus
+npm install @uppy/core @uppy/tus
 ```
 
-Alternatively, you can also use this plugin in a pre-built bundle from
-Transloadit’s CDN: Smart CDN. In that case `Uppy` will attach itself to the
-global `window.Uppy` object. See the
-[main Uppy documentation](https://uppy.io/docs/#Installation) for instructions.
+You can also import `Tus` from the pre-built ESM CDN bundle (`uppy.min.mjs`).
+See the [quick start](https://uppy.io/docs/quick-start/) for instructions.
 
 ## Documentation
 
-Documentation for this plugin can be found on the
-[Uppy website](https://uppy.io/docs/tus).
+- [Tus plugin docs](https://uppy.io/docs/tus/)
+- [Supabase Storage resumable uploads guide](https://uppy.io/docs/guides/supabase-storage/)
 
 ## License
 

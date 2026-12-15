@@ -47,14 +47,14 @@ variables to the browser, such as `NEXT_PUBLIC_`.
 Install the Transloadit Node SDK in the server application:
 
 ```shell
-npm install transloadit
+npm install @transloadit/node
 ```
 
 This helper sets a one-hour expiration, then uses the SDK to add the Auth Key
 and calculate the signature over the exact serialized `params` value:
 
 ```ts title="server/transloadit-options.ts"
-import { Transloadit } from 'transloadit'
+import { Transloadit } from '@transloadit/node'
 
 const authKey = process.env.TRANSLOADIT_KEY
 const authSecret = process.env.TRANSLOADIT_SECRET
@@ -176,7 +176,7 @@ provider if uploads must continue while routes change.
 ### Next.js
 
 ```shell
-npm install @uppy/core @uppy/dashboard @uppy/react @uppy/transloadit transloadit
+npm install @uppy/core @uppy/dashboard @uppy/react @uppy/transloadit @transloadit/node
 ```
 
 Keep the signing helper in server-only code, then expose it with an App Router
