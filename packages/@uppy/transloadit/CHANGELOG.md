@@ -1,5 +1,19 @@
 # @uppy/transloadit
 
+## 6.1.1
+
+### Patch Changes
+
+- 84b74bc: Show network errors with the new translatable `networkError` string instead of the fixed English message from `NetworkError`: in the "Failed to upload" notification, in the file's error, and after "Could not create Assembly" in `@uppy/transloadit`, where the plugin's own `locale` option applies. A message you changed yourself (for example in a Tus `onError` callback) is shown as it is. The original error is still logged.
+- 43b689c: `@uppy/tus`: remote (Companion) files now send only the `allowedMetaFields` to Companion, like local files. `@uppy/transloadit`: remote files are moved to the Assembly's `companion_url` only when that URL is an `https` Transloadit Companion URL too (including regional hosts such as `api2-us-east-1`). If you restrict `allowedMetaFields` without `name` and `type`, remote files now reach Companion without them, so Companion names the upload `uppy-file-<uuid>` and sends no `filetype`; add `name` and `type` to `allowedMetaFields` to keep the real file names and types.
+- 808cc50: When `assemblyOptions()` rejects or returns invalid params, each file is now marked as failed (`upload-error`), so it can be retried. Before, the files stayed queued without an error, and no new files could be added.
+- 1b3272a: Resume polling for Assembly status when the live event stream disconnects, so an upload can still finish when the stream cannot reconnect.
+  
+  A cancellation observed through polling now settles the upload with `ASSEMBLY_CANCELED`, including when waiting only for metadata.
+- Updated dependencies [43b689c]
+- Updated dependencies [0b19991]
+  - @uppy/tus@6.0.2
+
 ## 6.1.0
 
 ### Minor Changes

@@ -1,5 +1,18 @@
 # @uppy/transloadit-storage
 
+## 0.2.1
+
+### Patch Changes
+
+- 060ebf8: With `storeUploads`, uploads go to the folder they were added in, even if the panel shows another folder when they upload. The panel takes no new files while a folder is loading, or while files queued for another folder wait.
+- Updated dependencies [c52f0c2]
+- Updated dependencies [2a383b6]
+- Updated dependencies [1430c20]
+- Updated dependencies [808cc50]
+- Updated dependencies [4c7fed6]
+- Updated dependencies [4f311e8]
+  - @uppy/s3@0.2.2
+
 ## 0.2.0
 
 ### Minor Changes
