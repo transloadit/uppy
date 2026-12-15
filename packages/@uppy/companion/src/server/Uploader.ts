@@ -29,6 +29,7 @@ import headerSanitize from './header-blacklist.js'
 import { asRecord, isRecord, toError } from './helpers/type-guards.js'
 import {
   getBucket,
+  hasEmptyQuery,
   hasUploadUrlMatch,
   jsonStringify,
   rfc2047EncodeMetadata,
@@ -196,10 +197,7 @@ const tusHttpStack: tus.HttpStack = {
     try {
       url = parseTusDestination(value)
       options = urlToHttpOptions(url)
-      // URL.search omits a bare question mark, but it is part of the target.
-      if (!url.search && url.href.split('#', 1)[0]?.endsWith('?')) {
-        options.path = `${url.pathname}?`
-      }
+      if (hasEmptyQuery(url)) options.path = `${url.pathname}?`
     } catch {
       // Creation is synchronous. Let onBeforeRequest refuse the empty URL
       // on the normal async error path, before the transport can send it.

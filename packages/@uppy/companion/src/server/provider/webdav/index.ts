@@ -26,6 +26,7 @@ import { AuthType, createClient, getPatcher } from 'webdav'
 import {
   getProtectedHttpAgent,
   openProtectedStream,
+  requestWithEmptyQuery,
   validateURL,
 } from '../../helpers/request.js'
 import { isRecord } from '../../helpers/type-guards.js'
@@ -122,7 +123,11 @@ function byteBatcher(onRead?: () => void): Transform {
 
 // pipeline forwards errors to the returned stream and closes the source on
 // cancellation. Group small buffers on both sides of any decompressor.
-function batchBytes(source: Readable, coding?: string): Readable {
+function batchBytes(
+  source: Readable,
+  coding?: string,
+  emptyFile = false,
+): Readable {
   if (!coding || !downloadEncodings.includes(coding)) {
     return pipeline(source, byteBatcher(), () => {})
   }
@@ -132,14 +137,17 @@ function batchBytes(source: Readable, coding?: string): Readable {
     throw source.errored ?? new Error('WebDAV download closed before reading')
   }
 
+  // Some servers label an empty file gzip or deflate but send no frame.
+  // Wait for clean EOF and require an explicit zero length in the listing.
+  const allowEmpty = emptyFile && coding !== 'br'
+
   // Wait for the upload to read before allocating a decoder. Servers send
   // deflate with or without a zlib header, so peek at the first byte.
   const output = byteBatcher(() => {
     source.once('readable', () => {
       if (output.destroyed) return
       const first = source.read(1) as Buffer | null
-      // A valid encoding of an empty file still has framing bytes. Let
-      // the decoder validate EOF even when no first byte arrived.
+      if (!first && allowEmpty) return // finished() verifies EOF below
       if (first) source.unshift(first)
       const decoder =
         coding === 'br'
@@ -153,7 +161,8 @@ function batchBytes(source: Readable, coding?: string): Readable {
   })
   // Until pipeline takes over, watch for both errors and premature closes.
   const stopWaiting = finished(source, { writable: false }, (error) => {
-    output.destroy(error ?? new Error('Empty encoded WebDAV response'))
+    if (!error && allowEmpty) output.end()
+    else output.destroy(error ?? new Error('Empty encoded WebDAV response'))
   })
   // The consumer may still be awaiting the download when the source fails.
   output.on('error', () => {})
@@ -199,6 +208,7 @@ getPatcher().patch('fetch', async (url: unknown, options: unknown) => {
       ;(response.body as Readable | null)?.destroy()
       throw Object.assign(new Error('WebDAV PROPFIND failed'), {
         status: response.status,
+        statusCode: response.status,
         response,
       })
     }
@@ -556,6 +566,7 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
             this.allowLocalUrls,
             {
               headers: client.getHeaders(),
+              request: requestWithEmptyQuery,
               signal: ac.signal,
               retry: { limit: 0 },
             },
@@ -570,6 +581,7 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
             stream.destroy()
             throw Object.assign(new Error('WebDAV GET failed'), {
               status: response.statusCode,
+              statusCode: response.statusCode,
               response,
             })
           }
@@ -587,7 +599,14 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
           // Some servers ignore Accept-Encoding: identity. Decode one
           // supported coding only after accepting the final response.
           const coding = response.headers['content-encoding']?.toLowerCase()
-          return { stream: batchBytes(stream, coding), size: stat.size }
+          return {
+            stream: batchBytes(
+              stream,
+              coding,
+              response.statusCode === 200 && emptyFile,
+            ),
+            size: stat.size,
+          }
         } finally {
           // The deadline applies to the headers, not to the file transfer.
           clearTimeout(timer)

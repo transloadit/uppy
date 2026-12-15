@@ -1,7 +1,7 @@
 import type { LookupFunction } from 'node:net'
 import type { Duplex } from 'node:stream'
 
-import type { Response } from 'got'
+import type { RequestFunction, Response } from 'got'
 
 import dns from 'node:dns'
 import { Resolver } from 'node:dns/promises'
@@ -16,6 +16,7 @@ import ipaddr from 'ipaddr.js'
 import validator from 'validator'
 
 import { isCompressed } from './content-encoding.js'
+import { hasEmptyQuery } from './utils.js'
 
 export const FORBIDDEN_IP_ADDRESS = 'Forbidden IP address'
 
@@ -324,6 +325,22 @@ function getProtectedGot({ allowLocalIPs }: { allowLocalIPs: boolean }) {
 }
 
 export { getProtectedGot }
+
+// Preserve a trailing '?' on WebDAV requests, including redirect targets.
+// For every other URL, let got use its default request function.
+export const requestWithEmptyQuery: RequestFunction = (
+  url,
+  options,
+  callback,
+) => {
+  if (!hasEmptyQuery(url)) return undefined
+  const transport = url.protocol === 'https:' ? https : http
+  return transport.request(
+    url,
+    { ...options, path: `${url.pathname}?` },
+    callback,
+  )
+}
 
 export const MAX_REDIRECTS = 10
 

@@ -1,5 +1,5 @@
 import { once } from 'node:events'
-import { Agent as HttpsAgent } from 'node:https'
+import https, { Agent as HttpsAgent } from 'node:https'
 import { PassThrough, Readable } from 'node:stream'
 import { buffer } from 'node:stream/consumers'
 import { createSecureContext, DEFAULT_CIPHERS } from 'node:tls'
@@ -375,6 +375,32 @@ test('a URL import still checks content encoding on a 204', async () => {
   ).rejects.toThrow(/Encoded upstream/)
 })
 
+function mockWebDAVFile(
+  length: string | undefined,
+  encoding: string,
+  status: number,
+  body: string | Buffer = '',
+) {
+  const provider = new WebdavProvider({ allowLocalUrls: false })
+  const property =
+    length === undefined
+      ? ''
+      : `<d:getcontentlength>${length}</d:getcontentlength>`
+  const xml = `<d:multistatus xmlns:d="DAV:"><d:response><d:href>/empty</d:href>
+    <d:propstat><d:prop><d:resourcetype/>${property}</d:prop>
+    <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`
+  const server = nock('https://files.example')
+    .intercept('/public.php/webdav/empty', 'PROPFIND')
+    .reply(207, xml)
+    .get('/public.php/webdav/empty')
+    .reply(status, body, { 'Content-Encoding': encoding })
+  const result = provider.download({
+    id: 'empty',
+    providerUserSession,
+  } as never)
+  return { server, result }
+}
+
 test.each([
   ['0', 'gzip'],
   ['0', 'zstd'],
@@ -383,29 +409,37 @@ test.each([
 ] as const)(
   'a WebDAV 204 requires an explicit zero size (listing length %s, encoding %s)',
   async (length, encoding) => {
-    const provider = new WebdavProvider({ allowLocalUrls: false })
-    const property =
-      length === undefined
-        ? ''
-        : `<d:getcontentlength>${length}</d:getcontentlength>`
-    const xml = `<d:multistatus xmlns:d="DAV:"><d:response><d:href>/empty</d:href>
-    <d:propstat><d:prop><d:resourcetype/>${property}</d:prop>
-    <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`
-    const server = nock('https://files.example')
-      .intercept('/public.php/webdav/empty', 'PROPFIND')
-      .reply(207, xml)
-      .get('/public.php/webdav/empty')
-      .reply(204, '', { 'Content-Encoding': encoding })
-    const result = provider.download({
-      id: 'empty',
-      providerUserSession,
-    } as never)
+    const { server, result } = mockWebDAVFile(length, encoding, 204)
     if (length === '0') {
       const { stream } = await result
       expect(await buffer(stream)).toHaveLength(0)
     } else {
       await expect(result).rejects.toThrow(/no content/i)
     }
+    server.done()
+  },
+)
+
+test.each(['gzip', 'deflate'])(
+  'accepts a zero-byte %s reply for an explicitly empty WebDAV file',
+  async (encoding) => {
+    const { server, result } = mockWebDAVFile('0', encoding, 200)
+    const { stream } = await result
+    expect(await buffer(stream)).toHaveLength(0)
+    server.done()
+  },
+)
+
+test.each([
+  [undefined, 'gzip', ''],
+  ['5', 'deflate', ''],
+  ['0', 'br', ''],
+  ['0', 'gzip', gzipSync('data').subarray(0, 5)],
+] as const)(
+  'checks the framing of other %s-byte %s replies (case %#)',
+  async (length, coding, body) => {
+    const { server, result } = mockWebDAVFile(length, coding, 200, body)
+    await expect(result.then(({ stream }) => buffer(stream))).rejects.toThrow()
     server.done()
   },
 )
@@ -454,3 +488,43 @@ test('timed WebDAV batches pause with the reader and resume in order', async () 
     vi.useRealTimers()
   }
 })
+
+test('keeps the explicit empty query in a WebDAV redirect target', async () => {
+  using send = vi.spyOn(https, 'request')
+  const provider = new WebdavProvider({ allowLocalUrls: false })
+  const client = provider.getClient({ providerUserSession })
+  vi.spyOn(client, 'stat').mockResolvedValue({ size: 5 } as never)
+  vi.spyOn(provider, 'getClient').mockReturnValue(client)
+  const server = nock('https://files.example')
+    .get('/public.php/webdav/file')
+    .reply(302, '', { location: '/file?' })
+    .get(/\/file/)
+    .reply(200, 'hello')
+  const { stream } = await provider.download({
+    id: 'file',
+    providerUserSession,
+  } as never)
+  expect((await buffer(stream)).toString()).toBe('hello')
+  server.done()
+  expect(send.mock.results.at(-1)?.value.path).toBe('/file?')
+})
+
+test.each(['GET', 'PROPFIND'])(
+  'keeps the WebDAV %s status in the log',
+  async (method) => {
+    using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const provider = new WebdavProvider({ allowLocalUrls: false })
+    if (method === 'GET') {
+      const client = provider.getClient({ providerUserSession })
+      vi.spyOn(client, 'stat').mockResolvedValue({ size: 5 } as never)
+      vi.spyOn(provider, 'getClient').mockReturnValue(client)
+    }
+    nock('https://files.example')
+      .intercept('/public.php/webdav/file', method)
+      .reply(423, '')
+    await expect(
+      provider.download({ id: 'file', providerUserSession } as never),
+    ).rejects.toMatchObject({ statusCode: 423 })
+    expect(logged.mock.calls.flat().join(' ')).toContain('{statusCode: 423}')
+  },
+)
