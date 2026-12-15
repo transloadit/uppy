@@ -14,6 +14,7 @@ import { stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { parse as parseLegacyUrl } from 'node:url'
 
 import { Upload } from '@aws-sdk/lib-storage'
 import { FormDataEncoder } from 'form-data-encoder'
@@ -153,6 +154,29 @@ export class ValidationError extends Error {
 /** A request Companion refuses before sending it: retrying it gets the same. */
 class RefusedRequestError extends Error {}
 
+// tus-js-client's Node transport uses url.parse(). Compare the original
+// spelling before normalizing it, including a Location's own authority.
+function parseTusDestination(value: string, base?: string): URL {
+  try {
+    const url = new URL(value, base)
+    const legacy = parseLegacyUrl(value, false, true)
+    // Only a relative Location inherits the creation request's hostname.
+    const host =
+      base && legacy.hostname == null && !legacy.protocol
+        ? parseLegacyUrl(base).hostname
+        : legacy.hostname
+    if (
+      host &&
+      host.length <= 253 &&
+      host === url.hostname.replace(/^\[|\]$/g, '')
+    )
+      return url
+  } catch {
+    // Both parsers must accept the destination.
+  }
+  throw new RefusedRequestError('Invalid tus destination hostname')
+}
+
 /**
  * Validates the upload options and returns the destination URLs normalized
  * through WHATWG URL serialization.
@@ -283,6 +307,9 @@ function countBytes(
       cb(check(seen, true))
     },
   })
+  // A request can fail during setup, before it takes ownership of the body.
+  // Leave the error available to consumers even if none ever attach.
+  counter.on('error', () => {})
   stream.on('error', (err) => counter.destroy(err))
   counter.once('close', () => stream.destroy())
   stream.pipe(counter)
@@ -1121,7 +1148,9 @@ export default class Uploader {
             this.tus?.abort().catch(() => {})
             throw new RefusedRequestError('Upload is not running')
           }
-          this.#assertAllowedDestination(req.getURL())
+          const url = req.getURL()
+          parseTusDestination(url)
+          this.#assertAllowedDestination(url)
           this.#requestPending = true
           this.#activityAt = Date.now()
         },
@@ -1166,7 +1195,7 @@ export default class Uploader {
           )
             return
           try {
-            const createdUrl = new URL(location, req.getURL()).toString()
+            const createdUrl = parseTusDestination(location, req.getURL()).href
             this.#assertAllowedDestination(createdUrl)
             this.#createdTusUrl = createdUrl
           } catch (err) {

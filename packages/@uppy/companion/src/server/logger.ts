@@ -38,6 +38,7 @@ function formatError(err: Error, depth = 0): string {
 }
 
 let valuesToMask: string[] = []
+let longestMaskable = 0
 
 /**
  * Adds a list of strings that should be masked by the logger.
@@ -45,6 +46,10 @@ let valuesToMask: string[] = []
  */
 export function setMaskables(maskables: readonly string[]): void {
   valuesToMask = maskables.map((i) => escapeStringRegexp(i))
+  longestMaskable = maskables.reduce(
+    (max, value) => Math.max(max, value.length),
+    0,
+  )
 }
 
 /**
@@ -98,6 +103,15 @@ function log(params: {
   traceId?: string
   color?: Colors
 }): void {
+  try {
+    writeLog(params)
+  } catch {
+    // Formatting a value or writing to the output can itself fail. Never
+    // replace the original error or retry with the unmasked message.
+  }
+}
+
+function writeLog(params: Parameters<typeof log>[0]): void {
   const { arg, level } = params
   const tag = params.tag ?? ''
   const traceId = params.traceId ?? ''
@@ -122,21 +136,33 @@ function log(params: {
   }
 
   const msgString = msgToString()
-  // Strip escape sequences before masking: one inside a secret would
-  // otherwise keep it from matching, and the later strip rejoin it.
-  const maskedFull = maskMessage(
-    stripVTControlCharacters(msgString.replaceAll('\r', '')),
-  )
+  // Bound the input to the terminal escape matcher, including the prefix.
+  // Strip before masking so an escape inside a secret cannot split the match.
+  const input = msgString.slice(0, MAX_LOG_MESSAGE_LENGTH)
+  const clean = stripVTControlCharacters(input.replaceAll('\r', ''))
+  const maskedFull = maskMessage(clean)
+  // A cut through a secret leaves a prefix that maskMessage cannot match.
+  // Keep that much of a partial message out of the log too.
+  const length =
+    msgString.length > input.length
+      ? Math.max(
+          0,
+          Math.min(MAX_LOG_MESSAGE_LENGTH, maskedFull.length - longestMaskable),
+        )
+      : MAX_LOG_MESSAGE_LENGTH
+  const omitted =
+    msgString.length - input.length + Math.max(0, maskedFull.length - length)
   const masked =
-    maskedFull.length > MAX_LOG_MESSAGE_LENGTH
-      ? `${maskedFull.slice(0, MAX_LOG_MESSAGE_LENGTH)}… [truncated ${
-          maskedFull.length - MAX_LOG_MESSAGE_LENGTH
-        } chars]`
+    omitted > 0
+      ? `${maskedFull.slice(0, length)}… [truncated ${omitted} chars]`
       : maskedFull
   const prefix = styleText(
     color,
     escapeControls(
-      `${processName}: ${time} [${level}] ${traceId}${whitespace}${tag}`,
+      `${processName}: ${time} [${level}] ${traceId}${whitespace}${tag}`.slice(
+        0,
+        MAX_LOG_MESSAGE_LENGTH,
+      ),
     ),
   )
   // One record per line, each with the prefix, so that a line break in logged

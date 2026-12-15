@@ -217,3 +217,36 @@ describe('log message bounds and error formatting', () => {
     expect(msg).toContain('Error: inner')
   })
 })
+
+describe('logging partial messages', () => {
+  test('bounds the input before stripping controls, including the prefix', () => {
+    using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const controls = '\x1b[0m'.repeat(MAX_LOG_MESSAGE_LENGTH)
+    logger.warn(`${controls}tail`, `${controls}tag`, 'i'.repeat(50_000))
+    const [prefix, message] = logged.mock.calls[0]!
+    expect(message).toContain('[truncated')
+    expect(message).not.toContain('tail')
+    expect(prefix.length).toBeLessThan(MAX_LOG_MESSAGE_LENGTH + 100)
+  })
+
+  test('a secret crossing the input limit stays masked', () => {
+    logger.setMaskables(maskables)
+    using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+    logger.info(`${'x'.repeat(MAX_LOG_MESSAGE_LENGTH - 8)}ToBeMasked1 extra`)
+    expect(logged.mock.calls.flat().join('')).not.toContain('ToBe')
+  })
+
+  test('a formatting or output error does not escape the logger', () => {
+    using logged = vi.spyOn(console, 'log').mockImplementation(() => {
+      throw new Error('unavailable')
+    })
+    const error = Object.defineProperty(new Error(), 'stack', {
+      get() {
+        throw new Error('stack unavailable')
+      },
+    })
+    expect(() => logger.error(error)).not.toThrow()
+    expect(() => logger.warn('retry')).not.toThrow()
+    expect(logged).toHaveBeenCalled()
+  })
+})

@@ -13,10 +13,21 @@ import type {
   ProviderSimpleAuthOptions,
 } from '../Provider.js'
 
+import { pipeline, Transform } from 'node:stream'
+import {
+  createBrotliDecompress,
+  createInflateRaw,
+  createUnzip,
+} from 'node:zlib'
+
 import fetch, { Headers, Response } from 'node-fetch'
 import { AuthType, createClient, getPatcher } from 'webdav'
 
-import { getProtectedHttpAgent, validateURL } from '../../helpers/request.js'
+import {
+  getProtectedHttpAgent,
+  openProtectedStream,
+  validateURL,
+} from '../../helpers/request.js'
 import { isRecord } from '../../helpers/type-guards.js'
 import logger from '../../logger.js'
 import {
@@ -29,6 +40,7 @@ import Provider from '../Provider.js'
 import { validateResponseXml } from './validateResponseXml.js'
 
 const defaultDirectory = '/'
+const downloadEncodings = ['gzip', 'x-gzip', 'deflate', 'x-deflate', 'br']
 
 /**
  * Upper bound on a WebDAV response that Companion buffers in memory
@@ -45,6 +57,71 @@ const defaultDirectory = '/'
  */
 export const MAX_WEBDAV_RESPONSE_BYTES = 5 * 1024 * 1024
 
+// A slow consumer (for example tus waiting for a full chunk) retains
+// whole blocks even when each HTTP chunk is just one byte.
+function byteBatcher(): Transform {
+  const blockSize = 8192
+  let block = Buffer.allocUnsafe(blockSize)
+  let used = 0
+  return new Transform({
+    readableHighWaterMark: blockSize,
+    writableHighWaterMark: 1024,
+    transform(chunk: Buffer, _encoding, done) {
+      if (chunk.length >= blockSize) {
+        if (used) {
+          this.push(block.subarray(0, used))
+          block = Buffer.allocUnsafe(blockSize)
+          used = 0
+        }
+        done(null, chunk)
+        return
+      }
+      const copied = chunk.copy(block, used)
+      used += copied
+      if (used === blockSize) {
+        this.push(block)
+        block = Buffer.allocUnsafe(blockSize)
+        used = chunk.copy(block, 0, copied)
+      }
+      done()
+    },
+    flush(done) {
+      if (used) this.push(block.subarray(0, used))
+      done()
+    },
+  })
+}
+
+// pipeline forwards errors to the returned stream and closes the source on
+// cancellation. Group small buffers on both sides of any decompressor.
+function batchBytes(source: Readable, coding?: string): Readable {
+  const body = pipeline(source, byteBatcher(), () => {})
+  if (!coding || !downloadEncodings.includes(coding)) return body
+
+  // Servers send deflate both with and without a zlib header. As in
+  // node-fetch, pick the decoder from the first byte, even on a split header.
+  const output = byteBatcher()
+  body.once('error', (error) => output.destroy(error))
+  output.once('close', () => body.destroy())
+  body.once('readable', () => {
+    if (output.destroyed) return
+    const first = body.read(1) as Buffer | null
+    if (!first) {
+      output.end()
+      return
+    }
+    body.unshift(first)
+    const decoder =
+      coding === 'br'
+        ? createBrotliDecompress()
+        : coding.endsWith('deflate') && (first[0]! & 0x0f) !== 8
+          ? createInflateRaw()
+          : createUnzip()
+    pipeline(body, decoder, output, () => {})
+  })
+  return output
+}
+
 getPatcher().patch('fetch', async (url: unknown, options: unknown) => {
   // webdav's hot-patcher has no typed fetch boundary.
   const requestOptions = options as RequestInit
@@ -59,7 +136,15 @@ getPatcher().patch('fetch', async (url: unknown, options: unknown) => {
     size: MAX_WEBDAV_RESPONSE_BYTES,
   })
   if (response.ok && requestOptions.method?.toUpperCase() === 'PROPFIND') {
-    const xml = await response.text()
+    // response.text() keeps every chunk until the listing is complete.
+    const bodyOptions = {
+      size: MAX_WEBDAV_RESPONSE_BYTES,
+      headers: response.headers,
+    }
+    const xml = await new Response(
+      response.body && batchBytes(response.body as Readable),
+      bodyOptions,
+    ).text()
     validateResponseXml(xml)
     return new Response(xml, {
       status: response.status,
@@ -118,7 +203,9 @@ function redactUrls(err: unknown): unknown {
  * Found out once in simpleAuth() and kept in the session.
  */
 type WebdavUserSession = { webdavUrl?: string; ocis?: boolean }
-type WebdavClient = ReturnType<typeof createClient>
+type WebdavClient = ReturnType<typeof createClient> & {
+  getDownloadUrl: (path: string) => string
+}
 
 const isPublicLink = (webdavUrl: string) => /\/s\/([^/]+)/.test(webdavUrl)
 
@@ -300,10 +387,16 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
       allowLocalIPs: allowLocalUrls,
     })
 
-    return createClient(url, {
+    const client = createClient(url, {
       ...options,
       httpAgent: new HttpAgent(),
       httpsAgent: new HttpsAgent(),
+    })
+    // Use the SDK's path encoding without putting share credentials in the
+    // URL. The authenticated client supplies those in the request headers.
+    return Object.assign(client, {
+      getDownloadUrl: (path: string) =>
+        createClient(url).getFileDownloadLink(path),
     })
   }
 
@@ -380,34 +473,36 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
           signal: AbortSignal.timeout(this.requestTimeoutMs),
         })
         const stat = 'data' in statResult ? statResult.data : statResult
-        // createReadStream() returns a PassThrough before the GET is answered
-        // and reports a refused GET as an 'error' event on it; nothing listens
-        // until the client's progress socket connects, so the event was fatal.
-        // Await the GET instead so a non-2xx rejects here and gets mapped.
-        // Bound only the wait for response headers: a server that accepts the
-        // connection and never answers must not pin the request. The body that
-        // follows is deliberately left unbounded (a real download may be slow),
-        // so clear the timer once headers are in.
+        // Read directly from the protected HTTP stream. node-fetch inserts a
+        // PassThrough with its own queues even while the upload is idle.
         const ac = new AbortController()
         const timer = setTimeout(() => ac.abort(), this.requestTimeoutMs)
-        let response: Awaited<ReturnType<typeof client.customRequest>>
         try {
-          response = await client.customRequest(`/${id}`, {
-            method: 'GET',
-            signal: ac.signal,
-          })
-        } catch (err) {
-          // A refused GET still has its body on the wire, and nothing reads
-          // it: drop the connection rather than let the server trickle on.
-          ac.abort()
-          throw err
+          const { stream, response } = await openProtectedStream(
+            client.getDownloadUrl(`/${id}`),
+            this.allowLocalUrls,
+            {
+              headers: client.getHeaders(),
+              signal: ac.signal,
+              retry: { limit: 0 },
+            },
+            downloadEncodings,
+          )
+          if (response.statusCode >= 300) {
+            stream.destroy()
+            throw Object.assign(new Error('WebDAV GET failed'), {
+              status: response.statusCode,
+              response,
+            })
+          }
+          // Some servers ignore Accept-Encoding: identity. Decode one
+          // supported coding only after accepting the final response.
+          const coding = response.headers['content-encoding']?.toLowerCase()
+          return { stream: batchBytes(stream, coding), size: stat.size }
         } finally {
+          // The deadline applies to the headers, not to the file transfer.
           clearTimeout(timer)
         }
-        // webdav types its Response minimally; under Node it is node-fetch's,
-        // whose body is a Readable.
-        const { body } = response as unknown as { body: Readable }
-        return { stream: body, size: stat.size }
       },
     )
   }

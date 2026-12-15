@@ -8,6 +8,7 @@ import { Resolver } from 'node:dns/promises'
 import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
+import { DEFAULT_CIPHERS } from 'node:tls'
 
 import * as contentDisposition from 'content-disposition'
 import got from 'got'
@@ -218,6 +219,10 @@ function getProtectedHttpAgent({
     })
   }
 
+  // IncomingMessage inherits the socket's byte limit. Keep its queue small
+  // even when a server sends a separate buffer for every byte.
+  const connectionOptions = { lookup: dnsLookup, highWaterMark: 4096 }
+
   const shouldBlockHost = (host: string | null | undefined): host is string =>
     host != null && ipaddr.isValid(host) && isDisallowedIP(host)
 
@@ -232,10 +237,13 @@ function getProtectedHttpAgent({
           callback?.(new Error(FORBIDDEN_IP_ADDRESS), socket)
           return socket
         }
-        return super.createConnection(
-          { ...options, lookup: dnsLookup },
-          callback,
-        )
+        // Keep Node's cipher preferences without server-selected DH groups.
+        const connection = {
+          ...options,
+          ...connectionOptions,
+          ciphers: `${DEFAULT_CIPHERS}:!kDHE`,
+        }
+        return super.createConnection(connection, callback)
       }
     }
   }
@@ -250,7 +258,10 @@ function getProtectedHttpAgent({
         callback?.(new Error(FORBIDDEN_IP_ADDRESS), socket)
         return socket
       }
-      return super.createConnection({ ...options, lookup: dnsLookup }, callback)
+      return super.createConnection(
+        { ...options, ...connectionOptions },
+        callback,
+      )
     }
   }
 }
@@ -316,6 +327,7 @@ export async function openProtectedStream(
   url: string,
   allowLocalIPs: boolean,
   options: Record<string, unknown> = {},
+  supportedEncodings: readonly string[] = [],
 ): Promise<{ stream: ReturnType<typeof got.stream>; response: Response }> {
   const protectedGot = getProtectedGot({ allowLocalIPs })
   let currentUrl = url
@@ -342,10 +354,12 @@ export async function openProtectedStream(
         reject(error)
       })
     })
+    const encoding = response.headers['content-encoding']?.toLowerCase() ?? ''
     if (
       response.statusCode >= 200 &&
       response.statusCode < 300 &&
-      isCompressed(response.headers['content-encoding'])
+      isCompressed(encoding) &&
+      !supportedEncodings.includes(encoding)
     ) {
       stream.destroy()
       throw new Error('Encoded upstream responses are not supported')

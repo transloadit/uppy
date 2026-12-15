@@ -1,0 +1,121 @@
+import type { Transform } from 'node:stream'
+
+import type { Request } from 'express'
+
+import { Readable } from 'node:stream'
+
+import got from 'got'
+import tus from 'tus-js-client'
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
+
+import { defaultOptions } from '../dist/config/companion.js'
+import Uploader from '../dist/server/Uploader.js'
+
+afterEach(() => vi.restoreAllMocks())
+
+const endpoint = 'https://uploads.example/files/'
+const host = Array(4).fill('a'.repeat(63)).join('.')
+
+// Exercise tus's URL resolution and request hooks, with an in-memory transport.
+function upload(location: string, initialUrl = endpoint, patchUrl?: string) {
+  const sent: string[] = []
+  const stack = tus.defaultOptions.httpStack
+  const createRequest = stack.createRequest.bind(stack)
+  vi.spyOn(stack, 'createRequest').mockImplementation((method, url) => {
+    const req = createRequest(
+      method,
+      method === 'PATCH' ? (patchUrl ?? url) : url,
+    )
+    req.send = () => {
+      sent.push(method)
+      return Promise.resolve({
+        getStatus: () => (method === 'POST' ? 201 : 204),
+        getHeader: (name) =>
+          name === 'Location'
+            ? location
+            : name === 'Upload-Offset'
+              ? '1'
+              : undefined,
+        getBody: () => '',
+        getUnderlyingObject: () => undefined,
+      })
+    }
+    return req
+  })
+
+  const uploader = new Uploader({
+    companionOptions: { ...defaultOptions, uploadUrls: [initialUrl] },
+    protocol: 'tus',
+    endpoint: initialUrl,
+    metadata: {},
+    pathPrefix: '',
+    size: 1,
+  })
+  onTestFinished(() => uploader.removeEmitterListeners())
+  const result = uploader.uploadStream(
+    Readable.from([Buffer.from('x')]),
+    {} as Request,
+  )
+  return { sent, result }
+}
+
+test('checks the hostname length before creating a tus upload', async () => {
+  const { result, sent } = upload('1', `https://${host.slice(0, 254)}/files/`)
+  await expect(result).rejects.toThrow(/destination|hostname/i)
+  expect(sent).toEqual([])
+})
+
+test.each(['https://uploads%2Eexample/files/1', '//uploads%2Eexample/files/1'])(
+  'checks the original Location %s before reading the file',
+  async (location) => {
+    const { result, sent } = upload(location)
+    await expect(result).rejects.toThrow(/destination|hostname/i)
+    expect(sent).toEqual(['POST'])
+  },
+)
+
+test('checks the URL of the PATCH itself', async () => {
+  const { result, sent } = upload(
+    '1',
+    endpoint,
+    'https://uploads%2Eexample/files/1',
+  )
+  await expect(result).rejects.toThrow(/destination|hostname/i)
+  expect(sent).toEqual(['POST'])
+})
+
+test.each([
+  endpoint,
+  'https://[2001:db8::1]:8443/files/',
+  `https://${host.slice(0, 253)}/files/`,
+])('accepts a relative tus Location on %s', async (url) => {
+  const { result, sent } = upload('1', url)
+  await expect(result).resolves.toMatchObject({ url: `${url}1` })
+  expect(sent).toEqual(['POST', 'PATCH'])
+})
+
+test('a size counter handles errors even if the request never reads its body', async () => {
+  const source = Readable.from([Buffer.from('ab')])
+  const uploader = new Uploader({
+    companionOptions: defaultOptions,
+    protocol: 'multipart',
+    endpoint,
+    size: 1,
+    metadata: {},
+    pathPrefix: '',
+  })
+  onTestFinished(() => uploader.removeEmitterListeners())
+  let counter: Transform | undefined
+  vi.spyOn(got, 'post').mockImplementation((_url, options) => {
+    const { body } = options as unknown as { body: Transform }
+    counter = body
+    source.unpipe(body)
+    throw new Error('request setup failed')
+  })
+  await expect(uploader.uploadStream(source, {} as Request)).rejects.toThrow(
+    'Unknown multipart upload error',
+  )
+  // An error may arrive after the failed request has detached the pipe.
+  expect(() => counter!.emit('error', new Error('body failed'))).not.toThrow()
+  counter?.destroy()
+})
