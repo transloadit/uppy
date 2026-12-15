@@ -164,6 +164,14 @@ getPatcher().patch('fetch', async (url: unknown, options: unknown) => {
     // without a destination. Only pass on a validated success body.
     if (!response.ok) {
       ;(response.body as Readable | null)?.destroy()
+      // The SDK handles authentication challenges from the headers.
+      if (response.status >= 400) {
+        return new Response(null, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        })
+      }
       throw Object.assign(new Error('WebDAV PROPFIND failed'), {
         status: response.status,
         response,
@@ -519,7 +527,11 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
               signal: ac.signal,
               retry: { limit: 0 },
             },
-            downloadEncodings,
+            {
+              supportedEncodings: downloadEncodings,
+              // Signed downloads can exceed the usual browser URL limit.
+              maxRedirectLength: 16 * 1024,
+            },
           )
           if (response.statusCode >= 300) {
             stream.destroy()

@@ -7,6 +7,7 @@ import { deflateRawSync, gzipSync } from 'node:zlib'
 
 import nock from 'nock'
 import { afterAll, afterEach, expect, test, vi } from 'vitest'
+import { AuthType, createClient } from 'webdav'
 
 import * as requests from '../dist/server/helpers/request.js'
 import WebdavProvider from '../dist/server/provider/webdav/index.js'
@@ -226,4 +227,60 @@ test('cancelling before the first read closes the compressed source', async () =
   stream.destroy()
   await closed
   expect(source.destroyed).toBe(true)
+})
+
+test('keeps TLS 1.3 when filtering the last earlier cipher', () => {
+  using connect = vi
+    .spyOn(HttpsAgent.prototype, 'createConnection')
+    .mockImplementation((options) => {
+      createSecureContext({ ciphers: options.ciphers })
+      return new PassThrough()
+    })
+  const Agent = requests.getProtectedHttpAgent({
+    protocol: 'https',
+    allowLocalIPs: false,
+  })
+  new Agent().createConnection({
+    host: 'files.example',
+    ciphers: 'TLS_AES_256_GCM_SHA384:DHE-RSA-AES128-GCM-SHA256',
+  })
+  expect(connect.mock.lastCall?.[0]?.ciphers).toBe('TLS_AES_256_GCM_SHA384')
+})
+
+test('accepts long signed WebDAV download redirects', async () => {
+  const provider = new WebdavProvider({ allowLocalUrls: false })
+  const client = provider.getClient({ providerUserSession })
+  vi.spyOn(client, 'stat').mockResolvedValue({ size: 5 } as never)
+  vi.spyOn(provider, 'getClient').mockReturnValue(client)
+  const path = `/file?signature=${'x'.repeat(3000)}`
+  nock('https://files.example')
+    .get('/public.php/webdav/file')
+    .reply(302, '', { location: `https://cdn.example${path}` })
+  const cdn = nock('https://cdn.example', { badheaders: ['authorization'] })
+    .get(path)
+    .reply(200, 'hello')
+  const { stream } = await provider.download({
+    id: 'file',
+    providerUserSession,
+  } as never)
+  expect((await buffer(stream)).toString()).toBe('hello')
+  cdn.done()
+})
+
+test('keeps a WebDAV login challenge available to the SDK', async () => {
+  const client = createClient('https://dav.example', {
+    authType: AuthType.Digest,
+    username: 'name',
+    password: 'pass',
+  })
+  const server = nock('https://dav.example')
+    .intercept('/', 'PROPFIND')
+    .reply(401, 'Please sign in', {
+      'WWW-Authenticate': 'Digest realm="files", nonce="abc", qop="auth"',
+    })
+    .intercept('/', 'PROPFIND')
+    .matchHeader('authorization', /^Digest /)
+    .reply(207, '<d:multistatus xmlns:d="DAV:"></d:multistatus>')
+  await expect(client.getDirectoryContents('/')).resolves.toEqual([])
+  server.done()
 })

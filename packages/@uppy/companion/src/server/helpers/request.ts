@@ -30,10 +30,12 @@ const isDisallowedIP = (ipAddress: string): boolean =>
  *
  * @param url - The URL to validate.
  * @param allowLocalUrls - Whether to allow local addresses.
+ * @param maxLength - Optional URL length limit for signed redirects.
  */
 const validateURL = (
   url: string | null | undefined,
   allowLocalUrls: boolean,
+  maxLength?: number,
 ): boolean => {
   if (!url) {
     return false
@@ -43,6 +45,7 @@ const validateURL = (
     protocols: ['http', 'https'],
     require_protocol: true,
     require_tld: !allowLocalUrls,
+    ...(maxLength != null && { max_allowed_length: maxLength }),
   }
   if (!validator.isURL(url, validURLOpts)) {
     return false
@@ -240,15 +243,30 @@ function getProtectedHttpAgent({
         // Node configures TLS 1.3 suites separately. A list containing only
         // those suites must not acquire an empty TLS 1.2 cipher selection.
         const ciphers = options.ciphers || tls.DEFAULT_CIPHERS
-        const hasLegacyCiphers = ciphers
+        const suites = ciphers
           .split(':')
-          .some((name) => name !== '' && !/^!?TLS_/.test(name))
+          .filter((name) => /^!?TLS_/.test(name))
+          .join(':')
         const connection = {
           ...options,
           ...connectionOptions,
-          ciphers: hasLegacyCiphers ? `${ciphers}:!kDHE` : ciphers,
+          ciphers: ciphers === suites ? suites : `${ciphers}:!kDHE`,
         }
-        return super.createConnection(connection, callback)
+        try {
+          return super.createConnection(connection, callback)
+        } catch (error) {
+          // OpenSSL rejects an empty legacy list during setup, before a
+          // socket opens. Keep just the explicitly selected TLS 1.3 suites.
+          if (
+            !suites ||
+            (error as NodeJS.ErrnoException).code !== 'ERR_SSL_NO_CIPHER_MATCH'
+          )
+            throw error
+          return super.createConnection(
+            { ...connection, ciphers: suites },
+            callback,
+          )
+        }
       }
     }
   }
@@ -332,7 +350,13 @@ export async function openProtectedStream(
   url: string,
   allowLocalIPs: boolean,
   options: Record<string, unknown> = {},
-  supportedEncodings: readonly string[] = [],
+  {
+    supportedEncodings = [],
+    maxRedirectLength,
+  }: {
+    supportedEncodings?: readonly string[]
+    maxRedirectLength?: number
+  } = {},
 ): Promise<{ stream: ReturnType<typeof got.stream>; response: Response }> {
   const protectedGot = getProtectedGot({ allowLocalIPs })
   let currentUrl = url
@@ -374,8 +398,11 @@ export async function openProtectedStream(
     if (statusCode >= 300 && statusCode < 400 && location != null) {
       stream.destroy()
       if (hop >= MAX_REDIRECTS) throw new Error('Too many redirects')
+      if (maxRedirectLength != null && location.length > maxRedirectLength) {
+        throw new Error('Redirected to an invalid URL')
+      }
       const nextUrl = new URL(location, currentUrl)
-      if (!validateURL(nextUrl.href, allowLocalIPs)) {
+      if (!validateURL(nextUrl.href, allowLocalIPs, maxRedirectLength)) {
         throw new Error('Redirected to an invalid URL')
       }
       if (nextUrl.origin !== new URL(currentUrl).origin) {

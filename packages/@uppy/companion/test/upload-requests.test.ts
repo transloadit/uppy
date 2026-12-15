@@ -128,3 +128,28 @@ test('compares IPv6 literals by address when a Location uses long form', async (
   await expect(result).resolves.toMatchObject({ url: expect.any(String) })
   expect(sent).toEqual(['POST', 'PATCH'])
 })
+
+test('multipart progress leaves the file for the form encoder', async () => {
+  const uploader = new Uploader({
+    companionOptions: defaultOptions,
+    protocol: 'multipart',
+    useFormData: true,
+    endpoint,
+    size: 5,
+    metadata: { name: 'file.txt' },
+    pathPrefix: '',
+  })
+  onTestFinished(() => uploader.removeEmitterListeners())
+  let encoded = ''
+  vi.spyOn(got, 'post').mockImplementation((_url, options) => {
+    const { body } = options as unknown as { body: Readable }
+    return (async () => {
+      await new Promise((resolve) => setImmediate(resolve))
+      for await (const chunk of body) encoded += Buffer.from(chunk).toString()
+      return { statusCode: 200, headers: {}, body: '{}' }
+    })() as never
+  })
+  const source = Readable.from([Buffer.from('hello')])
+  await uploader.uploadStream(source, {} as Request)
+  expect(encoded).toContain('\r\n\r\nhello\r\n')
+})

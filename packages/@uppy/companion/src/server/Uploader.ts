@@ -1312,7 +1312,9 @@ export default class Uploader {
       }
     }
 
-    // upload progress
+    // FormData reads lazily. A progress listener must not drain a buffered
+    // file while the encoder is still writing the form headers.
+    if (this.options.useFormData) stream.pause()
     let bytesUploaded = 0
     stream.on('data', (data) => {
       bytesUploaded += data.length
