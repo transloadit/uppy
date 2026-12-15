@@ -406,7 +406,7 @@ export async function openProtectedStream(
     if (
       response.statusCode >= 200 &&
       response.statusCode < 300 &&
-      !(response.statusCode === 204 && allowEncodedNoContent) &&
+      !(allowEncodedNoContent && [204, 205].includes(response.statusCode)) &&
       isCompressed(encoding) &&
       !supportedEncodings.includes(encoding)
     ) {

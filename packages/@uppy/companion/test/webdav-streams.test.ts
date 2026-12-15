@@ -591,14 +591,18 @@ test.each([
 )
 
 test.each([
-  ['0', 'gzip'],
-  ['0', 'zstd'],
-  [undefined, 'gzip'],
-  ['5', 'gzip'],
+  [204, '0', 'gzip'],
+  [204, '0', 'zstd'],
+  [204, undefined, 'gzip'],
+  [204, '5', 'gzip'],
+  [205, '0', 'gzip'],
+  [205, '0', 'zstd'],
+  [205, undefined, 'identity'],
+  [205, '5', 'gzip'],
 ] as const)(
-  'a WebDAV 204 requires an explicit zero size (listing length %s, encoding %s)',
-  async (length, encoding) => {
-    const { server, result } = mockWebDAVFile(length, encoding, 204)
+  'a WebDAV %i requires an explicit zero size (listing length %s, encoding %s)',
+  async (status, length, encoding) => {
+    const { server, result } = mockWebDAVFile(length, encoding, status)
     if (length === '0') {
       const { stream } = await result
       expect(await buffer(stream)).toHaveLength(0)
@@ -606,6 +610,24 @@ test.each([
       await expect(result).rejects.toThrow(/no content/i)
     }
     server.done()
+  },
+)
+
+test.each([
+  ['identity', Buffer.alloc(0)],
+  ['gzip', gzipSync('')],
+] as const)(
+  'rejects an empty %s download listed as nonempty before deferred tus creation',
+  async (encoding, body) => {
+    const uploads = nock('https://uploads.example').post('/files/').reply(400)
+    try {
+      await expect(
+        uploadWebDAVFile(true, 200, body, { length: '5', encoding }),
+      ).resolves.toMatchObject({ action: 'error' })
+      expect(uploads.isDone()).toBe(false)
+    } finally {
+      nock.cleanAll()
+    }
   },
 )
 
@@ -630,6 +652,23 @@ test.each([
     const { server, result } = mockWebDAVFile(length, coding, 200, body)
     await expect(result.then(({ stream }) => buffer(stream))).rejects.toThrow()
     server.done()
+  },
+)
+
+test.each([
+  // A raw five-byte stored block with padding, followed by an empty final block.
+  ['raw', Buffer.from('080500faff68656c6c6f0300', 'hex')],
+  ['zlib', deflateSync('hello')],
+] as const)(
+  'reads both header bytes across writes for %s deflate',
+  async (_, data) => {
+    const source = new PassThrough()
+    const { stream } = await download(source, 'deflate')
+    const decoded = buffer(stream)
+    source.write(data.subarray(0, 1))
+    await new Promise((resolve) => setImmediate(resolve))
+    source.end(data.subarray(1))
+    expect((await decoded).toString()).toBe('hello')
   },
 )
 

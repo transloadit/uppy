@@ -137,22 +137,27 @@ function batchBytes(
   // Wait for clean EOF and require an explicit zero length in the listing.
   const allowEmpty = emptyFile && coding !== 'br'
 
-  // Wait for the upload to read before allocating a decoder. Servers send
-  // deflate with or without a zlib header, so peek at the first byte.
+  // Wait for the upload to read before allocating a decoder. A zlib header
+  // has method 8, a window code up to 7, and a two-byte check modulo 31.
   const output = byteBatcher(() => {
-    source.once('readable', () => {
+    source.on('readable', function decode() {
       if (output.destroyed) return
-      const first = source.read(1) as Buffer | null
-      if (!first && allowEmpty) return // finished() verifies EOF below
-      if (first) source.unshift(first)
+      const first = source.read(2) as Buffer | null
+      if (!first) return // Wait for more bytes or a clean EOF below.
+      source.off('readable', decode)
+      source.unshift(first)
+      const wrapped =
+        first.length >= 2 &&
+        (first[0]! & 0x8f) === 8 &&
+        first.readUInt16BE() % 31 === 0
       const decoder =
         coding === 'br'
           ? createBrotliDecompress()
           : coding.endsWith('gzip')
             ? createGunzip()
-            : first && (first[0]! & 0x0f) !== 8
-              ? createInflateRaw()
-              : createInflate()
+            : wrapped
+              ? createInflate()
+              : createInflateRaw()
       stopWaiting()
       pipeline(source, byteBatcher(), decoder, output, () => {})
     })
@@ -572,17 +577,17 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
               maxRedirectLength: 16 * 1024,
             },
           )
-          if (response.statusCode >= 300) {
+          const { statusCode, headers } = response
+          if (statusCode >= 300) {
             stream.destroy()
             throw Object.assign(new Error('WebDAV GET failed'), {
-              status: response.statusCode,
-              statusCode: response.statusCode,
+              status: statusCode,
+              statusCode,
               response,
             })
           }
-          // A 204 describes the representation without sending an encoded
-          // body. It can only supply the contents of a zero-length file.
-          if (response.statusCode === 204) {
+          // Neither status carries a body, even if a coding was announced.
+          if (statusCode === 204 || statusCode === 205) {
             if (!emptyFile) {
               stream.destroy()
               throw new Error(
@@ -593,13 +598,9 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
           }
           // Some servers ignore Accept-Encoding: identity. Decode one
           // supported coding only after accepting the final response.
-          const coding = response.headers['content-encoding']?.toLowerCase()
+          const coding = headers['content-encoding']?.toLowerCase()
           return {
-            stream: batchBytes(
-              stream,
-              coding,
-              response.statusCode === 200 && emptyFile,
-            ),
+            stream: batchBytes(stream, coding, statusCode === 200 && emptyFile),
             size: stat.size,
             emptyFile,
           }

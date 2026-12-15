@@ -1143,11 +1143,13 @@ export default class Uploader {
    */
   async #uploadTus(stream: NodeReadableStream): Promise<UploadResult> {
     const uploader = this
-    const deferred = this.options.companionOptions.tusDeferredUploadLength
+    const isFileStream = stream instanceof ReadStream
+    const deferred =
+      !isFileStream && this.options.companionOptions.tusDeferredUploadLength
 
-    // A deferred tus reader waits for a first chunk even at EOF. Check for
-    // a clean end without consuming bytes that the upload will need.
-    if (deferred && this.size == null && !stream.readableLength) {
+    // Check a listing before creation. A resume can finish on HEAD alone.
+    const listing = this.providerName === 'webdav' && !this.options.uploadUrl
+    if (deferred && (this.size == null || listing) && !stream.readableLength) {
       if (stream.readable) {
         const close = ['end', 'close']
         for await (const _ of on(stream, 'readable', { close })) {
@@ -1160,7 +1162,7 @@ export default class Uploader {
         throw stream.errored ?? new Error('Download closed before reading')
     }
     const emptyFile = this.size === 0
-    // Saving a download to disk replaces the announced size with its actual size.
+    // Both a clean EOF and a saved file can give us a new size.
     if (this.options.size != null && emptyFile !== (this.options.size === 0)) {
       throw new Error('Download and reported size disagree on an empty file')
     }
@@ -1174,7 +1176,6 @@ export default class Uploader {
     // A buffer has a definite end even when a deferred upload needs one
     // last empty PATCH. It needs no content fingerprint.
     const source = emptyFile ? Buffer.alloc(0) : stream
-    const isFileStream = source instanceof ReadStream
     // chunkSize needs to be a finite value if the stream is not a file stream (fs.createReadStream)
     // https://github.com/tus/tus-js-client/blob/4479b78032937ac14da9b0542e489ac6fe7e0bc7/lib/node/fileReader.js#L50
     const chunkSize = this.options.chunkSize || (isFileStream ? Infinity : 50e6)
@@ -1182,6 +1183,9 @@ export default class Uploader {
     type TusUploadOptions = ConstructorParameters<typeof tus.Upload>[1]
 
     const tusRet = await new Promise<UploadResult>((resolve, reject) => {
+      // Keep the checked request URL for resume. The client can retain a
+      // different spelling of the same Location, including literal spaces.
+      let url: string | null = null
       const tusOptions: TusUploadOptions = {
         httpStack: tusHttpStack,
         ...(emptyFile && { fingerprint: async () => '' }),
@@ -1216,8 +1220,8 @@ export default class Uploader {
             this.tus?.abort().catch(() => {})
             throw new RefusedRequestError('Upload is not running')
           }
-          const url = parseTusDestination(req.getURL())
-          this.#assertAllowedDestination(url.href)
+          url = parseTusDestination(req.getURL()).href
+          this.#assertAllowedDestination(url)
           this.#requestPending = true
           this.#activityAt = Date.now()
         },
@@ -1265,6 +1269,7 @@ export default class Uploader {
             const createdUrl = parseTusDestination(location, req.getURL()).href
             this.#assertAllowedDestination(createdUrl)
             this.#createdTusUrl = createdUrl
+            url = createdUrl
           } catch (err) {
             this.tus?.abort().catch(() => {})
             this.#rejectUpload?.(toError(err))
@@ -1301,11 +1306,6 @@ export default class Uploader {
           uploader.onProgress(bytesUploaded, bytesTotal)
         },
         onSuccess({ lastResponse }) {
-          // An empty upload finishes on POST, without a subsequent PATCH.
-          const url =
-            (emptyFile ? uploader.#createdTusUrl : undefined) ??
-            uploader.tus?.url ??
-            null
           // Pass on the destination's answer, as multipart does, but only a
           // JSON one: clients JSON.parse responseText and would fail the upload
           // on anything else. tus servers usually answer without a body.
@@ -1323,7 +1323,7 @@ export default class Uploader {
         },
       }
 
-      if (deferred && !isFileStream && !emptyFile) {
+      if (deferred && !emptyFile) {
         tusOptions.uploadLengthDeferred = true
       } else {
         if (this.size == null) {

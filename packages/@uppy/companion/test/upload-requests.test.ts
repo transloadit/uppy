@@ -6,7 +6,7 @@ import crypto from 'node:crypto'
 import { mkdtemp, rmdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Readable } from 'node:stream'
+import { PassThrough, Readable } from 'node:stream'
 
 import got from 'got'
 import nock from 'nock'
@@ -111,6 +111,37 @@ test('empty tus uploads return the checked creation URL', async () => {
   expect(result?.url).toBe(`${endpoint}name%20with%20spaces`)
 })
 
+test('the normalized tus PATCH URL can be used to resume the upload', async () => {
+  const path = '/files/name%20with%20spaces?part=1'
+  const server = nock('https://uploads.example')
+    .post('/files/')
+    .reply(201, '', { Location: 'name with spaces?part=1' })
+    .patch(path, 'x')
+    .reply(204, '', { 'Upload-Offset': '1' })
+    .head(path)
+    .reply(200, '', { 'Upload-Length': '1', 'Upload-Offset': '1' })
+  onTestFinished(() => nock.cleanAll())
+  const send = (uploadUrl?: string) => {
+    const uploader = new Uploader({
+      companionOptions: { ...defaultOptions, uploadUrls: [endpoint] },
+      protocol: 'tus',
+      ...(uploadUrl ? { uploadUrl } : { endpoint }),
+      metadata: {},
+      pathPrefix: '',
+      size: 1,
+    })
+    onTestFinished(() => uploader.removeEmitterListeners())
+    return uploader.uploadStream(
+      Readable.from([Buffer.from('x')]),
+      {} as Request,
+    )
+  }
+  const created = await send()
+  expect(created?.url).toBe(`https://uploads.example${path}`)
+  expect((await send(created!.url!))?.url).toBe(created?.url)
+  server.done()
+})
+
 test.each(['', '   '])(
   'requires a nonblank tus creation URL (case %#)',
   async (location) => {
@@ -172,6 +203,33 @@ test('a completed empty tus upload needs only a HEAD', async () => {
     .head('/files/1')
     .reply(200, '', { 'Upload-Offset': '0', 'Upload-Length': '0' })
   expect((await resumeEmptyUpload())?.url).toBe(`${endpoint}1`)
+  server.done()
+})
+
+test('a completed tus resource can resume while the source is idle', async () => {
+  const server = nock('https://uploads.example')
+    .head('/files/1')
+    .reply(200, '', { 'Upload-Offset': '1', 'Upload-Length': '1' })
+  const stream = new PassThrough()
+  const uploader = new Uploader({
+    companionOptions: { ...defaultOptions, tusDeferredUploadLength: true },
+    providerName: 'webdav',
+    protocol: 'tus',
+    uploadUrl: `${endpoint}1`,
+    metadata: {},
+    pathPrefix: '',
+    size: 1,
+  })
+  onTestFinished(() => {
+    uploader.removeEmitterListeners()
+    stream.destroy()
+    nock.cleanAll()
+  })
+  await expect(
+    uploader.uploadStream(stream, {} as Request),
+  ).resolves.toMatchObject({
+    url: `${endpoint}1`,
+  })
   server.done()
 })
 
