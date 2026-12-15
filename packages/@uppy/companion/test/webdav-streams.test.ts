@@ -9,6 +9,7 @@ import nock from 'nock'
 import { afterAll, afterEach, expect, test, vi } from 'vitest'
 import { AuthType, createClient } from 'webdav'
 
+import { downloadURL } from '../dist/server/download.js'
 import * as requests from '../dist/server/helpers/request.js'
 import WebdavProvider from '../dist/server/provider/webdav/index.js'
 import { validateResponseXml } from '../dist/server/provider/webdav/validateResponseXml.js'
@@ -363,20 +364,51 @@ test.each([
   },
 )
 
-test('a WebDAV 204 carries no file body to decode', async () => {
-  const provider = new WebdavProvider({ allowLocalUrls: false })
-  const client = provider.getClient({ providerUserSession })
-  vi.spyOn(client, 'stat').mockResolvedValue({ size: 0 } as never)
-  vi.spyOn(provider, 'getClient').mockReturnValue(client)
+test('a URL import still checks content encoding on a 204', async () => {
   nock('https://files.example')
-    .get('/public.php/webdav/empty')
+    .get('/empty')
     .reply(204, '', { 'Content-Encoding': 'gzip' })
-  const { stream } = await provider.download({
-    id: 'empty',
-    providerUserSession,
-  } as never)
-  expect(await buffer(stream)).toHaveLength(0)
+  await expect(
+    downloadURL('https://files.example/empty', false).then(({ stream }) =>
+      buffer(stream),
+    ),
+  ).rejects.toThrow(/Encoded upstream/)
 })
+
+test.each([
+  ['0', 'gzip'],
+  ['0', 'zstd'],
+  [undefined, 'gzip'],
+  ['5', 'gzip'],
+] as const)(
+  'a WebDAV 204 requires an explicit zero size (listing length %s, encoding %s)',
+  async (length, encoding) => {
+    const provider = new WebdavProvider({ allowLocalUrls: false })
+    const property =
+      length === undefined
+        ? ''
+        : `<d:getcontentlength>${length}</d:getcontentlength>`
+    const xml = `<d:multistatus xmlns:d="DAV:"><d:response><d:href>/empty</d:href>
+    <d:propstat><d:prop><d:resourcetype/>${property}</d:prop>
+    <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`
+    const server = nock('https://files.example')
+      .intercept('/public.php/webdav/empty', 'PROPFIND')
+      .reply(207, xml)
+      .get('/public.php/webdav/empty')
+      .reply(204, '', { 'Content-Encoding': encoding })
+    const result = provider.download({
+      id: 'empty',
+      providerUserSession,
+    } as never)
+    if (length === '0') {
+      const { stream } = await result
+      expect(await buffer(stream)).toHaveLength(0)
+    } else {
+      await expect(result).rejects.toThrow(/no content/i)
+    }
+    server.done()
+  },
+)
 
 test('accepts one x-deflate coding and refuses stacked codings', async () => {
   const provider = new WebdavProvider({ allowLocalUrls: false })
@@ -401,15 +433,24 @@ test('accepts one x-deflate coding and refuses stacked codings', async () => {
   ).rejects.toThrow(/Encoded upstream/)
 })
 
-test('a bodyless WebDAV reply cannot replace a nonempty file', async () => {
-  const provider = new WebdavProvider({ allowLocalUrls: false })
-  const client = provider.getClient({ providerUserSession })
-  vi.spyOn(client, 'stat').mockResolvedValue({ size: 5 } as never)
-  vi.spyOn(provider, 'getClient').mockReturnValue(client)
-  nock('https://files.example')
-    .get('/public.php/webdav/file')
-    .reply(204, '', { 'Content-Encoding': 'gzip' })
-  await expect(
-    provider.download({ id: 'file', providerUserSession } as never),
-  ).rejects.toThrow(/empty|no content/i)
+test('timed WebDAV batches pause with the reader and resume in order', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const source = new PassThrough()
+  const { stream } = await download(source)
+  const parts = Array.from({ length: 10 }, (_, n) => Buffer.alloc(4096, n))
+  try {
+    for (const part of parts) {
+      source.write(part)
+      await vi.advanceTimersByTimeAsync(1050)
+    }
+    expect(stream.readableLength).toBeLessThanOrEqual(
+      stream.readableHighWaterMark,
+    )
+    expect(source.isPaused()).toBe(true)
+    source.end()
+    expect((await buffer(stream)).equals(Buffer.concat(parts))).toBe(true)
+  } finally {
+    stream.destroy()
+    vi.useRealTimers()
+  }
 })

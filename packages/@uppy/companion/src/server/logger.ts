@@ -37,29 +37,52 @@ function formatError(err: Error, depth = 0): string {
   return out
 }
 
-let valuesToMask: string[] = []
-let longestMaskable = 0
-
-/**
- * Adds a list of strings that should be masked by the logger.
- * This is expected to be set during startup and not updated continuously.
- */
-export function setMaskables(maskables: readonly string[]): void {
-  valuesToMask = maskables.map((i) => escapeStringRegexp(i))
-  longestMaskable = maskables.reduce(
-    (max, value) => Math.max(max, value.length),
-    0,
-  )
+// A cut can leave any proper prefix of a configured value. Precompute the
+// KMP failure table once, so checking repeated prefixes stays linear even
+// for values longer than the message. Keep offsets in UTF-16 code units.
+function makeMaskable(value: string) {
+  const prefix = value
+    .slice(0, Math.min(MAX_LOG_MESSAGE_LENGTH, value.length - 1))
+    .split('')
+    .map((unit) => unit.toUpperCase())
+  const fallback = new Uint16Array(prefix.length)
+  function advance(matched: number, unit: string): number {
+    while (matched && prefix[matched] !== unit) matched = fallback[matched - 1]!
+    return prefix[matched] === unit ? matched + 1 : matched
+  }
+  for (let i = 1; i < prefix.length; i++) {
+    fallback[i] = advance(fallback[i - 1]!, prefix[i]!)
+  }
+  return {
+    full:
+      value.length <= MAX_LOG_MESSAGE_LENGTH
+        ? new RegExp(escapeStringRegexp(value), 'gi')
+        : undefined,
+    partialLength(text: string): number {
+      let matched = 0
+      for (
+        let i = Math.max(0, text.length - prefix.length);
+        i < text.length;
+        i++
+      ) {
+        matched = advance(matched, text[i]!.toUpperCase())
+      }
+      return matched
+    },
+  }
 }
 
-/**
- * Mask secret values in a log message.
- */
+let valuesToMask: ReturnType<typeof makeMaskable>[] = []
+
+/** Configure the values to mask once, at startup. */
+export function setMaskables(maskables: readonly string[]): void {
+  valuesToMask = maskables.filter(Boolean).map(makeMaskable)
+}
+
 function maskMessage(msg: string): string {
   let out = msg
-  for (const toBeMasked of valuesToMask) {
-    const toBeReplaced = new RegExp(toBeMasked, 'gi')
-    out = out.replace(toBeReplaced, '******')
+  for (const { full } of valuesToMask) {
+    if (full) out = out.replace(full, '******')
   }
   return out
 }
@@ -176,20 +199,18 @@ function writeLog(params: Parameters<typeof log>[0]): void {
   )
   const cut = msgString.length - raw.length + (joined.length - input.length)
   const maskedFull = maskMessage(stripVTControlCharacters(input))
-  // A cut through a secret leaves a prefix that maskMessage cannot match.
-  // Withhold that margin only at the input limit. Removing an unfinished
-  // title from an otherwise complete message should keep its readable part.
-  const length =
-    msgString.length > raw.length
-      ? Math.max(
-          0,
-          Math.min(MAX_LOG_MESSAGE_LENGTH, maskedFull.length - longestMaskable),
-        )
-      : MAX_LOG_MESSAGE_LENGTH
+  // Keep the diagnostic up to the longest possible partial match.
+  let partial = 0
+  if (cut > 0) {
+    for (const { partialLength } of valuesToMask) {
+      partial = Math.max(partial, partialLength(maskedFull))
+    }
+  }
+  const length = Math.min(MAX_LOG_MESSAGE_LENGTH, maskedFull.length - partial)
   const withheld = Math.max(0, maskedFull.length - length)
   // A raw input count and a masked suffix count need not share a unit.
   const marker =
-    cut && withheld && maskedFull !== input
+    cut && maskedFull !== input
       ? '… [truncated]'
       : `… [truncated ${cut + withheld} chars]`
   const masked =

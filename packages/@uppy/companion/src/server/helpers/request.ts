@@ -355,9 +355,11 @@ export async function openProtectedStream(
   options: Record<string, unknown> = {},
   {
     supportedEncodings = [],
+    allowEncodedNoContent = false,
     maxRedirectLength,
   }: {
     supportedEncodings?: readonly string[]
+    allowEncodedNoContent?: boolean
     maxRedirectLength?: number
   } = {},
 ): Promise<{ stream: ReturnType<typeof got.stream>; response: Response }> {
@@ -390,7 +392,7 @@ export async function openProtectedStream(
     if (
       response.statusCode >= 200 &&
       response.statusCode < 300 &&
-      response.statusCode !== 204 &&
+      !(response.statusCode === 204 && allowEncodedNoContent) &&
       isCompressed(encoding) &&
       !supportedEncodings.includes(encoding)
     ) {

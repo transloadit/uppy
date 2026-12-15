@@ -321,3 +321,35 @@ test('omits a precise truncation count when masking changed the clipped text', (
   logger.warn(`${prefix}ToBeMasked1 continued`)
   expect(logged.mock.calls[0]?.[1]).toMatch(/… \[truncated\]$/)
 })
+
+test.each([
+  ['z'.repeat(32), 'WebDAV listing failed', ''],
+  ['z'.repeat(20000), 'transfer interrupted', ''],
+  ['abababac', 'transfer interrupted ', 'AbAbAb'],
+  ['ToBeMasked(And)?Escaped', 'read error ', 'TOBEMASKED(AND)?'],
+] as const)(
+  'keeps diagnostics and removes only a matching partial value at the limit (case %#)',
+  (maskable, diagnostic, partial) => {
+    logger.setMaskables([maskable])
+    using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      const title = `\x1b]0;${'x'.repeat(MAX_LOG_MESSAGE_LENGTH)}\x07`
+      logger.warn(
+        `${diagnostic}${partial}${title}${maskable.slice(partial.length)}`,
+      )
+      const text = logged.mock.calls[0]?.[1]
+      expect(text).toContain(`${diagnostic}… [truncated`)
+    } finally {
+      logger.setMaskables(maskables)
+    }
+  },
+)
+
+test('keeps only the unrelated prefix when a title ends a partial value', () => {
+  logger.setMaskables(maskables)
+  using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+  logger.warn('WebDAV listing failed ToBeMasked\x1b]unfinished')
+  expect(logged.mock.calls[0]?.[1]).toContain(
+    'WebDAV listing failed … [truncated',
+  )
+})

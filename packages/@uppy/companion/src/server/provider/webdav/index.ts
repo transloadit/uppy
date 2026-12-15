@@ -64,6 +64,7 @@ function byteBatcher(onRead?: () => void): Transform {
   let block = Buffer.allocUnsafe(blockSize)
   let used = 0
   let timer: NodeJS.Timeout | undefined
+  const flushBlock = Buffer.alloc(0)
   function flushPartial() {
     if (used) batches.push(Buffer.from(block.subarray(0, used)))
     used = 0
@@ -78,6 +79,11 @@ function byteBatcher(onRead?: () => void): Transform {
       Transform.prototype._read.call(this, size)
     },
     transform(chunk: Buffer, _encoding, done) {
+      if (chunk === flushBlock) {
+        flushPartial()
+        done()
+        return
+      }
       if (chunk.length >= blockSize) {
         flushPartial()
         done(null, chunk)
@@ -94,12 +100,15 @@ function byteBatcher(onRead?: () => void): Transform {
       if (used && !timer) {
         timer = setTimeout(() => {
           timer = undefined
-          flushPartial()
+          // Queue the flush as a write. Transform then waits for a read
+          // before accepting more data when this fills the output queue.
+          if (used && batches.writable) batches.write(flushBlock)
         }, 1000).unref()
       }
       done()
     },
     flush(done) {
+      clearTimeout(timer)
       flushPartial()
       done()
     },
@@ -527,9 +536,16 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
       async () => {
         const client = await this.getClient({ providerUserSession })
         const statResult = await client.stat(id, {
+          details: true,
           signal: listingDeadline(this.requestTimeoutMs),
         })
         const stat = 'data' in statResult ? statResult.data : statResult
+        // The SDK defaults a missing length to zero. A bodyless reply is
+        // sufficient only when the listing explicitly describes an empty file.
+        const emptyFile =
+          stat.type === 'file' &&
+          stat.size === 0 &&
+          /^0+$/.test(String(stat.props?.getcontentlength).trim())
         // Read directly from the protected HTTP stream. node-fetch inserts a
         // PassThrough with its own queues even while the upload is idle.
         const ac = new AbortController()
@@ -545,6 +561,7 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
             },
             {
               supportedEncodings: downloadEncodings,
+              allowEncodedNoContent: emptyFile,
               // Signed downloads can exceed the usual browser URL limit.
               maxRedirectLength: 16 * 1024,
             },
@@ -559,9 +576,11 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
           // A 204 describes the representation without sending an encoded
           // body. It can only supply the contents of a zero-length file.
           if (response.statusCode === 204) {
-            if (stat.size > 0) {
+            if (!emptyFile) {
               stream.destroy()
-              throw new Error('WebDAV returned no content for a nonempty file')
+              throw new Error(
+                'WebDAV returned no content without a confirmed empty file',
+              )
             }
             return { stream: batchBytes(stream), size: stat.size }
           }
