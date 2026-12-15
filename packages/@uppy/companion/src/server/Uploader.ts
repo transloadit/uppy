@@ -157,14 +157,24 @@ class RefusedRequestError extends Error {}
 function parseTusDestination(value: string, base?: string): URL {
   try {
     const url = new URL(value, base)
-    // Keep an explicit hostname in Location. Escapes in credentials, paths
-    // and queries are fine. Count the entire hostname, including a final dot.
-    const authority =
-      /^(?:https?:)?\/\/([^/\\?#]*)/i.exec(value.trim())?.[1] ?? ''
+    // WHATWG skips extra slashes before an authority, and also accepts
+    // backslashes for HTTP URLs. Keep escapes in paths and credentials.
+    const input = value
+      .trim()
+      .replace(/[\r\n\t]/g, '')
+      .replaceAll('\\', '/')
+    const rest = input.replace(/^https?:/i, '')
+    const hasAuthority =
+      rest.startsWith('//') ||
+      (rest !== input && (!base || new URL(base).protocol !== url.protocol))
+    const authority = hasAuthority
+      ? (/^\/*([^/?#]*)/.exec(rest)?.[1] ?? '')
+      : ''
     const host = authority.slice(authority.lastIndexOf('@') + 1)
     if (
       (url.protocol === 'https:' || url.protocol === 'http:') &&
       url.hostname &&
+      // Count the entire hostname, including a final dot.
       url.hostname.length <= 253 &&
       !host.includes('%')
     )
@@ -186,6 +196,10 @@ const tusHttpStack: tus.HttpStack = {
     try {
       url = parseTusDestination(value)
       options = urlToHttpOptions(url)
+      // URL.search omits a bare question mark, but it is part of the target.
+      if (!url.search && url.href.split('#', 1)[0]?.endsWith('?')) {
+        options.path = `${url.pathname}?`
+      }
     } catch {
       // Creation is synchronous. Let onBeforeRequest refuse the empty URL
       // on the normal async error path, before the transport can send it.

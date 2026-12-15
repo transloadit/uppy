@@ -313,3 +313,11 @@ test('keeps the readable part of a short message with an unfinished title', () =
     logger.setMaskables(maskables)
   }
 })
+
+test('omits a precise truncation count when masking changed the clipped text', () => {
+  logger.setMaskables(maskables)
+  using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+  const prefix = 'x'.repeat(MAX_LOG_MESSAGE_LENGTH - 'ToBeMasked1'.length)
+  logger.warn(`${prefix}ToBeMasked1 continued`)
+  expect(logged.mock.calls[0]?.[1]).toMatch(/… \[truncated\]$/)
+})

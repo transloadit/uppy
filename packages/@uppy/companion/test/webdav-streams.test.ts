@@ -362,3 +362,54 @@ test.each([
     await expect(buffer(missing.stream)).rejects.toThrow()
   },
 )
+
+test('a WebDAV 204 carries no file body to decode', async () => {
+  const provider = new WebdavProvider({ allowLocalUrls: false })
+  const client = provider.getClient({ providerUserSession })
+  vi.spyOn(client, 'stat').mockResolvedValue({ size: 0 } as never)
+  vi.spyOn(provider, 'getClient').mockReturnValue(client)
+  nock('https://files.example')
+    .get('/public.php/webdav/empty')
+    .reply(204, '', { 'Content-Encoding': 'gzip' })
+  const { stream } = await provider.download({
+    id: 'empty',
+    providerUserSession,
+  } as never)
+  expect(await buffer(stream)).toHaveLength(0)
+})
+
+test('accepts one x-deflate coding and refuses stacked codings', async () => {
+  const provider = new WebdavProvider({ allowLocalUrls: false })
+  const client = provider.getClient({ providerUserSession })
+  vi.spyOn(client, 'stat').mockResolvedValue({ size: 5 } as never)
+  vi.spyOn(provider, 'getClient').mockReturnValue(client)
+  const data = deflateRawSync('hello')
+  nock('https://files.example')
+    .get('/public.php/webdav/file')
+    .reply(200, data, { 'Content-Encoding': 'x-deflate' })
+    .get('/public.php/webdav/stacked')
+    .reply(200, deflateRawSync(data), {
+      'Content-Encoding': 'x-deflate, x-deflate',
+    })
+  const { stream } = await provider.download({
+    id: 'file',
+    providerUserSession,
+  } as never)
+  expect((await buffer(stream)).toString()).toBe('hello')
+  await expect(
+    provider.download({ id: 'stacked', providerUserSession } as never),
+  ).rejects.toThrow(/Encoded upstream/)
+})
+
+test('a bodyless WebDAV reply cannot replace a nonempty file', async () => {
+  const provider = new WebdavProvider({ allowLocalUrls: false })
+  const client = provider.getClient({ providerUserSession })
+  vi.spyOn(client, 'stat').mockResolvedValue({ size: 5 } as never)
+  vi.spyOn(provider, 'getClient').mockReturnValue(client)
+  nock('https://files.example')
+    .get('/public.php/webdav/file')
+    .reply(204, '', { 'Content-Encoding': 'gzip' })
+  await expect(
+    provider.download({ id: 'file', providerUserSession } as never),
+  ).rejects.toThrow(/empty|no content/i)
+})

@@ -390,6 +390,7 @@ export async function openProtectedStream(
     if (
       response.statusCode >= 200 &&
       response.statusCode < 300 &&
+      response.statusCode !== 204 &&
       isCompressed(encoding) &&
       !supportedEncodings.includes(encoding)
     ) {

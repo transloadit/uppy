@@ -186,11 +186,14 @@ function writeLog(params: Parameters<typeof log>[0]): void {
           Math.min(MAX_LOG_MESSAGE_LENGTH, maskedFull.length - longestMaskable),
         )
       : MAX_LOG_MESSAGE_LENGTH
-  const omitted = cut + Math.max(0, maskedFull.length - length)
+  const withheld = Math.max(0, maskedFull.length - length)
+  // A raw input count and a masked suffix count need not share a unit.
+  const marker =
+    cut && withheld && maskedFull !== input
+      ? '… [truncated]'
+      : `… [truncated ${cut + withheld} chars]`
   const masked =
-    omitted > 0
-      ? `${maskedFull.slice(0, length)}… [truncated ${omitted} chars]`
-      : maskedFull
+    cut || withheld ? maskedFull.slice(0, length) + marker : maskedFull
   const prefixText = `${processName}: ${time} [${level}] ${traceId}${whitespace}${tag}`
   const prefix = styleText(
     color,

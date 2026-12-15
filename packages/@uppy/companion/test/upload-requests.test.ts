@@ -64,11 +64,9 @@ function upload(location: string, initialUrl = endpoint, patchUrl?: string) {
     size: 1,
   })
   onTestFinished(() => uploader.removeEmitterListeners())
-  const result = uploader.uploadStream(
-    Readable.from([Buffer.from('x')]),
-    {} as Request,
-  )
-  return { sent, result }
+  const source = Readable.from([Buffer.from('x')])
+  const result = uploader.uploadStream(source, {} as Request)
+  return { sent, result, source }
 }
 
 test('validating tus requests adds no URL deprecation warning', async () => {
@@ -109,12 +107,18 @@ test('checks the hostname length before creating a tus upload', async () => {
   expect(sent).toEqual([])
 })
 
-test.each(['https://uploads%2Eexample/files/1', '//uploads%2Eexample/files/1'])(
+test.each([
+  'https://uploads%2Eexample/files/1',
+  '//uploads%2Eexample/files/1',
+  'https:///uploads%2Eexample/files/1',
+  '////uploads%2Eexample/files/1',
+])(
   'checks the original Location %s before reading the file',
   async (location) => {
-    const { result, sent } = upload(location)
+    const { result, sent, source } = upload(location)
     await expect(result).rejects.toThrow(/destination|hostname/i)
     expect(sent).toEqual(['POST'])
+    expect(source.readableDidRead).toBe(false)
   },
 )
 
@@ -196,4 +200,27 @@ test('multipart progress leaves the file for the form encoder', async () => {
   const source = Readable.from([Buffer.from('hello')])
   await uploader.uploadStream(source, {} as Request)
   expect(encoded).toContain('\r\n\r\nhello\r\n')
+})
+
+test('keeps an explicit empty query on the tus request target', async () => {
+  using requests = vi.spyOn(tus.DefaultHttpStack.prototype, 'createRequest')
+  const server = nock('https://uploads.example')
+    .post(/.*/)
+    .reply(201, '', { Location: '/files/1' })
+    .patch('/files/1')
+    .reply(204, '', { 'Upload-Offset': '1' })
+  const uploader = new Uploader({
+    companionOptions: defaultOptions,
+    protocol: 'tus',
+    endpoint: `${endpoint}?`,
+    metadata: {},
+    pathPrefix: '',
+    size: 1,
+  })
+  onTestFinished(() => uploader.removeEmitterListeners())
+  await uploader.uploadStream(Readable.from([Buffer.from('x')]), {} as Request)
+  server.done()
+  expect(requests.mock.results[0]?.value.getUnderlyingObject().path).toBe(
+    '/files/?',
+  )
 })

@@ -556,6 +556,15 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
               response,
             })
           }
+          // A 204 describes the representation without sending an encoded
+          // body. It can only supply the contents of a zero-length file.
+          if (response.statusCode === 204) {
+            if (stat.size > 0) {
+              stream.destroy()
+              throw new Error('WebDAV returned no content for a nonempty file')
+            }
+            return { stream: batchBytes(stream), size: stat.size }
+          }
           // Some servers ignore Accept-Encoding: identity. Decode one
           // supported coding only after accepting the final response.
           const coding = response.headers['content-encoding']?.toLowerCase()
