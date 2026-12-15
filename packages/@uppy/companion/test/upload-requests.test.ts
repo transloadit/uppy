@@ -175,6 +175,28 @@ test('a completed empty tus upload needs only a HEAD', async () => {
   server.done()
 })
 
+test('a premature close before the first byte does not create an empty upload', async () => {
+  const server = nock('https://uploads.example').post('/files/').reply(400)
+  onTestFinished(() => nock.cleanAll())
+  const uploader = new Uploader({
+    companionOptions: { ...defaultOptions, tusDeferredUploadLength: true },
+    protocol: 'tus',
+    endpoint,
+    metadata: {},
+    pathPrefix: '',
+  })
+  onTestFinished(() => uploader.removeEmitterListeners())
+  const stream = new Readable({
+    read() {
+      this.destroy()
+    },
+  })
+  await expect(uploader.uploadStream(stream, {} as Request)).rejects.toThrow(
+    /closed/,
+  )
+  expect(server.isDone()).toBe(false)
+})
+
 test('replacing a missing empty tus upload declares zero at creation', async () => {
   const server = nock('https://uploads.example')
     .head('/files/1')

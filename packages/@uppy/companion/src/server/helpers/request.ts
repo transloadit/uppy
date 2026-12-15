@@ -335,11 +335,8 @@ export const requestWithEmptyQuery: RequestFunction = (
 ) => {
   if (!hasEmptyQuery(url)) return undefined
   const transport = url.protocol === 'https:' ? https : http
-  return transport.request(
-    url,
-    { ...options, path: `${url.pathname}?` },
-    callback,
-  )
+  const target = { ...options, path: `${url.pathname}?` }
+  return transport.request(url, target, callback)
 }
 
 export const MAX_REDIRECTS = 10

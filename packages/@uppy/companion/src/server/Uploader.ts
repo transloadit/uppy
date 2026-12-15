@@ -8,7 +8,7 @@ import type { CompanionRuntimeOptions } from '../types/companion-options.js'
 import type { Request } from '../types/express.js'
 
 import { randomUUID } from 'node:crypto'
-import { once } from 'node:events'
+import { on, once } from 'node:events'
 import { createReadStream, createWriteStream, ReadStream } from 'node:fs'
 import { stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -192,23 +192,21 @@ function parseTusDestination(value: string, base?: string): URL {
 const tusHttpStack: tus.HttpStack = {
   getName: () => 'CompanionHttpStack',
   createRequest(method, value) {
-    let url: URL
-    let options: ReturnType<typeof urlToHttpOptions>
     try {
-      url = parseTusDestination(value)
-      options = urlToHttpOptions(url)
+      const url = parseTusDestination(value)
+      const options = urlToHttpOptions(url)
       if (hasEmptyQuery(url)) options.path = `${url.pathname}?`
+      return new tus.DefaultHttpStack({
+        ...options,
+        host: options.hostname,
+        port: options.port,
+        auth: options.auth,
+      }).createRequest(method, url.href)
     } catch {
       // Creation is synchronous. Let onBeforeRequest refuse the empty URL
       // on the normal async error path, before the transport can send it.
       return tus.defaultOptions.httpStack.createRequest(method, '')
     }
-    return new tus.DefaultHttpStack({
-      ...options,
-      host: options.hostname,
-      port: options.port,
-      auth: options.auth,
-    }).createRequest(method, url.href)
   },
 }
 
@@ -1145,7 +1143,22 @@ export default class Uploader {
    */
   async #uploadTus(stream: NodeReadableStream): Promise<UploadResult> {
     const uploader = this
+    const deferred = this.options.companionOptions.tusDeferredUploadLength
 
+    // A deferred tus reader waits for a first chunk even at EOF. Check for
+    // a clean end without consuming bytes that the upload will need.
+    if (deferred && this.size == null && !stream.readableLength) {
+      if (stream.readable) {
+        const close = ['end', 'close']
+        for await (const _ of on(stream, 'readable', { close })) {
+          if (stream.readableLength) break
+          stream.read(0)
+        }
+      }
+      if (stream.readableEnded) this.size = 0
+      else if (!stream.readableLength)
+        throw stream.errored ?? new Error('Download closed before reading')
+    }
     const emptyFile = this.size === 0
     // Saving a download to disk replaces the announced size with its actual size.
     if (this.options.size != null && emptyFile !== (this.options.size === 0)) {
@@ -1310,11 +1323,7 @@ export default class Uploader {
         },
       }
 
-      if (
-        this.options.companionOptions.tusDeferredUploadLength &&
-        !isFileStream &&
-        !emptyFile
-      ) {
+      if (deferred && !isFileStream && !emptyFile) {
         tusOptions.uploadLengthDeferred = true
       } else {
         if (this.size == null) {

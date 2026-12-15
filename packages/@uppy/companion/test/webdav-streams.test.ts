@@ -455,16 +455,24 @@ async function uploadWebDAVFile(
   deferred: boolean,
   status: number,
   body?: Buffer,
-  { length, fallbackSize }: { length?: string; fallbackSize?: number } = {
-    length: '0',
-  },
+  {
+    length,
+    fallbackSize,
+    encoding = 'gzip',
+    protocol = 'tus',
+  }: {
+    length?: string
+    fallbackSize?: number
+    encoding?: string
+    protocol?: 'tus' | 'multipart'
+  } = { length: '0' },
 ) {
-  const { result, server } = mockWebDAVFile(length, 'gzip', status, body)
+  const { result, server } = mockWebDAVFile(length, encoding, status, body)
   const completed = Promise.withResolvers<unknown>()
   const endpoint = 'https://uploads.example/files/'
   await startDownUpload({
     req: {
-      body: { protocol: 'tus', endpoint },
+      body: { protocol, endpoint, useFormData: false },
       companion: {
         providerName: 'webdav',
         options: {
@@ -545,6 +553,42 @@ test('a zero fallback size leaves a WebDAV upload with unknown length deferred',
     nock.cleanAll()
   }
 })
+
+test('raw multipart respects a zero size from the metadata lookup', async () => {
+  const uploads = nock('https://uploads.example')
+    .post('/files/', 'hello')
+    .reply(200, '{}')
+  try {
+    await expect(
+      uploadWebDAVFile(false, 200, gzipSync('hello'), {
+        protocol: 'multipart',
+        fallbackSize: 0,
+      }),
+    ).resolves.toMatchObject({ action: 'error' })
+    expect(uploads.isDone()).toBe(false)
+  } finally {
+    nock.cleanAll()
+  }
+})
+
+test.each([
+  ['identity', Buffer.alloc(0)],
+  ['gzip', gzipSync('')],
+] as const)(
+  'uses a clean %s EOF to recognize an empty WebDAV file with no listed length',
+  async (encoding, body) => {
+    const uploads = nock('https://uploads.example')
+      .post('/files/')
+      .reply(function () {
+        if (this.req.headers['upload-length'] !== '0') return [400]
+        return [201, '', { Location: '1' }]
+      })
+    await expect(
+      uploadWebDAVFile(true, 200, body, { encoding }),
+    ).resolves.toMatchObject({ action: 'success' })
+    uploads.done()
+  },
+)
 
 test.each([
   ['0', 'gzip'],

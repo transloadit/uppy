@@ -81,14 +81,9 @@ function byteBatcher(onRead?: () => void): Transform {
       Transform.prototype._read.call(this, size)
     },
     transform(chunk: Buffer, _encoding, done) {
-      if (chunk === flushBlock) {
+      if (chunk === flushBlock || chunk.length >= blockSize) {
         flushPartial()
-        done()
-        return
-      }
-      if (chunk.length >= blockSize) {
-        flushPartial()
-        done(null, chunk)
+        done(null, chunk === flushBlock ? undefined : chunk)
         return
       }
       const copied = chunk.copy(block, used)
@@ -190,10 +185,8 @@ getPatcher().patch('fetch', async (url: unknown, options: unknown) => {
   const requestOptions = options as RequestInit
   const headers = new Headers(requestOptions.headers)
   const listing = requestOptions.method?.toUpperCase() === 'PROPFIND'
-  const ownListing =
-    listing &&
-    requestOptions.signal &&
-    listingSignals.has(requestOptions.signal)
+  const { signal } = requestOptions
+  const ownListing = listing && signal && listingSignals.has(signal)
   // Decode our listings after grouping the incoming chunks. Leave other
   // clients' decoding and login challenges to node-fetch and the SDK.
   headers.set('accept-encoding', 'identity')
@@ -216,17 +209,13 @@ getPatcher().patch('fetch', async (url: unknown, options: unknown) => {
       })
     }
     // response.text() keeps every chunk until the listing is complete.
-    const bodyOptions = {
-      size: MAX_WEBDAV_RESPONSE_BYTES,
-      headers: response.headers,
-    }
+    const body = response.body as Readable | null
     const coding = ownListing
       ? response.headers.get('content-encoding')?.toLowerCase()
       : undefined
-    const xml = await new Response(
-      response.body && batchBytes(response.body as Readable, coding),
-      bodyOptions,
-    ).text()
+    const limit = { size: MAX_WEBDAV_RESPONSE_BYTES, headers: response.headers }
+    const decoded = body && batchBytes(body, coding)
+    const xml = await new Response(decoded, limit).text()
     validateResponseXml(xml)
     return new Response(xml, {
       status: response.status,

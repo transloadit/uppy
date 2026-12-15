@@ -329,6 +329,19 @@ test('keeps the truncation count for formatted but unmasked text', () => {
   expect(logged.mock.calls[0]?.[1]).toMatch(/… \[truncated 5 chars\]$/)
 })
 
+test.each(['plain', 'error'])(
+  'bounds title processing before logging a long %s message',
+  (kind) => {
+    using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const message = `listing failed\x1b]title${'\r'.repeat(MAX_LOG_MESSAGE_LENGTH * 3)}\nbeyond the input limit`
+    logger.warn(kind === 'plain' ? message : new Error(message))
+    const text = logged.mock.calls.map(([, line]) => line).join('\n')
+    expect(text).toContain('listing failed')
+    expect(text).not.toContain('beyond the input limit')
+    expect(text).toContain('[truncated')
+  },
+)
+
 test.each([
   ['z'.repeat(32), 'WebDAV listing failed', ''],
   ['z'.repeat(20000), 'transfer interrupted', ''],

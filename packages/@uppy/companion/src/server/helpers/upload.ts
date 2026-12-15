@@ -44,16 +44,14 @@ export async function startDownUpload({
   // must destroy the stream, or its socket and decompressor leak until restart.
   let uploader: Uploader
   try {
-    // if not, we may need to explicitly get the size
-    // note that getSize might also return undefined/null, which is usually fine, it just means that
-    // the size is unknown and we cannot send the size to the Uploader
-    if (size == null && getSize != null) {
-      const fallback = await getSize()
-      if (fallback != null && fallback > 0) size = fallback
-    }
-
+    size ??= (await getSize?.()) ?? undefined
     logger.debug('Instantiating uploader.', undefined, req.id)
-    uploader = new Uploader(Uploader.reqToOptions(req, size))
+    const options = Uploader.reqToOptions(req, size)
+    // Multipart uses the metadata length for framing. A tus stream can
+    // instead verify EOF if the provider uses zero for an unknown length.
+    if (options.protocol === 'tus' && size === 0 && !emptyFile)
+      delete options.size
+    uploader = new Uploader(options)
   } catch (err) {
     stream.destroy()
     throw err

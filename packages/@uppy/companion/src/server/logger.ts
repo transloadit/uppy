@@ -106,19 +106,28 @@ function beforeIncompleteOSC(input: string): string {
 // An unfinished title belongs to the field that supplied it. Keep later
 // stack frames and fields, even when the title spans the input limit.
 function stripIncompleteTitles(value: string, keepFinal = false): string {
-  if (!value.slice(0, MAX_LOG_MESSAGE_LENGTH).includes('\x1b')) return value
-  const text = value.replaceAll('\r', '')
+  const head = value.slice(0, MAX_LOG_MESSAGE_LENGTH)
+  if (!head.includes('\x1b')) return value
+  const text = head.replaceAll('\r', '')
   const prefix = beforeIncompleteOSC(text)
   if (prefix === text) return value
   // Leave a final unfinished title for the clipping and masking step.
   const tail = text.slice(prefix.length)
-  return (
+  const visible =
     prefix +
     // biome-ignore lint/suspicious/noControlCharactersInRegex: ESC ] starts a terminal title.
     tail.replace(/\x1b\][^\n\u2028\u2029]*/gu, (title, offset: number) =>
       keepFinal && offset + title.length === tail.length ? title : '',
     )
+  if (head.length === value.length) return visible
+  // Only an error field can reach here. Recover stack frames from a bounded
+  // suffix without scanning the rest of a long title.
+  const end = value.slice(
+    Math.max(head.length, value.length - MAX_LOG_MESSAGE_LENGTH),
   )
+  const frame = end.indexOf('\n    at ')
+  const message = maskMessage(stripVTControlCharacters(visible), true)
+  return `${message}… [truncated]${frame < 0 ? '' : end.slice(frame)}`
 }
 
 /**
@@ -192,11 +201,11 @@ function writeLog(params: Parameters<typeof log>[0]): void {
     return inspect(arg)
   }
 
-  const msgString = stripIncompleteTitles(msgToString(), true)
+  const msgString = msgToString()
   // Bound the input to the terminal escape matcher, including the prefix.
   // Strip before masking so an escape inside a secret cannot split the match.
   const raw = msgString.slice(0, MAX_LOG_MESSAGE_LENGTH)
-  const joined = raw.replaceAll('\r', '')
+  const joined = stripIncompleteTitles(raw, true).replaceAll('\r', '')
   // The terminal matcher can leave a partial CSI parameter list as text.
   // Remove it before measuring how much of a split value to withhold.
   const input = beforeIncompleteOSC(joined).replace(
