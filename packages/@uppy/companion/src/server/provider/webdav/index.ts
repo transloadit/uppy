@@ -16,8 +16,9 @@ import type {
 import { finished, pipeline, Transform } from 'node:stream'
 import {
   createBrotliDecompress,
+  createGunzip,
+  createInflate,
   createInflateRaw,
-  createUnzip,
 } from 'node:zlib'
 
 import fetch, { Headers, Response } from 'node-fetch'
@@ -152,9 +153,11 @@ function batchBytes(
       const decoder =
         coding === 'br'
           ? createBrotliDecompress()
-          : coding.endsWith('deflate') && first && (first[0]! & 0x0f) !== 8
-            ? createInflateRaw()
-            : createUnzip()
+          : coding.endsWith('gzip')
+            ? createGunzip()
+            : first && (first[0]! & 0x0f) !== 8
+              ? createInflateRaw()
+              : createInflate()
       stopWaiting()
       pipeline(source, byteBatcher(), decoder, output, () => {})
     })
@@ -594,7 +597,7 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
                 'WebDAV returned no content without a confirmed empty file',
               )
             }
-            return { stream: batchBytes(stream), size: stat.size }
+            return { stream: batchBytes(stream), size: stat.size, emptyFile }
           }
           // Some servers ignore Accept-Encoding: identity. Decode one
           // supported coding only after accepting the final response.
@@ -606,6 +609,7 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
               response.statusCode === 200 && emptyFile,
             ),
             size: stat.size,
+            emptyFile,
           }
         } finally {
           // The deadline applies to the headers, not to the file transfer.

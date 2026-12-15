@@ -3,14 +3,22 @@ import https, { Agent as HttpsAgent } from 'node:https'
 import { PassThrough, Readable } from 'node:stream'
 import { buffer } from 'node:stream/consumers'
 import { createSecureContext, DEFAULT_CIPHERS } from 'node:tls'
-import { brotliCompressSync, deflateRawSync, gzipSync } from 'node:zlib'
+import {
+  brotliCompressSync,
+  deflateRawSync,
+  deflateSync,
+  gzipSync,
+} from 'node:zlib'
 
 import nock from 'nock'
 import { afterAll, afterEach, expect, test, vi } from 'vitest'
 import { AuthType, createClient } from 'webdav'
 
+import { defaultOptions } from '../dist/config/companion.js'
 import { downloadURL } from '../dist/server/download.js'
+import emitter from '../dist/server/emitter/index.js'
 import * as requests from '../dist/server/helpers/request.js'
+import { startDownUpload } from '../dist/server/helpers/upload.js'
 import WebdavProvider from '../dist/server/provider/webdav/index.js'
 import { validateResponseXml } from '../dist/server/provider/webdav/validateResponseXml.js'
 
@@ -104,6 +112,7 @@ test('abandoning a buffered WebDAV download closes its source', async () => {
 test.each([
   ['gzip', gzipSync],
   ['deflate', deflateRawSync],
+  ['deflate', deflateSync],
 ] as const)(
   'WebDAV downloads keep share credentials in headers and decode %s',
   async (coding, encode) => {
@@ -400,6 +409,99 @@ function mockWebDAVFile(
   } as never)
   return { server, result }
 }
+
+test.each(['gzip', 'x-gzip'])(
+  'requires gzip framing for %s and reads all gzip members',
+  async (coding) => {
+    const invalid = Buffer.concat([deflateSync('a'), deflateSync('b')])
+    const wrong = mockWebDAVFile('2', coding, 200, invalid)
+    await expect(
+      wrong.result.then(({ stream }) => buffer(stream)),
+    ).rejects.toThrow()
+    wrong.server.done()
+
+    const valid = Buffer.concat([gzipSync('a'), gzipSync('b')])
+    const files = mockWebDAVFile('2', coding, 200, valid)
+    const { stream } = await files.result
+    expect((await buffer(stream)).toString()).toBe('ab')
+    files.server.done()
+  },
+)
+
+async function uploadEmptyFile(
+  deferred: boolean,
+  status: number,
+  body?: Buffer,
+) {
+  const { result, server } = mockWebDAVFile('0', 'gzip', status, body)
+  const completed = Promise.withResolvers<unknown>()
+  const endpoint = 'https://uploads.example/files/'
+  await startDownUpload({
+    req: {
+      body: { protocol: 'tus', endpoint },
+      companion: {
+        providerName: 'webdav',
+        options: {
+          ...defaultOptions,
+          uploadUrls: [endpoint],
+          tusDeferredUploadLength: deferred,
+        },
+      },
+    } as never,
+    res: {
+      status: () => ({
+        json({ token }: { token: string }) {
+          emitter().on(token, (event) => {
+            if ((event as { action: string }).action === 'progress') return
+            emitter().removeAllListeners(token)
+            completed.resolve(event)
+          })
+          emitter().emit(`connection:${token}`)
+        },
+      }),
+    } as never,
+    download: () => result,
+    getSize: () => undefined,
+  })
+  server.done()
+  return completed.promise
+}
+
+test.each([true, false])(
+  'creates a zero-length tus upload for an empty WebDAV file with deferred length %s',
+  async (deferred) => {
+    const uploads = nock('https://uploads.example')
+      .post('/files/')
+      .reply(function () {
+        const headers = this.req.headers
+        if (headers['upload-length'] !== '0' || headers['upload-defer-length'])
+          return [400]
+        return [201, '', { Location: '1' }]
+      })
+    await expect(
+      uploadEmptyFile(deferred, deferred ? 200 : 204),
+    ).resolves.toMatchObject({
+      action: 'success',
+      payload: { complete: true, url: 'https://uploads.example/files/1' },
+    })
+    uploads.done()
+  },
+)
+
+test.each([gzipSync('data'), gzipSync('').subarray(0, 5)])(
+  'checks the WebDAV stream before creating an empty tus upload (case %#)',
+  async (body) => {
+    const uploads = nock('https://uploads.example').post('/files/').reply(400)
+    try {
+      await expect(uploadEmptyFile(true, 200, body)).resolves.toMatchObject({
+        action: 'error',
+      })
+      expect(uploads.isDone()).toBe(false)
+    } finally {
+      nock.cleanAll()
+    }
+  },
+)
 
 test.each([
   ['0', 'gzip'],

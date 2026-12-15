@@ -1,9 +1,8 @@
-import type { Readable } from 'node:stream'
-
 import type { Response } from 'express'
 import type { Promisable } from 'type-fest'
 
 import type { Request } from '../../types/express.js'
+import type { ProviderDownloadResponse } from '../provider/Provider.js'
 
 import logger from '../logger.js'
 import Uploader from '../Uploader.js'
@@ -18,10 +17,10 @@ export async function startDownUpload({
   req: Request
   res: Response
   getSize?: (() => Promisable<number | null | undefined>) | undefined
-  download: () => Promisable<{ stream: Readable; size: number | undefined }>
+  download: () => Promisable<ProviderDownloadResponse>
 }): Promise<void> {
   logger.debug('Starting download stream.', undefined, req.id)
-  const { stream, size: maybeSize } = await download()
+  const { stream, size: maybeSize, emptyFile } = await download()
   // The stream sits idle until the client's progress socket connects, and a
   // Readable that emits 'error' with no listener is an uncaught exception. Keep
   // one attached for its whole life; Uploader checks `destroyed` when it starts.
@@ -34,9 +33,9 @@ export async function startDownUpload({
     )
   })
 
-  // if we already know the size from the GET response content-length header, we can use that
+  // Some providers use zero when the length is unknown.
   let size: number | null | undefined =
-    maybeSize != null && !Number.isNaN(maybeSize) && maybeSize > 0
+    maybeSize != null && (maybeSize > 0 || (maybeSize === 0 && emptyFile))
       ? maybeSize
       : undefined
 

@@ -1147,6 +1147,14 @@ export default class Uploader {
     const uploader = this
 
     const isFileStream = stream instanceof ReadStream
+    const emptyFile = this.size === 0
+    if (emptyFile) {
+      // tus completes a zero-length upload on creation without reading the
+      // source. Check for unexpected data and decoding errors before that.
+      for await (const chunk of stream) {
+        if (chunk.length) throw new Error('Expected an empty download')
+      }
+    }
     // chunkSize needs to be a finite value if the stream is not a file stream (fs.createReadStream)
     // https://github.com/tus/tus-js-client/blob/4479b78032937ac14da9b0542e489ac6fe7e0bc7/lib/node/fileReader.js#L50
     const chunkSize = this.options.chunkSize || (isFileStream ? Infinity : 50e6)
@@ -1199,7 +1207,7 @@ export default class Uploader {
             req.getMethod() === 'HEAD' &&
             res.getStatus() >= 200 &&
             res.getStatus() < 300 &&
-            isFileStream &&
+            (isFileStream || emptyFile) &&
             this.size != null
           ) {
             const offset = Number(res.getHeader('Upload-Offset'))
@@ -1289,11 +1297,12 @@ export default class Uploader {
 
       if (
         this.options.companionOptions.tusDeferredUploadLength &&
-        !isFileStream
+        !isFileStream &&
+        !emptyFile
       ) {
         tusOptions.uploadLengthDeferred = true
       } else {
-        if (!this.size) {
+        if (this.size == null) {
           reject(
             new Error(
               'tusDeferredUploadLength needs to be enabled if no file size is provided by the provider',
@@ -1305,7 +1314,10 @@ export default class Uploader {
         tusOptions.uploadSize = this.size
       }
 
-      this.tus = new tus.Upload(stream, tusOptions)
+      this.tus = new tus.Upload(
+        emptyFile ? Buffer.alloc(0) : stream,
+        tusOptions,
+      )
 
       this.#scheduleTusControl()
     })
