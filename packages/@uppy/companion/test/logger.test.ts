@@ -267,3 +267,38 @@ test('checks for incomplete terminal titles after joining carriage returns', () 
   logger.info('message\x1b\r]0;unfinished title')
   expect(logged.mock.calls.flat().join('')).not.toContain('title')
 })
+
+test.each(['\x1b[', '\x9b'])(
+  'keeps masking intact when a control sequence starting with %j crosses the input limit',
+  (start) => {
+    logger.setMaskables(maskables)
+    using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const color = `${start}${';'.repeat(MAX_LOG_MESSAGE_LENGTH)}31m`
+    logger.warn(`ToBeMasked${color}1`)
+    const text = logged.mock.calls[0]?.[1]
+    expect(text).toContain('[truncated')
+    expect(text).not.toContain('ToBe')
+  },
+)
+
+test.each([1, MAX_LOG_MESSAGE_LENGTH * 2])(
+  'an unfinished title of length %d in an error message leaves its diagnostics intact',
+  (size) => {
+    logger.setMaskables(maskables)
+    using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const error = Object.assign(
+      new Error(`read failed\x1b]0;unfinished title${'x'.repeat(size)}`, {
+        cause: new Error('transfer interrupted'),
+      }),
+      { code: 'ERR_READ', statusCode: 503 },
+    )
+    logger.error(error)
+    const text = logged.mock.calls.map(([, message]) => message).join('\n')
+    expect(text).not.toContain('unfinished title')
+    expect(text).toContain('read failed')
+    expect(text).toContain('    at ')
+    expect(text).toContain('ERR_READ')
+    expect(text).toContain('503')
+    expect(text).toContain('transfer interrupted')
+  },
+)

@@ -3,7 +3,7 @@ import { Agent as HttpsAgent } from 'node:https'
 import { PassThrough, Readable } from 'node:stream'
 import { buffer } from 'node:stream/consumers'
 import { createSecureContext, DEFAULT_CIPHERS } from 'node:tls'
-import { deflateRawSync, gzipSync } from 'node:zlib'
+import { brotliCompressSync, deflateRawSync, gzipSync } from 'node:zlib'
 
 import nock from 'nock'
 import { afterAll, afterEach, expect, test, vi } from 'vitest'
@@ -229,22 +229,48 @@ test('cancelling before the first read closes the compressed source', async () =
   expect(source.destroyed).toBe(true)
 })
 
-test('keeps TLS 1.3 when filtering the last earlier cipher', () => {
-  using connect = vi
-    .spyOn(HttpsAgent.prototype, 'createConnection')
-    .mockImplementation((options) => {
-      createSecureContext({ ciphers: options.ciphers })
-      return new PassThrough()
+test.each(['', ':@SECLEVEL=3'])(
+  'keeps TLS 1.3 and the configured directives %s when filtering the last earlier cipher',
+  (directives) => {
+    using connect = vi
+      .spyOn(HttpsAgent.prototype, 'createConnection')
+      .mockImplementation((options) => {
+        createSecureContext(options)
+        return new PassThrough()
+      })
+    const Agent = requests.getProtectedHttpAgent({
+      protocol: 'https',
+      allowLocalIPs: false,
     })
+    const ciphers = `TLS_AES_256_GCM_SHA384:DHE-RSA-AES128-GCM-SHA256${directives}`
+    new Agent().createConnection({ host: 'files.example', ciphers })
+    expect(connect.mock.lastCall?.[0]).toMatchObject({
+      ciphers,
+      minVersion: 'TLSv1.3',
+    })
+  },
+)
+
+test.each([
+  { ciphers: 'TLS_AES_256_GCM_SHA384:UNKNOWN-CIPHER' },
+  {
+    ciphers: 'TLS_AES_256_GCM_SHA384:DHE-RSA-AES128-GCM-SHA256',
+    maxVersion: 'TLSv1.2',
+  },
+] as const)('does not relax an unusable cipher configuration %j', (options) => {
+  vi.spyOn(HttpsAgent.prototype, 'createConnection').mockImplementation(
+    (connection) => {
+      createSecureContext(connection)
+      return new PassThrough()
+    },
+  )
   const Agent = requests.getProtectedHttpAgent({
     protocol: 'https',
     allowLocalIPs: false,
   })
-  new Agent().createConnection({
-    host: 'files.example',
-    ciphers: 'TLS_AES_256_GCM_SHA384:DHE-RSA-AES128-GCM-SHA256',
-  })
-  expect(connect.mock.lastCall?.[0]?.ciphers).toBe('TLS_AES_256_GCM_SHA384')
+  expect(() =>
+    new Agent().createConnection({ host: 'files.example', ...options }),
+  ).toThrow()
 })
 
 test('accepts long signed WebDAV download redirects', async () => {
@@ -322,3 +348,17 @@ test('other WebDAV clients retain the URL and body of a failed listing', async (
   expect(response.url).toBe('https://dav.example/')
   expect(await response.text()).toBe(body)
 })
+
+test.each([
+  ['br', brotliCompressSync],
+  ['gzip', gzipSync],
+  ['deflate', deflateRawSync],
+] as const)(
+  'distinguishes a missing %s body from an encoded empty file',
+  async (coding, encode) => {
+    const valid = await download(Readable.from([encode('')]), coding)
+    expect(await buffer(valid.stream)).toHaveLength(0)
+    const missing = await download(Readable.from([]), coding)
+    await expect(buffer(missing.stream)).rejects.toThrow()
+  },
+)

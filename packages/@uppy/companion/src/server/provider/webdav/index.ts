@@ -129,15 +129,13 @@ function batchBytes(source: Readable, coding?: string): Readable {
     source.once('readable', () => {
       if (output.destroyed) return
       const first = source.read(1) as Buffer | null
-      if (!first) {
-        output.end()
-        return
-      }
-      source.unshift(first)
+      // A valid encoding of an empty file still has framing bytes. Let
+      // the decoder validate EOF even when no first byte arrived.
+      if (first) source.unshift(first)
       const decoder =
         coding === 'br'
           ? createBrotliDecompress()
-          : coding.endsWith('deflate') && (first[0]! & 0x0f) !== 8
+          : coding.endsWith('deflate') && first && (first[0]! & 0x0f) !== 8
             ? createInflateRaw()
             : createUnzip()
       stopWaiting()
@@ -146,8 +144,7 @@ function batchBytes(source: Readable, coding?: string): Readable {
   })
   // Until pipeline takes over, watch for both errors and premature closes.
   const stopWaiting = finished(source, { writable: false }, (error) => {
-    if (error) output.destroy(error)
-    else output.end()
+    output.destroy(error ?? new Error('Empty encoded WebDAV response'))
   })
   // The consumer may still be awaiting the download when the source fails.
   output.on('error', () => {})

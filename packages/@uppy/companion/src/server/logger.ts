@@ -22,9 +22,9 @@ export const MAX_LOG_MESSAGE_LENGTH = 10_000
  * request options, which hold the Authorization header and uploadHeaders.
  */
 function formatError(err: Error, depth = 0): string {
-  let out = err.stack ?? `${err.name}: ${err.message}`
+  let out = errorField(err.stack ?? `${err.name}: ${err.message}`)
   const code = (err as { code?: unknown }).code
-  if (typeof code === 'string') out += ` {code: ${code}}`
+  if (typeof code === 'string') out += ` {code: ${errorField(code)}}`
   const statusCode = (err as { statusCode?: unknown }).statusCode
   if (typeof statusCode === 'number') out += ` {statusCode: ${statusCode}}`
   const { cause } = err
@@ -32,7 +32,7 @@ function formatError(err: Error, depth = 0): string {
     out +=
       cause instanceof Error
         ? `\n  [cause]: ${formatError(cause, depth + 1)}`
-        : `\n  [cause]: ${inspect(cause, { depth: 1 })}`
+        : `\n  [cause]: ${errorField(inspect(cause, { depth: 1 }))}`
   }
   return out
 }
@@ -75,6 +75,20 @@ function beforeIncompleteOSC(input: string): string {
   )
   const open = input.indexOf('\x1b]', lastEnd + 1)
   return open === -1 ? input : input.slice(0, open)
+}
+
+// An unfinished title belongs to the field that supplied it. Keep later
+// stack frames and fields, even when the title spans the input limit.
+function errorField(value: string): string {
+  if (!value.slice(0, MAX_LOG_MESSAGE_LENGTH).includes('\x1b')) return value
+  const text = value.replaceAll('\r', '')
+  const prefix = beforeIncompleteOSC(text)
+  if (prefix === text) return value
+  // After the last terminator every remaining opener is incomplete.
+  return (
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: ESC ] starts a terminal title.
+    prefix + text.slice(prefix.length).replace(/\x1b\][^\n\u2028\u2029]*/gu, '')
+  )
 }
 
 /**
@@ -153,7 +167,13 @@ function writeLog(params: Parameters<typeof log>[0]): void {
   // Strip before masking so an escape inside a secret cannot split the match.
   const raw = msgString.slice(0, MAX_LOG_MESSAGE_LENGTH)
   const joined = raw.replaceAll('\r', '')
-  const input = beforeIncompleteOSC(joined)
+  // The terminal matcher can leave a partial CSI parameter list as text.
+  // Remove it before measuring how much of a split value to withhold.
+  const input = beforeIncompleteOSC(joined).replace(
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: Match both ESC and CSI introducers.
+    /[\x1b\x9b][[\]\x20-\x3f]*$/u,
+    '',
+  )
   const cut = msgString.length - raw.length + (joined.length - input.length)
   const maskedFull = maskMessage(stripVTControlCharacters(input))
   // A cut through a secret leaves a prefix that maskMessage cannot match.

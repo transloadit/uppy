@@ -243,27 +243,30 @@ function getProtectedHttpAgent({
         // Node configures TLS 1.3 suites separately. A list containing only
         // those suites must not acquire an empty TLS 1.2 cipher selection.
         const ciphers = options.ciphers || tls.DEFAULT_CIPHERS
-        const suites = ciphers
+        const onlyTLS13 = ciphers
           .split(':')
-          .filter((name) => /^!?TLS_/.test(name))
-          .join(':')
+          .every((name) => /^!?TLS_/.test(name))
         const connection = {
           ...options,
           ...connectionOptions,
-          ciphers: ciphers === suites ? suites : `${ciphers}:!kDHE`,
+          ciphers: onlyTLS13 ? ciphers : `${ciphers}:!kDHE`,
         }
         try {
           return super.createConnection(connection, callback)
         } catch (error) {
           // OpenSSL rejects an empty legacy list during setup, before a
-          // socket opens. Keep just the explicitly selected TLS 1.3 suites.
+          // socket opens. Retry only with TLS 1.3, keeping OpenSSL's full
+          // configuration so it still applies directives and rejects errors.
           if (
-            !suites ||
+            onlyTLS13 ||
+            options.secureProtocol ||
+            (options.maxVersion ?? tls.DEFAULT_MAX_VERSION) !== 'TLSv1.3' ||
             (error as NodeJS.ErrnoException).code !== 'ERR_SSL_NO_CIPHER_MATCH'
-          )
+          ) {
             throw error
+          }
           return super.createConnection(
-            { ...connection, ciphers: suites },
+            { ...connection, ciphers, minVersion: 'TLSv1.3' },
             callback,
           )
         }
