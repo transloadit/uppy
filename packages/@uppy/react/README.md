@@ -3,60 +3,51 @@
 <img src="https://uppy.io/img/logo.svg" width="120" alt="Uppy logo: a smiling puppy above a pink upwards arrow" align="right">
 
 [![npm version](https://img.shields.io/npm/v/@uppy/react.svg?style=flat-square)](https://www.npmjs.com/package/@uppy/react)
-![CI status for Uppy tests](https://github.com/transloadit/uppy/workflows/CI/badge.svg)
-![CI status for Companion tests](https://github.com/transloadit/uppy/workflows/Companion/badge.svg)
-![CI status for browser tests](https://github.com/transloadit/uppy/workflows/End-to-end%20tests/badge.svg)
 
-React component wrappers around Uppy’s officially maintained UI plugins.
+React components and headless hooks for Uppy. Supports **React 18 and React 19**
+(`react` and `react-dom` `^18.0.0 || ^19.0.0`).
 
 Uppy is being developed by the folks at [Transloadit](https://transloadit.com),
 a versatile file encoding service.
 
 ## Example
 
-```jsx
-/** @jsx React */
-import React from 'react'
+```tsx
+import { useEffect, useState } from 'react'
 import Uppy from '@uppy/core'
-import DashboardModal from '@uppy/react/dashboard-modal'
+import Dashboard from '@uppy/react/dashboard'
 
-const uppy = new Uppy()
+import '@uppy/core/css/style.min.css'
+import '@uppy/dashboard/css/style.min.css'
 
-class Example extends React.Component {
-  state = { open: false }
+export function Uploader() {
+  const [uppy] = useState(() => new Uppy())
 
-  render() {
-    const { open } = this.state
-    return (
-      <DashboardModal
-        uppy={uppy}
-        open={open}
-        onRequestClose={this.handleClose}
-      />
-    )
-  }
-  // ..snip..
+  useEffect(() => () => uppy.destroy(), [uppy])
+
+  return <Dashboard uppy={uppy} />
 }
 ```
+
+For headless components (`<UppyContextProvider>`, `<Dropzone />`,
+`<FilesList />`, `<UploadButton />`) and hooks (`useDropzone`, `useFileInput`,
+`useWebcam`), import from `@uppy/react` and `@uppy/react/css/style.css`.
 
 ## Installation
 
 ```bash
-$ npm install @uppy/react
+npm install @uppy/core @uppy/react @uppy/dashboard
 ```
 
-Alternatively, you can also use this plugin in a pre-built bundle from
-Transloadit’s CDN: Smart CDN. In that case `Uppy` will attach itself to the
-global `window.Uppy` object. See the
-[main Uppy documentation](https://uppy.io/docs/#Installation) for instructions.
+Install optional peer dependencies only for the plugins you use
+(`@uppy/dashboard`, `@uppy/status-bar`, `@uppy/webcam`, `@uppy/screen-capture`,
+or `@uppy/image-editor`).
 
 ## Documentation
 
-Documentation for this plugin can be found on the
-[Uppy website](https://uppy.io/docs/react).
-
-For a managed processing backend, follow the canonical
-[React + Uppy + Transloadit guide](https://uppy.io/docs/guides/uppy-transloadit/#react).
+- [React integration docs](https://uppy.io/docs/react/)
+- [Headless Tailwind & shadcn/ui guide](https://uppy.io/docs/guides/headless-tailwind-shadcn/)
+- [React + Uppy + Transloadit guide](https://uppy.io/docs/guides/uppy-transloadit/#react)
 
 ## License
 
