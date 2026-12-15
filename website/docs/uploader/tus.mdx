@@ -302,8 +302,9 @@ Avoid putting short-lived auth tokens in `file.tus.headers`. When
 [`@uppy/golden-retriever`](/docs/golden-retriever) is enabled, file state is
 persisted in browser storage and restored without re-firing `file-added`, which
 would store the token and reuse it after it expires. Use plugin-level
-[`headers(file)`](#headers) or [`onBeforeRequest(req, file)`](#onbeforerequestreq-file)
-for authentication headers instead.
+[`headers(file)`](#headers) for authentication headers (works for both local and
+remote Companion uploads), or [`onBeforeRequest(req, file)`](#onbeforerequestreq-file)
+for local browser uploads only.
 
 :::
 
