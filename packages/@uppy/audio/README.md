@@ -29,7 +29,7 @@ const uppy = new Uppy()
 ## Installation
 
 ```bash
-npm install @uppy/core @uppy/audio
+npm install @uppy/core @uppy/dashboard @uppy/audio
 ```
 
 You can also import `Audio` from the pre-built ESM CDN bundle (`uppy.min.mjs`).

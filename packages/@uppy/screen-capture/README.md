@@ -29,7 +29,7 @@ const uppy = new Uppy()
 ## Installation
 
 ```bash
-npm install @uppy/core @uppy/screen-capture
+npm install @uppy/core @uppy/dashboard @uppy/screen-capture
 ```
 
 You can also import `ScreenCapture` from the pre-built ESM CDN bundle

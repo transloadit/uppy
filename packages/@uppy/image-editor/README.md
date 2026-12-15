@@ -33,7 +33,7 @@ const uppy = new Uppy()
 ## Installation
 
 ```bash
-npm install @uppy/core @uppy/image-editor
+npm install @uppy/core @uppy/dashboard @uppy/image-editor
 ```
 
 You can also import `ImageEditor` from the pre-built ESM CDN bundle

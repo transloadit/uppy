@@ -13,7 +13,7 @@ a versatile file encoding service.
 ## Example
 
 ```tsx
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import Uppy from '@uppy/core'
 import Dashboard from '@uppy/react/dashboard'
 
@@ -22,8 +22,6 @@ import '@uppy/dashboard/css/style.min.css'
 
 export function Uploader() {
   const [uppy] = useState(() => new Uppy())
-
-  useEffect(() => () => uppy.destroy(), [uppy])
 
   return <Dashboard uppy={uppy} />
 }
