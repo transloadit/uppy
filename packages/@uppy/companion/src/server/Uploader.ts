@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createReadStream, createWriteStream, ReadStream } from 'node:fs'
 import { stat, unlink } from 'node:fs/promises'
+import { isIPv6 } from 'node:net'
 import { join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -165,12 +166,14 @@ function parseTusDestination(value: string, base?: string): URL {
       base && legacy.hostname == null && !legacy.protocol
         ? parseLegacyUrl(base).hostname
         : legacy.hostname
-    if (
-      host &&
-      host.length <= 253 &&
-      host === url.hostname.replace(/^\[|\]$/g, '')
-    )
-      return url
+    if (host && host.length <= 253) {
+      // Only a numeric IPv6 literal can differ in brackets and zero padding.
+      // Compare DNS hostnames verbatim, without a second normalization.
+      const hostname = isIPv6(host)
+        ? new URL(`http://[${host}]`).hostname
+        : host
+      if (hostname === url.hostname) return url
+    }
   } catch {
     // Both parsers must accept the destination.
   }

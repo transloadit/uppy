@@ -59,20 +59,27 @@ export const MAX_WEBDAV_RESPONSE_BYTES = 5 * 1024 * 1024
 
 // A slow consumer (for example tus waiting for a full chunk) retains
 // whole blocks even when each HTTP chunk is just one byte.
-function byteBatcher(): Transform {
+function byteBatcher(onRead?: () => void): Transform {
   const blockSize = 8192
   let block = Buffer.allocUnsafe(blockSize)
   let used = 0
-  return new Transform({
+  let timer: NodeJS.Timeout | undefined
+  function flushPartial() {
+    if (used) batches.push(Buffer.from(block.subarray(0, used)))
+    used = 0
+  }
+  const batches = new Transform({
     readableHighWaterMark: blockSize,
     writableHighWaterMark: 1024,
+    read(size) {
+      const start = onRead
+      onRead = undefined
+      start?.()
+      Transform.prototype._read.call(this, size)
+    },
     transform(chunk: Buffer, _encoding, done) {
       if (chunk.length >= blockSize) {
-        if (used) {
-          this.push(block.subarray(0, used))
-          block = Buffer.allocUnsafe(blockSize)
-          used = 0
-        }
+        flushPartial()
         done(null, chunk)
         return
       }
@@ -83,42 +90,59 @@ function byteBatcher(): Transform {
         block = Buffer.allocUnsafe(blockSize)
         used = chunk.copy(block, 0, copied)
       }
+      // A slow source must still show progress to the upload stall watcher.
+      if (used && !timer) {
+        timer = setTimeout(() => {
+          timer = undefined
+          flushPartial()
+        }, 1000).unref()
+      }
       done()
     },
     flush(done) {
-      if (used) this.push(block.subarray(0, used))
+      flushPartial()
       done()
     },
+    destroy(error, done) {
+      clearTimeout(timer)
+      done(error)
+    },
   })
+  return batches
 }
 
 // pipeline forwards errors to the returned stream and closes the source on
 // cancellation. Group small buffers on both sides of any decompressor.
 function batchBytes(source: Readable, coding?: string): Readable {
-  const body = pipeline(source, byteBatcher(), () => {})
-  if (!coding || !downloadEncodings.includes(coding)) return body
+  if (!coding || !downloadEncodings.includes(coding)) {
+    return pipeline(source, byteBatcher(), () => {})
+  }
 
-  // Servers send deflate both with and without a zlib header. As in
-  // node-fetch, pick the decoder from the first byte, even on a split header.
-  const output = byteBatcher()
-  body.once('error', (error) => output.destroy(error))
-  output.once('close', () => body.destroy())
-  body.once('readable', () => {
-    if (output.destroyed) return
-    const first = body.read(1) as Buffer | null
-    if (!first) {
-      output.end()
-      return
-    }
-    body.unshift(first)
-    const decoder =
-      coding === 'br'
-        ? createBrotliDecompress()
-        : coding.endsWith('deflate') && (first[0]! & 0x0f) !== 8
-          ? createInflateRaw()
-          : createUnzip()
-    pipeline(body, decoder, output, () => {})
+  // Wait for the upload to read before allocating a decoder. Servers send
+  // deflate with or without a zlib header, so peek at the first byte.
+  const output = byteBatcher(() => {
+    source.once('readable', () => {
+      if (output.destroyed) return
+      const first = source.read(1) as Buffer | null
+      if (!first) {
+        output.end()
+        return
+      }
+      source.unshift(first)
+      const decoder =
+        coding === 'br'
+          ? createBrotliDecompress()
+          : coding.endsWith('deflate') && (first[0]! & 0x0f) !== 8
+            ? createInflateRaw()
+            : createUnzip()
+      source.off('error', forwardError)
+      pipeline(source, byteBatcher(), decoder, output, () => {})
+    })
   })
+  // Until pipeline takes over, handle errors and cancellation here too.
+  const forwardError = (error: Error) => output.destroy(error)
+  source.once('error', forwardError)
+  output.once('close', () => source.destroy())
   return output
 }
 
@@ -135,7 +159,16 @@ getPatcher().patch('fetch', async (url: unknown, options: unknown) => {
     headers,
     size: MAX_WEBDAV_RESPONSE_BYTES,
   })
-  if (response.ok && requestOptions.method?.toUpperCase() === 'PROPFIND') {
+  if (requestOptions.method?.toUpperCase() === 'PROPFIND') {
+    // The SDK treats any status below 400 as a listing, even a redirect
+    // without a destination. Only pass on a validated success body.
+    if (!response.ok) {
+      ;(response.body as Readable | null)?.destroy()
+      throw Object.assign(new Error('WebDAV PROPFIND failed'), {
+        status: response.status,
+        response,
+      })
+    }
     // response.text() keeps every chunk until the listing is complete.
     const bodyOptions = {
       size: MAX_WEBDAV_RESPONSE_BYTES,

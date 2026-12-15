@@ -71,13 +71,13 @@ test('a WebDAV download batches small chunks and stops reading while idle', asyn
 
 const providerUserSession = { webdavUrl: 'https://files.example/s/TOKEN' }
 
-function download(body: Readable) {
+function download(body: Readable, coding?: string) {
   const provider = new WebdavProvider({ allowLocalUrls: false })
   const client = provider.getClient({ providerUserSession })
   vi.spyOn(client, 'stat').mockResolvedValue({ size: 5 } as never)
   vi.spyOn(provider, 'getClient').mockReturnValue(client)
   vi.spyOn(requests, 'openProtectedStream').mockResolvedValue({
-    response: { statusCode: 200, headers: {} },
+    response: { statusCode: 200, headers: { 'content-encoding': coding } },
     stream: body,
   } as never)
   return provider.download({ id: 'my file', providerUserSession } as never)
@@ -155,4 +155,75 @@ test('drops share headers when the download moves to a different origin', async 
   } as never)
   expect((await buffer(stream)).toString()).toBe('hello')
   cdn.done()
+})
+
+test('rejects a final redirect instead of reading it as a listing', async () => {
+  nock('https://files.example')
+    .intercept('/', 'PROPFIND')
+    .reply(302, '<multistatus/>')
+  const provider = new WebdavProvider({ allowLocalUrls: false })
+  await expect(
+    provider.list({
+      providerUserSession: { webdavUrl: 'https://files.example/' },
+    } as never),
+  ).rejects.toMatchObject({ statusCode: 302 })
+})
+
+test('permits long comments and attributes across XML input blocks', () => {
+  const text = 'x'.repeat(70 * 1024)
+  expect(() =>
+    validateResponseXml(`<a name="${text}"><!--${text}--></a>`),
+  ).not.toThrow()
+})
+
+test.each([
+  ['TLS_AES_256_GCM_SHA384', 'TLS_AES_256_GCM_SHA384'],
+  ['ECDHE-RSA-AES128-GCM-SHA256', 'ECDHE-RSA-AES128-GCM-SHA256:!kDHE'],
+])('respects a caller selecting %s', (ciphers, expected) => {
+  using connect = vi
+    .spyOn(HttpsAgent.prototype, 'createConnection')
+    .mockImplementation(() => new PassThrough())
+  const Agent = requests.getProtectedHttpAgent({
+    protocol: 'https',
+    allowLocalIPs: false,
+  })
+  const options = { host: 'files.example', ciphers }
+  new Agent().createConnection(options)
+  const actual = connect.mock.calls[0]?.[0]?.ciphers
+  expect(actual).toBe(expected)
+  expect(() => createSecureContext({ ciphers: actual })).not.toThrow()
+})
+
+test('waits for the consumer before starting a compressed download', async () => {
+  const source = Readable.from([gzipSync('hello')])
+  const { stream } = await download(source, 'gzip')
+  await new Promise((resolve) => setImmediate(resolve))
+  expect(source.readableDidRead).toBe(false)
+  expect((await buffer(stream)).toString()).toBe('hello')
+})
+
+test('makes progress visible even when the source has only a partial block', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const source = new PassThrough()
+  const { stream } = await download(source)
+  try {
+    stream.read(1024)
+    source.write('abc')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(stream.readableLength).toBe(3)
+    source.end('def')
+    expect((await buffer(stream)).toString()).toBe('abcdef')
+  } finally {
+    stream.destroy()
+    vi.useRealTimers()
+  }
+})
+
+test('cancelling before the first read closes the compressed source', async () => {
+  const source = new PassThrough()
+  const { stream } = await download(source, 'br')
+  const closed = once(source, 'close')
+  stream.destroy()
+  await closed
+  expect(source.destroyed).toBe(true)
 })

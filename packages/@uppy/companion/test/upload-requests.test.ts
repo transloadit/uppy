@@ -119,3 +119,12 @@ test('a size counter handles errors even if the request never reads its body', a
   expect(() => counter!.emit('error', new Error('body failed'))).not.toThrow()
   counter?.destroy()
 })
+
+test('compares IPv6 literals by address when a Location uses long form', async () => {
+  const { sent, result } = upload(
+    'https://[2001:0db8:0:0::1]/files/1',
+    'https://[2001:db8::1]/files/',
+  )
+  await expect(result).resolves.toMatchObject({ url: expect.any(String) })
+  expect(sent).toEqual(['POST', 'PATCH'])
+})

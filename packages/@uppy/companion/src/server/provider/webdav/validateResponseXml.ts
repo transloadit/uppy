@@ -12,7 +12,10 @@ import sax from 'sax'
  * <response>.
  */
 export function validateResponseXml(xml: string): void {
-  const xmlParser = sax.parser(true)
+  // With position tracking, sax also checks its 64 KiB token limit at
+  // write boundaries. Listings already have a byte cap and valid comments
+  // and attributes may span many writes.
+  const xmlParser = sax.parser(true, { position: false })
   let depth = 0
   let elements = 0
   let elementAttributes = 0

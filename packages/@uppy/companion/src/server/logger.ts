@@ -64,6 +64,19 @@ function maskMessage(msg: string): string {
   return out
 }
 
+// An unfinished OSC string makes the terminal matcher look for its end
+// from every opener. Drop it once, including any title or link cut in half.
+function beforeIncompleteOSC(input: string): string {
+  if (!input.includes('\x1b]')) return input
+  const lastEnd = Math.max(
+    input.lastIndexOf('\x07'),
+    input.lastIndexOf('\x1b\\'),
+    input.lastIndexOf('\x9c'),
+  )
+  const open = input.indexOf('\x1b]', lastEnd + 1)
+  return open === -1 ? input : input.slice(0, open)
+}
+
 /**
  * Keep logged data from driving the terminal: drop its escape sequences
  * (colour codes, which could hide the records that follow, or OSC 52, which
@@ -71,7 +84,7 @@ function maskMessage(msg: string): string {
  * aside). The logger's own colours are applied outside this.
  */
 function escapeControls(text: string): string {
-  return stripVTControlCharacters(text).replace(
+  return text.replace(
     /[^\P{Cc}\t]/gu,
     (character) =>
       `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
@@ -138,30 +151,31 @@ function writeLog(params: Parameters<typeof log>[0]): void {
   const msgString = msgToString()
   // Bound the input to the terminal escape matcher, including the prefix.
   // Strip before masking so an escape inside a secret cannot split the match.
-  const input = msgString.slice(0, MAX_LOG_MESSAGE_LENGTH)
-  const clean = stripVTControlCharacters(input.replaceAll('\r', ''))
-  const maskedFull = maskMessage(clean)
+  const raw = msgString.slice(0, MAX_LOG_MESSAGE_LENGTH)
+  const joined = raw.replaceAll('\r', '')
+  const input = beforeIncompleteOSC(joined)
+  const cut = msgString.length - raw.length + (joined.length - input.length)
+  const maskedFull = maskMessage(stripVTControlCharacters(input))
   // A cut through a secret leaves a prefix that maskMessage cannot match.
   // Keep that much of a partial message out of the log too.
   const length =
-    msgString.length > input.length
+    cut > 0
       ? Math.max(
           0,
           Math.min(MAX_LOG_MESSAGE_LENGTH, maskedFull.length - longestMaskable),
         )
       : MAX_LOG_MESSAGE_LENGTH
-  const omitted =
-    msgString.length - input.length + Math.max(0, maskedFull.length - length)
+  const omitted = cut + Math.max(0, maskedFull.length - length)
   const masked =
     omitted > 0
       ? `${maskedFull.slice(0, length)}… [truncated ${omitted} chars]`
       : maskedFull
+  const prefixText = `${processName}: ${time} [${level}] ${traceId}${whitespace}${tag}`
   const prefix = styleText(
     color,
     escapeControls(
-      `${processName}: ${time} [${level}] ${traceId}${whitespace}${tag}`.slice(
-        0,
-        MAX_LOG_MESSAGE_LENGTH,
+      stripVTControlCharacters(
+        beforeIncompleteOSC(prefixText.slice(0, MAX_LOG_MESSAGE_LENGTH)),
       ),
     ),
   )

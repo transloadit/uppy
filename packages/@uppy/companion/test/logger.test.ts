@@ -250,3 +250,20 @@ describe('logging partial messages', () => {
     expect(logged).toHaveBeenCalled()
   })
 })
+
+test('drops a partial terminal title before masking a truncated message', () => {
+  logger.setMaskables(maskables)
+  using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+  const title = `\u001b]0;${'x'.repeat(MAX_LOG_MESSAGE_LENGTH)}\u0007`
+  logger.warn(`ToBe${title}Masked1`, `tag${title}`)
+  const [prefix, text] = logged.mock.calls[0]!
+  expect(text).toContain('[truncated')
+  expect(text).not.toContain('ToBe')
+  expect(prefix).not.toContain('xxxx')
+})
+
+test('checks for incomplete terminal titles after joining carriage returns', () => {
+  using logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+  logger.info('message\x1b\r]0;unfinished title')
+  expect(logged.mock.calls.flat().join('')).not.toContain('title')
+})

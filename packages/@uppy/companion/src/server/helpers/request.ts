@@ -8,7 +8,7 @@ import { Resolver } from 'node:dns/promises'
 import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
-import { DEFAULT_CIPHERS } from 'node:tls'
+import tls from 'node:tls'
 
 import * as contentDisposition from 'content-disposition'
 import got from 'got'
@@ -229,7 +229,7 @@ function getProtectedHttpAgent({
   if (protocol.startsWith('https')) {
     return class HttpsAgent extends https.Agent {
       override createConnection(
-        options: http.ClientRequestArgs,
+        options: https.RequestOptions,
         callback?: (err: Error | null, stream: Duplex) => void,
       ): Duplex | null | undefined {
         if (!allowLocalIPs && shouldBlockHost(options.host)) {
@@ -237,11 +237,16 @@ function getProtectedHttpAgent({
           callback?.(new Error(FORBIDDEN_IP_ADDRESS), socket)
           return socket
         }
-        // Keep Node's cipher preferences without server-selected DH groups.
+        // Node configures TLS 1.3 suites separately. A list containing only
+        // those suites must not acquire an empty TLS 1.2 cipher selection.
+        const ciphers = options.ciphers || tls.DEFAULT_CIPHERS
+        const hasLegacyCiphers = ciphers
+          .split(':')
+          .some((name) => name !== '' && !/^!?TLS_/.test(name))
         const connection = {
           ...options,
           ...connectionOptions,
-          ciphers: `${DEFAULT_CIPHERS}:!kDHE`,
+          ciphers: hasLegacyCiphers ? `${ciphers}:!kDHE` : ciphers,
         }
         return super.createConnection(connection, callback)
       }
