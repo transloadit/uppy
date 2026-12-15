@@ -284,3 +284,41 @@ test('keeps a WebDAV login challenge available to the SDK', async () => {
   await expect(client.getDirectoryContents('/')).resolves.toEqual([])
   server.done()
 })
+
+test('reports a compressed source that failed before handoff', async () => {
+  const source = new PassThrough()
+  const failed = once(source, 'error')
+  source.destroy(new Error('download interrupted'))
+  await failed
+  await expect(download(source, 'gzip')).rejects.toThrow('download interrupted')
+})
+
+test('an early close ends a compressed download waiting for its first byte', async () => {
+  const source = new PassThrough()
+  const { stream } = await download(source, 'gzip')
+  stream.on('error', () => {})
+  try {
+    stream.read(1)
+    const closed = once(source, 'close')
+    source.destroy()
+    await closed
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(stream.errored).toBeInstanceOf(Error)
+  } finally {
+    stream.destroy()
+  }
+})
+
+test('other WebDAV clients retain the URL and body of a failed listing', async () => {
+  const client = createClient('https://dav.example')
+  const body = '<d:error xmlns:d="DAV:"><d:lock-token-submitted/></d:error>'
+  nock('https://dav.example').intercept('/', 'PROPFIND').reply(423, body)
+  const { response } = await client
+    .getDirectoryContents('/', {
+      signal: AbortSignal.timeout(10000),
+    })
+    .catch((error) => error)
+  expect(response.status).toBe(423)
+  expect(response.url).toBe('https://dav.example/')
+  expect(await response.text()).toBe(body)
+})

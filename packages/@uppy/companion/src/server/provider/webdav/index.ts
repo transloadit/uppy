@@ -13,7 +13,7 @@ import type {
   ProviderSimpleAuthOptions,
 } from '../Provider.js'
 
-import { pipeline, Transform } from 'node:stream'
+import { finished, pipeline, Transform } from 'node:stream'
 import {
   createBrotliDecompress,
   createInflateRaw,
@@ -118,6 +118,11 @@ function batchBytes(source: Readable, coding?: string): Readable {
     return pipeline(source, byteBatcher(), () => {})
   }
 
+  // The response can fail between receiving its headers and this handoff.
+  if (source.errored || source.destroyed) {
+    throw source.errored ?? new Error('WebDAV download closed before reading')
+  }
+
   // Wait for the upload to read before allocating a decoder. Servers send
   // deflate with or without a zlib header, so peek at the first byte.
   const output = byteBatcher(() => {
@@ -135,15 +140,31 @@ function batchBytes(source: Readable, coding?: string): Readable {
           : coding.endsWith('deflate') && (first[0]! & 0x0f) !== 8
             ? createInflateRaw()
             : createUnzip()
-      source.off('error', forwardError)
+      stopWaiting()
       pipeline(source, byteBatcher(), decoder, output, () => {})
     })
   })
-  // Until pipeline takes over, handle errors and cancellation here too.
-  const forwardError = (error: Error) => output.destroy(error)
-  source.once('error', forwardError)
-  output.once('close', () => source.destroy())
+  // Until pipeline takes over, watch for both errors and premature closes.
+  const stopWaiting = finished(source, { writable: false }, (error) => {
+    if (error) output.destroy(error)
+    else output.end()
+  })
+  // The consumer may still be awaiting the download when the source fails.
+  output.on('error', () => {})
+  output.once('close', () => {
+    stopWaiting()
+    source.destroy()
+  })
   return output
+}
+
+// The fetch hook is shared with every user of this SDK. The SDK forwards
+// our deadline signal unchanged, so only discard failed listings we own.
+const listingSignals = new WeakSet<NonNullable<RequestInit['signal']>>()
+function listingDeadline(timeout: number): AbortSignal {
+  const signal = AbortSignal.timeout(timeout)
+  listingSignals.add(signal)
+  return signal
 }
 
 getPatcher().patch('fetch', async (url: unknown, options: unknown) => {
@@ -163,15 +184,13 @@ getPatcher().patch('fetch', async (url: unknown, options: unknown) => {
     // The SDK treats any status below 400 as a listing, even a redirect
     // without a destination. Only pass on a validated success body.
     if (!response.ok) {
-      ;(response.body as Readable | null)?.destroy()
-      // The SDK handles authentication challenges from the headers.
-      if (response.status >= 400) {
-        return new Response(null, {
-          status: response.status,
-          statusText: response.statusText,
-          headers: response.headers,
-        })
+      if (
+        !requestOptions.signal ||
+        !listingSignals.has(requestOptions.signal)
+      ) {
+        return response
       }
+      ;(response.body as Readable | null)?.destroy()
       throw Object.assign(new Error('WebDAV PROPFIND failed'), {
         status: response.status,
         response,
@@ -343,7 +362,7 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
 
     try {
       // One deadline for every attempt, so a fallback can't extend it.
-      const signal = AbortSignal.timeout(this.requestTimeoutMs)
+      const signal = listingDeadline(this.requestTimeoutMs)
       // call the list operation as a way to validate the url
       const tryListing = async (providerUserSession: WebdavUserSession) => {
         const client = await this.getClient({ providerUserSession })
@@ -457,7 +476,7 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
         (typeof query?.['directory'] === 'string'
           ? query?.['directory']
           : undefined) || '/',
-        { signal: AbortSignal.timeout(this.requestTimeoutMs) },
+        { signal: listingDeadline(this.requestTimeoutMs) },
       )
 
       for (const item of dir) {
@@ -511,7 +530,7 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
       async () => {
         const client = await this.getClient({ providerUserSession })
         const statResult = await client.stat(id, {
-          signal: AbortSignal.timeout(this.requestTimeoutMs),
+          signal: listingDeadline(this.requestTimeoutMs),
         })
         const stat = 'data' in statResult ? statResult.data : statResult
         // Read directly from the protected HTTP stream. node-fetch inserts a
