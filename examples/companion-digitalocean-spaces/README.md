@@ -4,7 +4,7 @@ This example uses Uppy to upload files to a
 [DigitalOcean Space](https://digitaloceanspaces.com/). DigitalOcean Spaces has
 an identical API to S3, so we can use the
 [AwsS3](https://uppy.io/docs/aws-s3) plugin. We use @uppy/companion
-with a [custom `endpoint` configuration](./server.ts#L56) that points to
+with a [custom `endpoint` configuration](./server.ts) that points to
 DigitalOcean.
 
 `npm start` runs one Express server on port 3452 that mounts Companion under
@@ -14,8 +14,8 @@ DigitalOcean.
 
 Copy `.env.example` to `.env` in this folder and set `COMPANION_AWS_KEY`,
 `COMPANION_AWS_SECRET`, `COMPANION_AWS_REGION` (a DigitalOcean region name,
-e.g. `nyc3`) and `COMPANION_AWS_BUCKET` (the name of your Space). The server
-exits if there is no `.env` file or one of these is missing.
+e.g. `nyc3`) and `COMPANION_AWS_BUCKET` (the name of your Space). You can also
+set these variables in the environment before starting the server.
 
 To setup the CORS settings of your Spaces bucket in accordance with
 [the plugin docs](https://uppy.io/docs/aws-s3/#setting-up-your-s3-bucket),

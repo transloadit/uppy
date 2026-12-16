@@ -3,17 +3,12 @@
 <img src="https://uppy.io/img/logo.svg" width="120" alt="Uppy logo: a smiling puppy above a pink upwards arrow" align="right">
 
 [![npm version](https://img.shields.io/npm/v/@uppy/status-bar.svg?style=flat-square)](https://www.npmjs.com/package/@uppy/status-bar)
-![CI status for Uppy tests](https://github.com/transloadit/uppy/workflows/CI/badge.svg)
-![CI status for Companion tests](https://github.com/transloadit/uppy/workflows/Companion/badge.svg)
-![CI status for browser tests](https://github.com/transloadit/uppy/workflows/End-to-end%20tests/badge.svg)
 
-The status-bar shows upload progress and speed, ETAs, pre- and post-processing
-information, and allows users to control (pause/resume/cancel) the upload. Best
-used together with a basic file source plugin, such as
-[@uppy/file-input](https://uppy.io/docs/file-input) or
-[@uppy/drag-drop](https://uppy.io/docs/drag-drop), or a custom implementation.
-It’s also included in the [@uppy/dashboard](https://uppy.io/docs/dashboard)
-plugin.
+The Status Bar plugin shows upload progress and speed, ETAs, pre- and
+post-processing information, and lets users pause, resume, or cancel uploads.
+Use it together with a minimal file source such as
+[`@uppy/drag-drop`](https://uppy.io/docs/drag-drop/) or your own UI. It is also
+built into [`@uppy/dashboard`](https://uppy.io/docs/dashboard/).
 
 Uppy is being developed by the folks at [Transloadit](https://transloadit.com),
 a versatile file encoding service.
@@ -24,11 +19,13 @@ a versatile file encoding service.
 import Uppy from '@uppy/core'
 import StatusBar from '@uppy/status-bar'
 
-const uppy = new Uppy()
-uppy.use(StatusBar, {
-  target: 'body',
+import '@uppy/core/css/style.min.css'
+import '@uppy/status-bar/css/style.min.css'
+
+const uppy = new Uppy().use(StatusBar, {
+  target: '#status-bar',
   hideUploadButton: false,
-  showProgressDetails: false,
+  showProgressDetails: true,
   hideAfterFinish: true,
 })
 ```
@@ -36,18 +33,17 @@ uppy.use(StatusBar, {
 ## Installation
 
 ```bash
-$ npm install @uppy/status-bar
+npm install @uppy/core @uppy/status-bar
 ```
 
-Alternatively, you can also use this plugin in a pre-built bundle from
-Transloadit’s CDN: Smart CDN. In that case `Uppy` will attach itself to the
-global `window.Uppy` object. See the
-[main Uppy documentation](https://uppy.io/docs/#Installation) for instructions.
+You can also import `StatusBar` from the pre-built ESM CDN bundle
+(`uppy.min.mjs`). See the [quick start](https://uppy.io/docs/quick-start/) for
+instructions.
 
 ## Documentation
 
 Documentation for this plugin can be found on the
-[Uppy website](https://uppy.io/docs/status-bar).
+[Uppy website](https://uppy.io/docs/status-bar/).
 
 ## License
 

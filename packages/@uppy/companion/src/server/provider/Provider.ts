@@ -83,6 +83,8 @@ export interface ProviderDownloadOptions<US = unknown> {
 export interface ProviderDownloadResponse {
   stream: Readable
   size: number | undefined
+  /** The provider confirmed that a zero size means an empty file. */
+  emptyFile?: boolean
 }
 
 export interface ProviderThumbnailOptions<US = unknown> {

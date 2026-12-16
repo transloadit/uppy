@@ -1,5 +1,57 @@
 # @uppy/core
 
+## 6.4.0
+
+### Minor Changes
+
+- 20d0e51: Expose the Preact automatic runtime.
+
+### Patch Changes
+
+- b2bb6f5: Ignore a Companion `i-am` header that isn't an absolute HTTP(S) URL without credentials, since it becomes the base URL of the OAuth popup.
+- 4567a78: Return 400 instead of 500 when `/webdav/simple-auth` gets a body without a `form` object, or a WebDAV URL that is missing, blank, not an `http(s)` URL, or one Companion can't build a WebDAV client from (such as one with a bad percent escape), and don't log it as a provider failure. A bad URL is reported with the new `WEBDAV_INVALID_URL` code, which Uppy shows with the translatable `webdavInvalidUrl` string ("Enter a valid WebDAV URL") instead of a raw server message.
+- 43f9fb2: When the WebDAV server rejects a login (401), for example a wrong share password, Companion now reports it with the new `WEBDAV_LOGIN_FAILED` code, which Uppy shows with the translatable `webdavLoginFailed` string ("The WebDAV server rejected the login. Check the URL and password"). Before, Companion answered 401, which Uppy treats as "not logged in" and handles by showing the login form again without any message.
+- 449bf71: Fix `uppy.upload()` rejecting with `TypeError: Cannot read properties of undefined (reading 'error')` when `uppy.clear()` is called while an upload is running, including from a `postprocess-complete` listener. `clear()` now also drops the running uploads from state. It still doesn't emit `file-removed` or stop requests that are already running; call `uppy.cancelAll()` first for that.
+- 13a9ad8: Fix the status bar showing "Uploading" forever after `uppy.retryUpload()` retried one file while another file was still failed. Starting the retry cleared the global `error` state, and nothing set it again, so the status bar lost its error state and Retry button. When the last running upload ends and a file still has a failed upload, core now sets the global `error` again. Files that are only missing required metadata don't count.
+- 808cc50: Done no longer imports a file twice when a checked folder is listed again and its children were already loaded. Toolbar actions in a provider panel are disabled while a folder is loading.
+- d8c883e: Fix files coming back after `onBeforeFileAdded` removes them. Calling `uppy.removeFile()` (or changing a file with `setFileState()`) inside the hook was undone when the new file was added (with `addFiles()`, also when the hook then threw a `RestrictionError`), so replacing a file with `restrictions.maxNumberOfFiles: 1` left both files in state.
+- 84b74bc: Pick the plural form of a string by the rules of the locale it came from. A string that falls back to English (because the active locale doesn't translate it yet) now uses English plural rules, in Uppy and in its plugins, so a Chinese or Russian locale no longer shows "2 file". A custom string with fewer plural forms than its locale's rule asks for uses its last form instead of showing nothing.
+- b2198a0: Fix a retried file being reported as successful by its original upload while the retry was still running. Retrying a file now moves it out of any upload that is still running, so only the retry reports it.
+- 84b74bc: Make the "Not adding N files because they already exist" notification from provider views translatable, with the new pluralized `filesAlreadyExist` string.
+- 84b74bc: Show network errors with the new translatable `networkError` string instead of the fixed English message from `NetworkError`: in the "Failed to upload" notification, in the file's error, and after "Could not create Assembly" in `@uppy/transloadit`, where the plugin's own `locale` option applies. A message you changed yourself (for example in a Tus `onError` callback) is shown as it is. The original error is still logged.
+- 84b74bc: Show Google Drive's "Shared with me" folder with the new translatable `sharedWithMe` string instead of the English name Companion sends. Only the displayed name changes: upload paths (`relativePath`) still use Companion's name.
+- 0ada2c6: Fix the Dashboard crashing with "Partial tree not complete" when a Dropbox search
+  matched items that aren't mounted in the user's Dropbox (e.g. shared folders that
+  weren't added), which have no path. Companion now leaves such items out, since they
+  can't be browsed or addressed by path, instead of sending the request path
+  `undefined`. The search view also now uses the ids it gave the results in its tree,
+  so such a request path from an older Companion no longer breaks rendering.
+- dba59ab: Aborting a request's signal after the request finished no longer resets its status to 0. With parallel S3 parts, a failed Companion request then reports its real status (e.g. 400) instead of 0, because the other parts' abort no longer reaches it.
+- 7d7e72c: Google Picker: when the picked files can't be added, show "Failed to add files" instead of the raw `failedToAddFiles` key. The string only existed in @uppy/status-bar's locale, so it was missing unless the full `@uppy/locales` language pack was loaded. It is now part of @uppy/core's locale.
+- 19b260b: Prevent concurrent Google Picker opening requests: overlapping `show()` calls now share one request. A request started before the controller is reset (for example on unmount, or React StrictMode's double mount) no longer opens a picker or an auth popup, saves a stale access token, or changes the loading state of the next request. If reading the stored access token fails, the next request reads it again instead of failing with the same error until the picker is remounted.
+- 294fd47: Replace the `namespace-emitter` dependency with an equivalent event emitter inside `@uppy/core`. `on`, `once`, `off` and `emit` work as before, including `on('*')` and namespace listeners (a `dashboard` listener also receives `dashboard:modal-closed`), with four fixes: `off(event, fn)` now also removes a listener added with `once(event, fn)`; `*` listeners receive namespaced events regardless of the order in which listeners were added; `emit('*')` calls `*` listeners once instead of twice; and names such as `constructor` can be used as event names.
+- 22fa75c: Make `addFiles()` linear instead of quadratic in the number of files. Adding 16k files took ~12s and now takes ~0.1s.
+- c52f0c2: Say when connecting to a provider fails, and let it be retried.
+  
+  - A failed login now shows the connect screen again, so the user can retry. Before, when S3 auto-connected and Companion could not be reached, the plugin showed an empty folder with no way to connect.
+  - S3 and Transloadit Storage: a `getGrant()` that rejects now shows "Connection with Companion failed", like a failed request, instead of only being logged. Its message is not shown; a `UserFacingApiError` it throws is still shown as is.
+  - An OAuth login that cannot reach Companion for its pre-auth token (with `companionKeysParams`) now shows "Connection with Companion failed" instead of only being logged.
+  - An OAuth login that fails for any reason other than the user closing the login window (the callback socket closes, Companion reports an error, no token comes back) now shows "Connection with Companion failed" instead of "Authentication aborted".
+- 2a383b6: Fix two provider search bugs and an ordering bug in provider folders.
+  
+  - A search result whose path has no segments (such as `/`) no longer crashes the Dashboard with "Partial tree not complete".
+  - Search results that share a path (older Companion versions sent `undefined` for some Dropbox items) are now listed as one entry instead of repeating the first one.
+  - A file or folder that a search or an S3 deep link added to a folder before that folder listed it now stays below the loaded items while you scroll, until the page that contains it loads, instead of sitting between the first and second page.
+- 3ca841b: `useRemoteSource` accepts an `onClose` option. `cancel` clears the selection and calls `onClose`. `done` calls `onClose` after it adds the files. When restrictions or `onBeforeFileAdded` reject every selected file, the picker stays open with the selection kept. A `done` that finishes after the consumer unmounted does not call `onClose`. The hook state also updates its `error` when files are added to or removed from Uppy, or when `uppy.setOptions()` changes restrictions or the locale, and upload progress no longer recomputes it. React no longer reopens the root folder when `onClose` is an inline function.
+  
+  `ProviderView#donePicking()` now resolves with whether the files were added, and `SearchProviderView#donePicking()` (Unsplash) returns it. When every selected file is rejected, the selection is kept instead of cleared, and the "Added N files" message only counts files that were added. Done no longer adds files when it is aborted while it still lists folders: by cancelling the selection, closing the Dashboard panel, or cancelling all uploads.
+  
+  `Thumbnail` no longer revokes the `preview` URL of remote files, which belongs to the caller.
+- 4c7fed6: S3: opening a granted deep folder such as `tenant/photos/2026/` now lists only that folder instead of the root and every folder above it. Empty or missing folders are still checked against their parent's listing, so a stale link still stops at the nearest existing folder. A path outside the grant shows the root.
+  
+  Remote providers: a folder that was added to the tree before its parent was listed (for its breadcrumbs or as a search result) now appears in the parent's listing order once the parent is opened, and no longer appears twice when it is on a later page.
+- 1f3e4c3: Fix a type error with `@uppy/transloadit`: its narrower `restored` event type conflicted with the one in `@uppy/core`. TypeScript 7 always reports it, and TypeScript 6 does when `skipLibCheck` is off.
+
 ## 6.3.2
 
 ### Patch Changes

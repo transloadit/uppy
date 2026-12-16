@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 
 import MDXComponents from '@theme-original/MDXComponents'
 
+import OptionsToc from './OptionsToc'
+
 /**
  * GitHub-flavoured task lists (`- [x] done`) render as bare disabled
  * checkboxes with no label of any kind, so a screen reader reaches an unnamed
@@ -30,4 +32,5 @@ function MDXInput(props: React.ComponentProps<'input'>): ReactNode {
 export default {
   ...MDXComponents,
   input: MDXInput,
+  OptionsToc,
 }

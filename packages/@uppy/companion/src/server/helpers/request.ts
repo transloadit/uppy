@@ -1,13 +1,14 @@
 import type { LookupFunction } from 'node:net'
 import type { Duplex } from 'node:stream'
 
-import type { Response } from 'got'
+import type { RequestFunction, Response } from 'got'
 
 import dns from 'node:dns'
 import { Resolver } from 'node:dns/promises'
 import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
+import tls from 'node:tls'
 
 import * as contentDisposition from 'content-disposition'
 import got from 'got'
@@ -15,6 +16,7 @@ import ipaddr from 'ipaddr.js'
 import validator from 'validator'
 
 import { isCompressed } from './content-encoding.js'
+import { hasEmptyQuery } from './utils.js'
 
 export const FORBIDDEN_IP_ADDRESS = 'Forbidden IP address'
 
@@ -29,10 +31,12 @@ const isDisallowedIP = (ipAddress: string): boolean =>
  *
  * @param url - The URL to validate.
  * @param allowLocalUrls - Whether to allow local addresses.
+ * @param maxLength - Optional URL length limit for signed redirects.
  */
 const validateURL = (
   url: string | null | undefined,
   allowLocalUrls: boolean,
+  maxLength?: number,
 ): boolean => {
   if (!url) {
     return false
@@ -42,6 +46,7 @@ const validateURL = (
     protocols: ['http', 'https'],
     require_protocol: true,
     require_tld: !allowLocalUrls,
+    ...(maxLength != null && { max_allowed_length: maxLength }),
   }
   if (!validator.isURL(url, validURLOpts)) {
     return false
@@ -218,13 +223,17 @@ function getProtectedHttpAgent({
     })
   }
 
+  // IncomingMessage inherits the socket's byte limit. Keep its queue small
+  // even when a server sends a separate buffer for every byte.
+  const connectionOptions = { lookup: dnsLookup, highWaterMark: 4096 }
+
   const shouldBlockHost = (host: string | null | undefined): host is string =>
     host != null && ipaddr.isValid(host) && isDisallowedIP(host)
 
   if (protocol.startsWith('https')) {
     return class HttpsAgent extends https.Agent {
       override createConnection(
-        options: http.ClientRequestArgs,
+        options: https.RequestOptions,
         callback?: (err: Error | null, stream: Duplex) => void,
       ): Duplex | null | undefined {
         if (!allowLocalIPs && shouldBlockHost(options.host)) {
@@ -232,10 +241,36 @@ function getProtectedHttpAgent({
           callback?.(new Error(FORBIDDEN_IP_ADDRESS), socket)
           return socket
         }
-        return super.createConnection(
-          { ...options, lookup: dnsLookup },
-          callback,
-        )
+        // Node configures TLS 1.3 suites separately. A list containing only
+        // those suites must not acquire an empty TLS 1.2 cipher selection.
+        const ciphers = options.ciphers || tls.DEFAULT_CIPHERS
+        const onlyTLS13 = ciphers
+          .split(':')
+          .every((name) => /^!?TLS_/.test(name))
+        const connection = {
+          ...options,
+          ...connectionOptions,
+          ciphers: onlyTLS13 ? ciphers : `${ciphers}:!kDHE`,
+        }
+        try {
+          return super.createConnection(connection, callback)
+        } catch (error) {
+          // OpenSSL rejects an empty legacy list during setup, before a
+          // socket opens. Retry only with TLS 1.3, keeping OpenSSL's full
+          // configuration so it still applies directives and rejects errors.
+          if (
+            onlyTLS13 ||
+            options.secureProtocol ||
+            (options.maxVersion ?? tls.DEFAULT_MAX_VERSION) !== 'TLSv1.3' ||
+            (error as NodeJS.ErrnoException).code !== 'ERR_SSL_NO_CIPHER_MATCH'
+          ) {
+            throw error
+          }
+          return super.createConnection(
+            { ...connection, ciphers, minVersion: 'TLSv1.3' },
+            callback,
+          )
+        }
       }
     }
   }
@@ -250,7 +285,10 @@ function getProtectedHttpAgent({
         callback?.(new Error(FORBIDDEN_IP_ADDRESS), socket)
         return socket
       }
-      return super.createConnection({ ...options, lookup: dnsLookup }, callback)
+      return super.createConnection(
+        { ...options, ...connectionOptions },
+        callback,
+      )
     }
   }
 }
@@ -288,6 +326,19 @@ function getProtectedGot({ allowLocalIPs }: { allowLocalIPs: boolean }) {
 
 export { getProtectedGot }
 
+// Preserve a trailing '?' on WebDAV requests, including redirect targets.
+// For every other URL, let got use its default request function.
+export const requestWithEmptyQuery: RequestFunction = (
+  url,
+  options,
+  callback,
+) => {
+  if (!hasEmptyQuery(url)) return undefined
+  const transport = url.protocol === 'https:' ? https : http
+  const target = { ...options, path: `${url.pathname}?` }
+  return transport.request(url, target, callback)
+}
+
 export const MAX_REDIRECTS = 10
 
 const CREDENTIAL_HEADERS = new Set(['authorization', 'cookie', 'host'])
@@ -316,6 +367,15 @@ export async function openProtectedStream(
   url: string,
   allowLocalIPs: boolean,
   options: Record<string, unknown> = {},
+  {
+    supportedEncodings = [],
+    allowEncodedNoContent = false,
+    maxRedirectLength,
+  }: {
+    supportedEncodings?: readonly string[]
+    allowEncodedNoContent?: boolean
+    maxRedirectLength?: number
+  } = {},
 ): Promise<{ stream: ReturnType<typeof got.stream>; response: Response }> {
   const protectedGot = getProtectedGot({ allowLocalIPs })
   let currentUrl = url
@@ -342,10 +402,13 @@ export async function openProtectedStream(
         reject(error)
       })
     })
+    const encoding = response.headers['content-encoding']?.toLowerCase() ?? ''
     if (
       response.statusCode >= 200 &&
       response.statusCode < 300 &&
-      isCompressed(response.headers['content-encoding'])
+      !(allowEncodedNoContent && [204, 205].includes(response.statusCode)) &&
+      isCompressed(encoding) &&
+      !supportedEncodings.includes(encoding)
     ) {
       stream.destroy()
       throw new Error('Encoded upstream responses are not supported')
@@ -355,8 +418,11 @@ export async function openProtectedStream(
     if (statusCode >= 300 && statusCode < 400 && location != null) {
       stream.destroy()
       if (hop >= MAX_REDIRECTS) throw new Error('Too many redirects')
+      if (maxRedirectLength != null && location.length > maxRedirectLength) {
+        throw new Error('Redirected to an invalid URL')
+      }
       const nextUrl = new URL(location, currentUrl)
-      if (!validateURL(nextUrl.href, allowLocalIPs)) {
+      if (!validateURL(nextUrl.href, allowLocalIPs, maxRedirectLength)) {
         throw new Error('Redirected to an invalid URL')
       }
       if (nextUrl.origin !== new URL(currentUrl).origin) {

@@ -10,7 +10,7 @@ export default {
     storing: 'Storing…',
     storageNotConnected: 'Connect to Transloadit Storage before uploading',
     uploadFolderLoading:
-      'Wait for the folder to finish loading, then retry the upload',
+      'Wait for the folder to finish loading, then try again',
     uploadQueuedElsewhere:
       'Upload or remove the queued files first: they go to another folder',
   },

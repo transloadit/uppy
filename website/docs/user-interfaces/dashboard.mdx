@@ -167,16 +167,21 @@ file (`boolean`, default: `false`).
 Please make sure to return the `url` key (or the one set via
 `responseUrlFieldName`) from your server.
 
-#### `showProgressDetails`
+#### `hideProgressDetails`
 
-Show or hide progress details in the status bar (`boolean`, default: `false`).
+Hide detailed upload progress (remaining size and time) in the Status Bar
+(`boolean`, default: `false`).
 
-By default, progress in Status Bar is shown as a percentage. If you would like
-to also display remaining upload size and time, set this to `true`.
+By default (`false`), the Dashboard shows the percentage plus the remaining
+upload size and time. Set `hideProgressDetails: true` to show only the
+percentage.
 
-`showProgressDetails: false`: Uploading: 45%
+`hideProgressDetails: false`: Uploading: 45%・43 MB of 101 MB・8s left
 
-`showProgressDetails: true`: Uploading: 45%・43 MB of 101 MB・8s left
+`hideProgressDetails: true`: Uploading: 45%
+
+The standalone [`@uppy/status-bar`](/docs/status-bar) plugin uses
+`showProgressDetails` (default: `false`) instead.
 
 #### `hideUploadButton`
 

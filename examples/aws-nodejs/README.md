@@ -133,8 +133,8 @@ You may use existing AWS credentials or create a new user in the IAM page.
 
 ## Configure it
 
-Copy `.env.example` to `.env` in this folder and fill it in. `index.ts` loads
-`.env` from next to itself and exits if the file is missing.
+Copy `.env.example` to `.env` in this folder and fill it in, or set the
+environment variables before starting the server.
 
 ```sh
 COMPANION_AWS_BUCKET=MY-UPPY-BUCKET
