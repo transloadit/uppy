@@ -182,6 +182,9 @@ jobs:
             delete pkg.main
             delete pkg.types
             pkg.module = 'output.mjs'
+            // @lezer/lr 1.4.14 breaks the JSON parser of Parcel's @mischnic/json-sourcemap
+            // ("Undefined dialect json specified"). Drop this once fixed upstream.
+            pkg.overrides = { ...pkg.overrides, '@lezer/lr': '1.4.13' }
             require('node:fs').writeFileSync('./package.json', JSON.stringify(pkg));
           EOF
       - run: npm i --save-dev parcel@${{matrix.bundler-version}}

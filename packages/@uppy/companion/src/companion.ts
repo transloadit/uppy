@@ -21,7 +21,7 @@ import {
   getMaskableSecrets,
   validateConfig,
 } from './config/companion.js'
-import grantConfigFn from './config/grant.js'
+import grantConfigFn, { sanitizeGrantDynamic } from './config/grant.js'
 import { sendLoginFailed } from './server/controllers/callback.js'
 import googlePicker from './server/controllers/googlePicker.js'
 import * as controllers from './server/controllers/index.js'
@@ -110,14 +110,11 @@ export function app(optionsArg: CompanionInitOptions): {
 
   providerManager.addProviderOptions(options, grantConfig, getOauthProvider)
 
+  // Before Grant copies the config: `state` and `nonce` stay Grant's own.
   for (const [provider, config] of Object.entries(grantConfig)) {
-    // Grant takes `true` too, but /connect then accepts only `state`.
-    if ((config?.dynamic as unknown) === true) {
-      logger.warn(
-        `Grant config of provider ${provider} sets \`dynamic: true\`: list the dynamic fields to accept instead, as Companion only accepts \`state\` for it`,
-        'startup.grant.dynamic',
-      )
-    }
+    grantConfig[provider] = sanitizeGrantDynamic(provider, config, (message) =>
+      logger.warn(message, 'startup.grant.dynamic'),
+    )
   }
 
   // mask provider secrets from log messages
@@ -199,13 +196,10 @@ export function app(optionsArg: CompanionInitOptions): {
       parameterLimit: 32,
     }),
     guardGrantInput(
-      (provider) => {
-        if (!Object.hasOwn(grantConfig, provider) || provider === 'defaults')
-          return undefined
-        const dynamic = grantConfig[provider]?.dynamic
-        // Grant also takes `true`, allowing any field: allow only `state` then.
-        return Array.isArray(dynamic) ? dynamic : []
-      },
+      (provider) =>
+        Object.hasOwn(grantConfig, provider) && provider !== 'defaults'
+          ? (grantConfig[provider]?.dynamic ?? [])
+          : undefined,
       (req, res, status) => sendLoginFailed(req, res, options, status),
     ),
     // before the credentials middleware, which fetches provider keys

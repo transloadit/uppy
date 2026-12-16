@@ -216,6 +216,24 @@ describe('OAuth request boundaries', () => {
     })
   })
 
+  test('a rejected callback after send-token does not undo the delivered login', async () => {
+    const agent = request.agent(embedded())
+    const authCallbackToken = randomUUID()
+    await agent
+      .post(`/seed/${encodeURIComponent(tenantA)}`)
+      .query({ authCallbackToken })
+      .expect(200)
+    const callback = await agent.get('/dropbox/callback').expect(302)
+    const location = new URL(callback.get('location') ?? '')
+    const uppyAuthToken = location.searchParams.get('uppyAuthToken')
+    await agent.get(`${location.pathname}${location.search}`).expect(200)
+    // e.g. the user reloads the provider's callback URL
+    await agent.get('/connect/dropbox/callback').expect(400)
+    expect(await retainedCallback(authCallbackToken)).toEqual({
+      token: uppyAuthToken,
+    })
+  })
+
   test('still answers 400 to a rejected callback when the session state is not ours', async () => {
     const agent = request.agent(embedded())
     // Grant stores a `state` given to /connect in the session as is
@@ -292,7 +310,9 @@ describe('OAuth request boundaries', () => {
     const location = new URL(callback.get('location') ?? '')
     const uppyAuthToken = location.searchParams.get('uppyAuthToken') ?? ''
     expect(uppyAuthToken).not.toBe('')
-    const response = await agent.get(`${location.pathname}${location.search}`)
+    const response = await agent
+      .get(`${location.pathname}${location.search}`)
+      .expect(403)
     expect(response.text).not.toContain(uppyAuthToken)
     expect(messages).toEqual([{ error: true }])
     expect(await retainedCallback(authCallbackToken)).toEqual({
@@ -356,24 +376,127 @@ describe('OAuth request boundaries', () => {
       .expect(204)
   })
 
-  test('connects a custom provider whose Grant config has `dynamic: true`', async () => {
+  // Grant also accepts these, as a plain JS config may pass them
+  const legacyConfig = (config: Record<string, unknown>) =>
+    ({
+      oauth: 2,
+      authorize_url: 'http://auth.test/authorize',
+      access_url: 'http://auth.test/token',
+      key: 'key',
+      secret: 'secret',
+      ...config,
+    }) as never
+
+  test.each([
+    ['`dynamic: true`', { dynamic: true }, '/connect/legacy'],
+    [
+      '`state` in `dynamic`',
+      { dynamic: ['state', 'nonce'] },
+      '/connect/legacy',
+    ],
+    [
+      '`dynamic: true` in an override',
+      { overrides: { tenant: { dynamic: true } } },
+      '/connect/legacy/tenant',
+    ],
+    [
+      '`dynamic: true` in overrides given as a list',
+      { overrides: [{ dynamic: true }] },
+      '/connect/legacy/0',
+    ],
+  ])(
+    'keeps its own CSRF state for a custom provider with %s',
+    async (_name, config, connectPath) => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const app = embedded({
+        customProviders: {
+          legacy: { module: LegacyProvider, config: legacyConfig(config) },
+        },
+      })
+      expect(log.mock.calls.flat().join(' ')).toContain('startup.grant.dynamic')
+      const response = await request(app)
+        .get(connectPath)
+        .query({ state: 'chosen-by-the-request' })
+        .expect(302)
+      const location = new URL(response.get('location') ?? '')
+      expect(`${location.origin}${location.pathname}`).toBe(
+        'http://auth.test/authorize',
+      )
+      // Grant's random state, not the one the request passed
+      expect(location.searchParams.get('state')).toMatch(/^[0-9a-f]{40}$/)
+      // Companion's own flow still starts
+      const connect = await request(app).get('/legacy/connect').expect(302)
+      expect(connect.get('location')).toContain('/connect/legacy?state=')
+    },
+  )
+
+  test.each([false, 'subdomain', { subdomain: true }])(
+    'connects a custom provider with `dynamic: %j`',
+    async (dynamic) => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const app = embedded({
+        customProviders: {
+          legacy: { module: LegacyProvider, config: legacyConfig({ dynamic }) },
+        },
+      })
+      // `false` is Grant's own way to say none
+      expect(
+        log.mock.calls.flat().join(' ').includes('startup.grant.dynamic'),
+      ).toBe(dynamic !== false)
+      await request(app).get('/connect/legacy').expect(302)
+      await request(app).get('/legacy/connect').expect(302)
+    },
+  )
+
+  test('keeps its own OIDC nonce for a custom provider with `nonce` in `dynamic`', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
     const app = embedded({
       customProviders: {
         legacy: {
           module: LegacyProvider,
-          config: {
-            authorize_url: 'http://auth.test/authorize',
-            access_url: 'http://auth.test/token',
-            key: 'key',
-            secret: 'secret',
-            // Grant also accepts `true`, as a plain JS config may pass
-            dynamic: true as unknown as string[],
-          },
+          config: legacyConfig({ nonce: true, dynamic: ['nonce'] }),
         },
       },
     })
-    await request(app).get('/connect/legacy').expect(302)
-    await request(app).get('/legacy/connect').expect(302)
+    // `nonce` is no longer a dynamic field, so the input guard refuses it
+    await request(app)
+      .get('/connect/legacy')
+      .query({ nonce: 'chosen-by-the-request' })
+      .expect(400)
+    const response = await request(app).get('/connect/legacy').expect(302)
+    // Grant's random nonce
+    expect(
+      new URL(response.get('location') ?? '').searchParams.get('nonce'),
+    ).toMatch(/^[0-9a-f]{40}$/)
+  })
+
+  test('keeps the dynamic fields a custom provider lists', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const app = embedded({
+      customProviders: {
+        legacy: {
+          module: LegacyProvider,
+          config: legacyConfig({
+            authorize_url: 'http://[subdomain].auth.test/authorize',
+            dynamic: ['subdomain'],
+          }),
+        },
+      },
+    })
+    expect(log.mock.calls.flat().join(' ')).not.toContain(
+      'startup.grant.dynamic',
+    )
+    const response = await request(app)
+      .get('/legacy/connect')
+      .query({ subdomain: 'tenant' })
+      .expect(302)
+    const grantResponse = await request(app)
+      .get(new URL(response.get('location') ?? '').pathname)
+      .query(new URL(response.get('location') ?? '').searchParams.toString())
+      .expect(302)
+    expect(grantResponse.get('location')).toMatch(
+      /^http:\/\/tenant\.auth\.test\/authorize\?/,
+    )
   })
 
   test('uses the pending provider rather than an OAuth 1 URL exemption', async () => {
