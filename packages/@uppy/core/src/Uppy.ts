@@ -1550,7 +1550,21 @@ export class Uppy<
     const uploadID = this.#createUpload(filesToRetry, {
       forceAllowNewUpload: true, // create new upload even if allowNewUpload: false
     })
-    return this.#runUpload(uploadID, onDone)
+    return this.#runUpload(uploadID, onDone, this.#retryFailed)
+  }
+
+  /**
+   * Reports a retry whose pre- or postprocessing or upload step threw: marks
+   * the files still in it failed, so a later completion of another upload does
+   * not count them as done, and emits `error` like `upload()`, so listeners
+   * waiting for the retry hear it ended.
+   */
+  #retryFailed = (fileIDs: string[], err: unknown): void => {
+    const error = toError(err)
+    this.patchFilesState(
+      Object.fromEntries(fileIDs.map((id) => [id, { error: error.message }])),
+    )
+    this.#informAndEmit([error])
   }
 
   async retryAll(): Promise<UploadResult<M, B> | undefined> {
@@ -1617,14 +1631,7 @@ export class Uppy<
       forceAllowNewUpload: true, // create new upload even if allowNewUpload: false
     })
     // Not async, so setup errors above (e.g. an unknown file ID) stay synchronous.
-    return this.#runUpload(uploadID, this.#emitComplete, (err) => {
-      const error = toError(err)
-      // Mark the file failed, so a later completion of another upload does
-      // not count it as done.
-      this.setFileState(fileID, { error: error.message })
-      // Like upload(), so listeners waiting for this upload hear it ended.
-      this.#informAndEmit([error])
-    })
+    return this.#runUpload(uploadID, this.#emitComplete, this.#retryFailed)
   }
 
   logout(): void {
@@ -2362,12 +2369,13 @@ export class Uppy<
    * @param onDone - Runs right after the upload leaves `currentUploads`, before
    * any other upload can finish, so `complete` listeners see what is still running.
    * @param onFail - Runs when a step throws while this upload is still running,
-   * not when it was cancelled or superseded by a retry before.
+   * not when it was cancelled or superseded by a retry before. Gets the files
+   * still in the upload: removed or separately retried ones have left it.
    */
   async #runUpload(
     uploadID: string,
     onDone?: (result: UploadResult<M, B>) => void,
-    onFail?: (err: unknown) => void,
+    onFail?: (fileIDs: string[], err: unknown) => void,
   ): Promise<UploadResult<M, B> | undefined> {
     const getCurrentUpload = (): CurrentUpload<M, B> => {
       const { currentUploads } = this.getState()
@@ -2411,9 +2419,9 @@ export class Uppy<
         }
       }
     } catch (err) {
-      const abandoned = getCurrentUpload() == null
+      const failed = getCurrentUpload()
       this.#removeUpload(uploadID)
-      if (!abandoned) onFail?.(err)
+      if (failed) onFail?.(failed.fileIDs, err)
       throw err
     }
 
@@ -2445,9 +2453,6 @@ export class Uppy<
       currentUpload = getCurrentUpload()
     }
     // Emit completion events.
-    // This is in a separate function so that the `currentUploads` variable
-    // always refers to the latest state. In the handler right above it refers
-    // to an outdated object without the `.result` property.
     let result: UploadResult<M, B> | undefined
     if (currentUpload) {
       result = currentUpload.result

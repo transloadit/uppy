@@ -5,7 +5,7 @@
 '@uppy/components': patch
 ---
 
-`uppy.retryUpload()` now emits `complete` when the retried upload ends, like `upload()` and `retryAll()`. The result only contains the retried file. If a step of the retry fails (a pre- or postprocessor, or the uploader), it emits `error` like `upload()` does and also marks the file failed. A retry that was cancelled, retried again or whose file was removed meanwhile reports neither. `complete` now fires as soon as an upload finishes, so a listener sees whether other uploads are still running.
+`uppy.retryUpload()` now emits `complete` when the retried upload ends, like `upload()` and `retryAll()`. The result only contains the retried file. If a step of a retry fails (a pre- or postprocessor, or the uploader), the retry emits `error` and marks its files failed. This applies to `retryUpload()`, `retryAll()`, and `upload()` when it retries failed files; before, the last two only rejected, leaving the files looking like they still wait. Files that were removed or retried again meanwhile are not marked, and a retry left with no files (cancelled, or all of them retried again) reports nothing. `complete` now fires as soon as an upload finishes, so a listener sees whether other uploads are still running.
 
 New, experimental: `uppy.isUploadSessionComplete(result)` tells whether an upload result ends the session with every file uploaded: nothing failed, the upload was not cancelled, no other upload is running, and no file is still waiting, errored or postprocessing. `cancelAll()` now also ends uploads that were started with no files.
 

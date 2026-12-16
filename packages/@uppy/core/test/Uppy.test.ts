@@ -1756,6 +1756,63 @@ describe('src/Core', () => {
         })
       })
 
+      it.each(['retryAll', 'upload'] as const)(
+        '%s reports a retry whose pipeline throws, like retryUpload',
+        async (method) => {
+          using core = new Core()
+          core.addUploader(() => Promise.reject(new Error('step failed')))
+          const id = await addFailedFile(core)
+          const onComplete = vi.fn()
+          const onError = vi.fn()
+          core.on('complete', onComplete)
+          core.on('error', onError)
+
+          await expect(core[method]()).rejects.toThrow('step failed')
+          expect(onComplete).not.toHaveBeenCalled()
+          expect(core.getFile(id).error).toBe('step failed')
+          expect(onError).toHaveBeenCalledTimes(1)
+          expect(onError.mock.calls[0][0]).toMatchObject({
+            message: 'step failed',
+          })
+        },
+      )
+
+      it('does not mark a file failed that left a failing retryAll() for its own retry', async () => {
+        using core = new Core()
+        let failFirst!: () => void
+        let calls = 0
+        core.addUploader((fileIDs) => {
+          calls++
+          if (calls === 1) {
+            return new Promise<void>((_, reject) => {
+              failFirst = () => reject(new Error('step failed'))
+            })
+          }
+          for (const id of fileIDs) {
+            core.emit('upload-success', core.getFile(id), { status: 200 })
+          }
+          return Promise.resolve()
+        })
+        const a = await addFailedFile(core)
+        const b = core.addFile({
+          source: 'vi',
+          name: 'other.jpg',
+          type: 'image/jpeg',
+          data: await fetchTestImage(),
+        })
+        core.setFileState(b, { error: 'Upload failed' })
+
+        const all = core.retryAll()
+        await vi.waitFor(() => expect(failFirst).toBeDefined())
+        await core.retryUpload(a)
+        expect(core.getFile(a).progress.uploadComplete).toBe(true)
+        failFirst()
+        await expect(all).rejects.toThrow('step failed')
+
+        expect(core.getFile(a).error).toBeFalsy()
+        expect(core.getFile(b).error).toBe('step failed')
+      })
+
       it('emits an empty complete for a retry whose file is removed mid-upload', async () => {
         using core = new Core()
         let release = () => {}
