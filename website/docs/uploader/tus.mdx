@@ -14,6 +14,20 @@ to Uppy by wrapping the [`tus-js-client`][]. Tus is funded through
 [Open Collective](https://opencollective.com/tus); if your product relies on
 resumable uploads, consider sponsoring it.
 
+:::info Uploading with tus from a web app
+
+`@uppy/tus` adds file selection, restrictions, previews, multi-file progress, and
+pause/resume controls on top of `tus-js-client`, with the
+[Dashboard](/docs/dashboard) or your own
+[headless UI](/docs/guides/building-your-own-ui-with-uppy). With
+[Companion](/docs/companion/), users can also pick files from Google Drive,
+Dropbox, and other remote sources. It works with any tus server, including
+[`tusd`][], [`@tus/server`][], Supabase Storage, and
+[Transloadit](/docs/transloadit). On its own, `tus-js-client` also runs in React
+Native and Apache Cordova.
+
+:::
+
 ## When should I use it?
 
 :::tip
@@ -36,6 +50,9 @@ as S3) to store files externally. If you don’t want to host your own server, s
 
 If you want reliable, resumable uploads: use `@uppy/tus` to connect to your Tus
 server in a few lines of code.
+
+Supabase Storage also accepts Tus uploads. See
+[Resumable uploads to Supabase Storage](../guides/supabase-storage.md).
 
 ## Install
 
@@ -129,12 +146,12 @@ A unique identifier for this plugin (`string`, default: `'Tus'`).
 
 #### `endpoint`
 
-URL of the tus server (`string`, default: `null`).
+URL of the tus server (`string`, default: `''`).
 
 #### `headers`
 
 An object or function returning an object with HTTP headers to send along
-requests (`object | function`, default: `null`).
+requests (`object | function`, default: `{}`).
 
 Keys are header names, values are header values.
 
@@ -183,13 +200,13 @@ The remote server must accept CORS and credentials.
 #### `retryDelays`
 
 When uploading a chunk fails, automatically try again after the defined
-millisecond intervals (`Array<number>`, default: `[0, 1000, 3000, 5000]`).
+millisecond intervals (`Array<number>`, default: `[100, 1000, 3000, 5000]`).
 
-By default, we first retry instantly; if that fails, we retry after 1 second; if
-that fails, we retry after 3 seconds, etc.
+By default, we first retry after 100 milliseconds; if that fails, we retry after
+1 second; if that fails, we retry after 3 seconds, etc.
 
-Set to `null` to disable automatic retries, and fail instantly if any chunk
-fails to upload.
+Set to `[]` (or `null` in JavaScript) to disable automatic retries and fail
+instantly if any chunk fails to upload.
 
 #### `onBeforeRequest(req, file)`
 
@@ -239,17 +256,63 @@ new Uppy().use(Tus, {
 Pass an array of field names to limit the metadata fields that will be added to
 uploads as
 [Tus Metadata](https://tus.io/protocols/resumable-upload.html#upload-metadata)
-(`Array`, default: `null`).
+(`boolean | Array<string>`, default: `true`).
 
 - Set it to `false` to not send any fields (or an empty array).
 - Set it to `['name']` to only send the `name` field.
 - Set it to `true` (the default) to send _all_ metadata fields.
+
+This option filters the file’s metadata in the browser before sending it for
+both local uploads and remote uploads through Companion (for remote uploads,
+Companion may still add its own `provider` and `filename` metadata).
 
 #### `limit`
 
 Limit the amount of uploads going on at the same time (`number`, default: `20`).
 
 Setting this to `0` means no limit on concurrent uploads (not recommended).
+
+### Per-file options (`file.tus`)
+
+You can override upload-specific `@uppy/tus` options for an individual file by
+setting `file.tus` with [`uppy.setFileState()`](/docs/uppy/#setfilestatefileid-state)
+before the upload starts. Options such as `endpoint`, `headers`, `chunkSize`,
+`retryDelays`, `uploadUrl`, and `allowedMetaFields` are merged on top of the
+plugin-level options for that file. Constructor-time options (`id`, `limit`,
+`rateLimitedQueue`) and the shared HTTP `429` rate-limit backoff still come from
+the plugin-level configuration.
+
+```js
+uppy.on('file-added', (file) => {
+  uppy.setFileState(file.id, {
+    tus: {
+      endpoint: file.type.startsWith('video/')
+        ? 'https://video.example.com/files/'
+        : 'https://files.example.com/files/',
+      chunkSize: 5 * 1024 * 1024,
+      retryDelays: [100, 1000, 3000, 5000],
+    },
+  })
+})
+```
+
+:::caution
+
+Avoid putting short-lived auth tokens in `file.tus.headers`. When
+[`@uppy/golden-retriever`](/docs/golden-retriever) is enabled, file state is
+persisted in browser storage and restored without re-firing `file-added`, which
+would store the token and reuse it after it expires. Use plugin-level
+[`headers(file)`](#headers) for authentication headers (works for both local and
+remote Companion uploads), or [`onBeforeRequest(req, file)`](#onbeforerequestreq-file)
+for local browser uploads only.
+
+:::
+
+For remote files uploaded through Companion, `file.tus` overrides for
+`endpoint`, `uploadUrl`, and `headers` are forwarded to Companion, and
+`allowedMetaFields` filters the file’s metadata in the browser before it is
+sent. Per-file `chunkSize` and `retryDelays` only affect local browser uploads;
+Companion uses its own chunk size and retry delays.
 
 ### Errors
 
@@ -351,8 +414,61 @@ Tus is also efficient with lots of files (such as 8K) and large files. Uploading
 to AWS S3 directly from the client also introduces quite a bit of overhead, as
 more requests are needed for the flow to work.
 
+### Should I use tus-js-client or Uppy?
+
+Use [`tus-js-client`][] directly when you only need the tus protocol and want to
+build file selection, progress UI, and multi-file orchestration yourself.
+
+Use `@uppy/tus` when you also want Uppy’s UI, restrictions, previews, multi-file
+upload management, and remote sources. It runs `tus-js-client` under the hood,
+so protocol, automatic retries, and server support are the same.
+
+### Migrating from tus-js-client
+
+With `tus-js-client`, you create and start one upload per file:
+
+```js
+import * as tus from 'tus-js-client'
+
+const upload = new tus.Upload(file, {
+  endpoint: 'https://tusd.tusdemo.net/files/',
+  retryDelays: [0, 1000, 3000, 5000],
+  metadata: { filename: file.name, filetype: file.type },
+  onProgress(bytesUploaded, bytesTotal) {
+    console.log(bytesUploaded, bytesTotal)
+  },
+  onSuccess() {
+    console.log('Uploaded to', upload.url)
+  },
+})
+upload.start()
+```
+
+With Uppy, you configure the endpoint once, add files, and upload them
+together. The file name and type are sent as metadata automatically:
+
+```js
+import Uppy from '@uppy/core'
+import Tus from '@uppy/tus'
+
+const uppy = new Uppy().use(Tus, {
+  endpoint: 'https://tusd.tusdemo.net/files/',
+})
+
+uppy.on('upload-progress', (file, progress) => {
+  console.log(progress.bytesUploaded, progress.bytesTotal)
+})
+uppy.on('upload-success', (file, response) => {
+  console.log('Uploaded to', response.uploadURL)
+})
+
+uppy.addFile({ name: file.name, type: file.type, data: file })
+await uppy.upload()
+```
+
 [`tus-js-client`]: https://github.com/tus/tus-js-client
 [uppy file]: /docs/uppy#working-with-uppy-files
 [tus]: https://tus.io/
 [`tusd`]: https://github.com/tus/tusd
+[`@tus/server`]: https://github.com/tus/tus-node-server
 [implementations]: https://tus.io/implementations.html

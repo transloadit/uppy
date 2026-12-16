@@ -9,6 +9,7 @@ on:
       - 'website/**'
       - 'packages/@uppy/**'
       - 'packages/uppy/**'
+      - 'skills/**'
       - 'yarn.lock'
       - '.github/workflows/deploy-website.yml'
 
@@ -80,6 +81,9 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: website/build
+          # Publishes /.well-known/ (Agent Skills discovery); the action skips
+          # dot-directories by default and always excludes .git and .github.
+          include-hidden-files: true
 
       - uses: actions/deploy-pages@v5
         id: deployment

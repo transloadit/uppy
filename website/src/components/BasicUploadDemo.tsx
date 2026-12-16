@@ -1,4 +1,4 @@
-import '@uppy/react/dist/styles.css'
+import '@uppy/react/css/style.css'
 
 import {
   Dropzone,
@@ -6,31 +6,27 @@ import {
   UploadButton,
   UppyContextProvider,
 } from '@uppy/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Tus, Uppy } from 'uppy'
 
-import { BrowserWindow } from './BrowserWindow'
-
 export default function BasicUploadDemo() {
-  const [uppy] = useState(() =>
-    new Uppy().use(Tus, {
+  const [uppy, setUppy] = useState<Uppy | null>(null)
+
+  useEffect(() => {
+    const instance = new Uppy().use(Tus, {
       endpoint: 'https://tusd.tusdemo.net/files/',
-    }),
-  )
+    })
+    setUppy(instance)
+    return () => instance.destroy()
+  }, [])
+
+  if (!uppy) return null
 
   return (
-    <BrowserWindow>
-      <UppyContextProvider uppy={uppy}>
-        <div style={{ padding: '16px' }}>
-          <Dropzone />
-          <div style={{ marginTop: '16px' }}>
-            <FilesList />
-          </div>
-          <div style={{ marginTop: '16px' }}>
-            <UploadButton />
-          </div>
-        </div>
-      </UppyContextProvider>
-    </BrowserWindow>
+    <UppyContextProvider uppy={uppy}>
+      <Dropzone />
+      <FilesList />
+      <UploadButton />
+    </UppyContextProvider>
   )
 }

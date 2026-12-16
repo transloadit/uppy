@@ -71,7 +71,10 @@ export { default as isObjectURL } from './isObjectURL.js'
 export { default as isPreviewSupported } from './isPreviewSupported.js'
 export { default as isRestrictionError } from './isRestrictionError.js'
 export { default as mimeTypes } from './mimeTypes.js'
-export { default as NetworkError } from './NetworkError.js'
+export {
+  default as NetworkError,
+  NETWORK_ERROR_MESSAGE,
+} from './NetworkError.js'
 export { default as ProgressTimeout } from './ProgressTimeout.js'
 export { default as prettyETA } from './prettyETA.js'
 export {

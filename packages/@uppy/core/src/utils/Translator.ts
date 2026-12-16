@@ -138,6 +138,11 @@ export default class Translator {
 
   #onMissingKey
 
+  // The plural rule of the locale each string came from: a string that falls
+  // back to English must pick its form by English rules, not the active
+  // locale's (Chinese has one form, Russian three).
+  #pluralizeFor: Record<string, Locale['pluralize']> = {}
+
   #apply(locale?: OptionalPluralizeLocale): void {
     if (!locale?.strings) {
       return
@@ -148,6 +153,9 @@ export default class Translator {
       strings: { ...prevLocale.strings, ...locale.strings },
       pluralize: locale.pluralize || prevLocale.pluralize,
     })
+    for (const key of Object.keys(locale.strings)) {
+      this.#pluralizeFor[key] = this.locale.pluralize
+    }
   }
 
   /**
@@ -176,8 +184,13 @@ export default class Translator {
 
     if (hasPluralForms) {
       if (options && typeof options.smart_count !== 'undefined') {
-        const plural = this.locale.pluralize(options.smart_count)
-        return interpolate(string[plural], options)
+        const pluralize = this.#pluralizeFor[key] ?? this.locale.pluralize
+        const plural = pluralize(options.smart_count)
+        // A custom string with fewer forms than its locale's rule asks for
+        // (say, two forms under a Russian locale): use the last one rather
+        // than nothing.
+        const form = string[plural] ?? Object.values(string).at(-1)
+        return interpolate(form, options)
       }
       throw new Error(
         'Attempted to use a string with plural forms, but no value was given for %{smart_count}',

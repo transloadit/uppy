@@ -10,6 +10,7 @@ toc_max_heading_level: 3
 
 import Tabs from '@theme/Tabs'
 import TabItem from '@theme/TabItem'
+import HeadlessExampleTabs from '@site/src/components/HeadlessExampleTabs'
 import CodeBlock from '@theme/CodeBlock'
 import UploadButton from '@site/src/components/UploadButton'
 import ThumbnailDemo from '@site/src/components/Thumbnail'
@@ -673,33 +674,11 @@ export function ScreenCapture() {
 
 ### Putting it all together
 
-Here you can play around with the new components and hooks in all three
-frameworks. These examples are also available on Uppy’s
+Here you can inspect the new components and hooks in all three frameworks or
+open them directly on StackBlitz. The full projects are also on Uppy’s
 [GitHub](https://github.com/transloadit/uppy/tree/main/examples).
 
-<Tabs>
-  <TabItem value="react" label="React">
-    <iframe
-      title="React headless components example on StackBlitz"
-      style={{ width: '100%', height: '600px' }}
-      src="https://stackblitz.com/github/transloadit/uppy/tree/main/examples/react?embed=1&view=editor&showSidebar=1&hideTerminal=1&ctl=1&file=src%2FApp.tsx"
-    ></iframe>
-  </TabItem>
-  <TabItem value="vue" label="Vue">
-    <iframe
-      title="Vue headless components example on StackBlitz"
-      style={{ width: '100%', height: '600px' }}
-      src="https://stackblitz.com/github/transloadit/uppy/tree/main/examples/vue?embed=1&view=editor&showSidebar=1&hideTerminal=1&ctl=1&file=src%2FApp.vue"
-    ></iframe>
-  </TabItem>
-  <TabItem value="svelte" label="Svelte">
-    <iframe
-      title="Svelte headless components example on StackBlitz"
-      style={{ width: '100%', height: '600px' }}
-      src="https://stackblitz.com/github/transloadit/uppy/tree/main/examples/sveltekit?embed=1&view=editor&showSidebar=1&hideTerminal=1&ctl=1&file=src%2Froutes%2F%2Bpage.svelte"
-    ></iframe>
-  </TabItem>
-</Tabs>
+<HeadlessExampleTabs />
 
 ### Give feedback
 
