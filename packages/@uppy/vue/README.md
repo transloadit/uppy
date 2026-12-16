@@ -3,11 +3,8 @@
 <img src="https://uppy.io/img/logo.svg" width="120" alt="Uppy logo: a smiling puppy above a pink upwards arrow" align="right">
 
 [![npm version](https://img.shields.io/npm/v/@uppy/vue.svg?style=flat-square)](https://www.npmjs.com/package/@uppy/vue)
-![CI status for Uppy tests](https://github.com/transloadit/uppy/workflows/CI/badge.svg)
-![CI status for Companion tests](https://github.com/transloadit/uppy/workflows/Companion/badge.svg)
-![CI status for browser tests](https://github.com/transloadit/uppy/workflows/End-to-end%20tests/badge.svg)
 
-Vue component wrappers around Uppy’s officially maintained UI plugins.
+Vue 3 components and headless composables around Uppy’s UI plugins.
 
 Uppy is being developed by the folks at [Transloadit](https://transloadit.com),
 a versatile file encoding service.
@@ -15,59 +12,33 @@ a versatile file encoding service.
 ## Example
 
 ```vue
-<template>
-  <dashboard-modal
-    :uppy="uppy"
-    :open="open"
-    :props="{
-      onRequestCloseModal: handleClose,
-    }"
-  />
-</template>
-
-<script>
+<script setup>
+import { onBeforeUnmount } from 'vue'
 import Uppy from '@uppy/core'
-import DashboardModal from '@uppy/vue/dashboard-modal'
+import Dashboard from '@uppy/vue/dashboard'
 
-export default {
-  components: {
-    DashboardModal,
-  },
-  computed: {
-    uppy: () => new Uppy(),
-  },
-  data() {
-    return {
-      open: false,
-    }
-  },
-  methods: {
-    handleClose() {
-      this.open = false
-    },
-  },
-}
+import '@uppy/core/css/style.min.css'
+import '@uppy/dashboard/css/style.min.css'
+
+const uppy = new Uppy()
+onBeforeUnmount(() => uppy.destroy())
 </script>
+
+<template>
+  <Dashboard :uppy="uppy" />
+</template>
 ```
 
 ## Installation
 
 ```bash
-$ npm install @uppy/vue
+npm install @uppy/core @uppy/vue @uppy/dashboard
 ```
-
-Alternatively, you can also use this plugin in a pre-built bundle from
-Transloadit’s CDN: Smart CDN. In that case `Uppy` will attach itself to the
-global `window.Uppy` object. See the
-[main Uppy documentation](https://uppy.io/docs/#Installation) for instructions.
 
 ## Documentation
 
-Documentation for this plugin can be found on the
-[Uppy website](https://uppy.io/docs/vue).
-
-For a managed processing backend, follow the canonical
-[Vue + Uppy + Transloadit guide](https://uppy.io/docs/guides/uppy-transloadit/#vue).
+- [Vue integration docs](https://uppy.io/docs/vue/)
+- [Vue + Uppy + Transloadit guide](https://uppy.io/docs/guides/uppy-transloadit/#vue)
 
 ## License
 

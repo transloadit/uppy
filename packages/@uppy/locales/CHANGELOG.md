@@ -1,5 +1,49 @@
 # @uppy/locales
 
+## 5.3.3
+
+### Patch Changes
+
+- 31a49e4: Give upload action buttons more specific screen reader labels. The per-file remove, pause, resume and cancel buttons now include the file name (for example "Pause upload photo.jpg"), and the cancel, pause and resume buttons that act on every file now say "Cancel all uploads", "Pause all uploads" and "Resume all uploads". Visible text and tooltips are unchanged. Adds the `removeFileWithFilename`, `pauseUploadWithFilename`, `resumeUploadWithFilename`, `cancelUploadWithFilename`, `cancelAllUploads`, `pauseAllUploads` and `resumeAllUploads` strings.
+- f751deb: @uppy/locales: update Brazilian Portuguese (pt_BR), and say "minimum", not "maximum", in `inferiorSize`
+- 4567a78: Return 400 instead of 500 when `/webdav/simple-auth` gets a body without a `form` object, or a WebDAV URL that is missing, blank, not an `http(s)` URL, or one Companion can't build a WebDAV client from (such as one with a bad percent escape), and don't log it as a provider failure. A bad URL is reported with the new `WEBDAV_INVALID_URL` code, which Uppy shows with the translatable `webdavInvalidUrl` string ("Enter a valid WebDAV URL") instead of a raw server message.
+- 43f9fb2: When the WebDAV server rejects a login (401), for example a wrong share password, Companion now reports it with the new `WEBDAV_LOGIN_FAILED` code, which Uppy shows with the translatable `webdavLoginFailed` string ("The WebDAV server rejected the login. Check the URL and password"). Before, Companion answered 401, which Uppy treats as "not logged in" and handles by showing the login form again without any message.
+- 84b74bc: Make the "Not adding N files because they already exist" notification from provider views translatable, with the new pluralized `filesAlreadyExist` string.
+- 84b74bc: Show network errors with the new translatable `networkError` string instead of the fixed English message from `NetworkError`: in the "Failed to upload" notification, in the file's error, and after "Could not create Assembly" in `@uppy/transloadit`, where the plugin's own `locale` option applies. A message you changed yourself (for example in a Tus `onError` callback) is shown as it is. The original error is still logged.
+- 84b74bc: Show Google Drive's "Shared with me" folder with the new translatable `sharedWithMe` string instead of the English name Companion sends. Only the displayed name changes: upload paths (`relativePath`) still use Companion's name.
+- f751deb: Update Hindi (`hi_IN`): translate the remaining strings and drop strings Uppy no longer uses.
+- f751deb: @uppy/locales: update Indonesian (id_ID)
+- f751deb: Add the Basque (`eu_ES`) locale.
+- f751deb: Add the Tajik (`tg_TJ`) locale.
+- 808cc50: Add the English strings Transloadit Storage shows when files cannot be added to the open folder yet.
+- 6fe4558: @uppy/locales: update Turkish (tr_TR)
+- 1430c20: When a listing reports a different bucket than the one before it (a renewed grant for another bucket, or a reconnect, without logging out), the plugin now starts over at the root: the loaded folders and the selection are dropped and the user is told to select the files again. Before, files and folders selected in the first bucket could be imported, or expanded, from the second one, where the same key can be another file.
+- Updated dependencies [b2bb6f5]
+- Updated dependencies [4567a78]
+- Updated dependencies [43f9fb2]
+- Updated dependencies [449bf71]
+- Updated dependencies [13a9ad8]
+- Updated dependencies [808cc50]
+- Updated dependencies [d8c883e]
+- Updated dependencies [84b74bc]
+- Updated dependencies [b2198a0]
+- Updated dependencies [84b74bc]
+- Updated dependencies [84b74bc]
+- Updated dependencies [84b74bc]
+- Updated dependencies [0ada2c6]
+- Updated dependencies [dba59ab]
+- Updated dependencies [7d7e72c]
+- Updated dependencies [19b260b]
+- Updated dependencies [294fd47]
+- Updated dependencies [22fa75c]
+- Updated dependencies [c52f0c2]
+- Updated dependencies [2a383b6]
+- Updated dependencies [3ca841b]
+- Updated dependencies [4c7fed6]
+- Updated dependencies [20d0e51]
+- Updated dependencies [1f3e4c3]
+  - @uppy/core@6.4.0
+
 ## 5.3.2
 
 ### Patch Changes

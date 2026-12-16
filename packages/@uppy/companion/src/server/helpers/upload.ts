@@ -1,9 +1,8 @@
-import type { Readable } from 'node:stream'
-
 import type { Response } from 'express'
 import type { Promisable } from 'type-fest'
 
 import type { Request } from '../../types/express.js'
+import type { ProviderDownloadResponse } from '../provider/Provider.js'
 
 import logger from '../logger.js'
 import Uploader from '../Uploader.js'
@@ -18,10 +17,10 @@ export async function startDownUpload({
   req: Request
   res: Response
   getSize?: (() => Promisable<number | null | undefined>) | undefined
-  download: () => Promisable<{ stream: Readable; size: number | undefined }>
+  download: () => Promisable<ProviderDownloadResponse>
 }): Promise<void> {
   logger.debug('Starting download stream.', undefined, req.id)
-  const { stream, size: maybeSize } = await download()
+  const { stream, size: maybeSize, emptyFile } = await download()
   // The stream sits idle until the client's progress socket connects, and a
   // Readable that emits 'error' with no listener is an uncaught exception. Keep
   // one attached for its whole life; Uploader checks `destroyed` when it starts.
@@ -34,9 +33,9 @@ export async function startDownUpload({
     )
   })
 
-  // if we already know the size from the GET response content-length header, we can use that
-  let size: number | null | undefined =
-    maybeSize != null && !Number.isNaN(maybeSize) && maybeSize > 0
+  // Some providers use zero when the length is unknown.
+  let size =
+    maybeSize != null && (maybeSize > 0 || (maybeSize === 0 && emptyFile))
       ? maybeSize
       : undefined
 
@@ -45,15 +44,14 @@ export async function startDownUpload({
   // must destroy the stream, or its socket and decompressor leak until restart.
   let uploader: Uploader
   try {
-    // if not, we may need to explicitly get the size
-    // note that getSize might also return undefined/null, which is usually fine, it just means that
-    // the size is unknown and we cannot send the size to the Uploader
-    if (size == null && getSize != null) {
-      size = await getSize()
-    }
-
+    size ??= (await getSize?.()) ?? undefined
     logger.debug('Instantiating uploader.', undefined, req.id)
-    uploader = new Uploader(Uploader.reqToOptions(req, size ?? undefined))
+    const options = Uploader.reqToOptions(req, size)
+    // Multipart uses the metadata length for framing. A tus stream can
+    // instead verify EOF if the provider uses zero for an unknown length.
+    if (options.protocol === 'tus' && size === 0 && !emptyFile)
+      delete options.size
+    uploader = new Uploader(options)
   } catch (err) {
     stream.destroy()
     throw err

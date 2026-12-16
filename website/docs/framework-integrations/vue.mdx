@@ -76,7 +76,8 @@ without a framework.
 
 :::tip
 
-Play around with the Vue headless components in StackBlitz
+Play around with the Vue headless components in
+[StackBlitz](https://stackblitz.com/github/transloadit/uppy/tree/main/examples/vue?file=src%2FApp.vue).
 
 :::
 
@@ -102,20 +103,13 @@ Provides Uppy context to child components and manages global upload
 status/progress.
 
 ```vue
-<script>
-import { UppyContextProvider } from '@uppy/vue'
+<script setup>
 import Uppy from '@uppy/core'
+import { UppyContextProvider } from '@uppy/vue'
+import { onBeforeUnmount } from 'vue'
 
-export default {
-  components: {
-    UppyContextProvider,
-  },
-  data() {
-    return {
-      uppy: new Uppy(),
-    }
-  },
-}
+const uppy = new Uppy()
+onBeforeUnmount(() => uppy.destroy())
 </script>
 
 <template>
@@ -133,7 +127,8 @@ export default {
 
 :::tip
 
-Play around with the Vue headless hooks in StackBlitz
+Play around with the Vue headless hooks in
+[StackBlitz](https://stackblitz.com/github/transloadit/uppy/tree/main/examples/vue?file=src%2FApp.vue).
 
 :::
 

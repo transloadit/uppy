@@ -12,7 +12,10 @@ import sax from 'sax'
  * <response>.
  */
 export function validateResponseXml(xml: string): void {
-  const xmlParser = sax.parser(true)
+  // With position tracking, sax also checks its 64 KiB token limit at
+  // write boundaries. Listings already have a byte cap and valid comments
+  // and attributes may span many writes.
+  const xmlParser = sax.parser(true, { position: false })
   let depth = 0
   let elements = 0
   let elementAttributes = 0
@@ -33,8 +36,18 @@ export function validateResponseXml(xml: string): void {
     depth--
   }
   xmlParser.ondoctype = refuse
+  xmlParser.onsgmldeclaration = refuse
   xmlParser.onerror = () => {
     throw new Error('Invalid WebDAV XML response')
   }
-  xmlParser.write(xml).close()
+  // sax rechecks the whole pending declaration on every character. Limit
+  // each write and stop as soon as the prefix is too long to start a comment,
+  // CDATA or DOCTYPE. Text inside comments and CDATA has its own buffer.
+  const parser = xmlParser as sax.SAXParser & { sgmlDecl: string }
+  const blockSize = 512
+  for (let i = 0; i < xml.length; i += blockSize) {
+    parser.write(xml.slice(i, i + blockSize))
+    if (parser.sgmlDecl.length > 7) refuse()
+  }
+  parser.close()
 }

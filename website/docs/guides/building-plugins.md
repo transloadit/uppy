@@ -224,6 +224,102 @@ Here are the relevant events:
 - [`upload-progress`](/docs/uppy#upload-progress)
 - [`postprocess-progress`](/docs/uppy#postprocess-progress)
 
+## Uploader events
+
+Uppy tracks the state of an upload through events, so an uploader added with
+[`addUploader`](/docs/uppy#adduploaderfn) has to emit them itself. Without them,
+the files still upload, but Uppy shows no progress and never reaches the “done”
+state.
+
+- `upload-start` with an array of the Uppy files you are about to upload. Emit
+  it once, before any `upload-progress`. Uppy sets
+  `file.progress.uploadStarted` to a timestamp here; until then it ignores the
+  `bytesUploaded` of `upload-progress` events for that file.
+- [`upload-progress`](/docs/uppy#upload-progress) with the file and
+  `{ uploadStarted, bytesUploaded, bytesTotal }`. Pass on the
+  `file.progress.uploadStarted` timestamp, and `null` for `bytesTotal` if the
+  size is unknown.
+- [`upload-success`](/docs/uppy#upload-success) with the file and a response
+  object `{ status, body, uploadURL }`, where `body` and `uploadURL` are
+  optional. Uppy marks the file as uploaded and stores the response on
+  `file.response` and `uploadURL` on `file.uploadURL`.
+- [`upload-error`](/docs/uppy#upload-error) with the file, an error, and an
+  optional response object `{ status, body }`. Uppy sets `file.error`, so the
+  file ends up in the `failed` list of the upload result and can be retried.
+
+Always pass the latest version of the file, from `this.uppy.getFile(id)`.
+
+```js
+class MyUploader extends BasePlugin {
+  constructor(uppy, opts) {
+    super(uppy, opts)
+    this.id = this.opts.id || 'MyUploader'
+    this.type = 'uploader'
+  }
+
+  upload = async (fileIDs) => {
+    this.uppy.emit('upload-start', this.uppy.getFilesByIds(fileIDs))
+
+    const uploads = fileIDs.map(async (id) => {
+      // Stop the transfer when the file is removed or the upload cancelled.
+      const controller = new AbortController()
+      const onRemoved = (file) => {
+        if (file.id === id) controller.abort()
+      }
+      const onCancelAll = () => controller.abort()
+      this.uppy.on('file-removed', onRemoved)
+      this.uppy.on('cancel-all', onCancelAll)
+
+      const onProgress = (bytesUploaded) => {
+        const file = this.uppy.getFile(id)
+        if (!file) return // removed while uploading
+        this.uppy.emit('upload-progress', file, {
+          uploadStarted: file.progress.uploadStarted ?? 0,
+          bytesUploaded,
+          bytesTotal: file.size,
+        })
+      }
+      try {
+        // `sendFile` stands in for your own upload code.
+        const result = await sendFile(this.uppy.getFile(id), {
+          onProgress,
+          signal: controller.signal,
+        })
+        // The file may have been removed just as the upload finished.
+        const file = this.uppy.getFile(id)
+        if (file && !controller.signal.aborted) {
+          this.uppy.emit('upload-success', file, {
+            status: 200,
+            body: result,
+            uploadURL: result.url,
+          })
+        }
+      } catch (err) {
+        // A cancelled file is gone: don't report it as failed.
+        const file = this.uppy.getFile(id)
+        if (file && !controller.signal.aborted) {
+          this.uppy.emit('upload-error', file, err)
+        }
+      } finally {
+        this.uppy.off('file-removed', onRemoved)
+        this.uppy.off('cancel-all', onCancelAll)
+      }
+    })
+
+    // Resolve even if some uploads failed; `retryAll` retries those.
+    await Promise.all(uploads)
+  }
+
+  install() {
+    this.uppy.addUploader(this.upload)
+  }
+
+  uninstall() {
+    this.uppy.removeUploader(this.upload)
+  }
+}
+```
+
 ## JSX
 
 Since Uppy uses Preact and not React, the default Babel configuration for JSX

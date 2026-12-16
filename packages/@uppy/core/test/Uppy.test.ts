@@ -13,6 +13,8 @@ import Core from '../lib/index.js'
 import { debugLogger } from '../lib/loggers.js'
 import { RestrictionError } from '../lib/Restricter.js'
 import UIPlugin from '../lib/UIPlugin.js'
+import ErrorWithCause from '../lib/utils/ErrorWithCause.js'
+import NetworkError from '../lib/utils/NetworkError.js'
 import AcquirerPlugin1 from './mocks/acquirerPlugin1.js'
 import AcquirerPlugin2 from './mocks/acquirerPlugin2.js'
 // @ts-expect-error untyped
@@ -897,6 +899,53 @@ describe('src/Core', () => {
       ).toEqual(['a.txt', 'b.txt', 'from-hook.txt'])
     })
 
+    it('should not resurrect files that onBeforeFileAdded removes', () => {
+      using core = new Core({
+        restrictions: { maxNumberOfFiles: 1 },
+        onBeforeFileAdded: () => {
+          for (const file of core.getFiles()) core.removeFile(file.id)
+          return true
+        },
+      })
+
+      core.addFile({
+        name: 'old.jpg',
+        type: 'image/jpeg',
+        data: new Blob(['old']),
+      })
+      core.addFile({
+        name: 'new.jpg',
+        type: 'image/jpeg',
+        data: new Blob(['new']),
+      })
+
+      expect(core.getFiles().map((f) => f.name)).toEqual(['new.jpg'])
+    })
+
+    it('should not resurrect files that onBeforeFileAdded removes before throwing', () => {
+      using core = new Core({
+        onBeforeFileAdded: (file) => {
+          if (file.name === 'b.jpg') {
+            for (const f of core.getFiles()) core.removeFile(f.id)
+            throw new RestrictionError('no b')
+          }
+          return true
+        },
+      })
+
+      core.addFile({
+        name: 'old.jpg',
+        type: 'image/jpeg',
+        data: new Blob(['old']),
+      })
+      core.addFiles([
+        { name: 'a.jpg', type: 'image/jpeg', data: new Blob(['a']) },
+        { name: 'b.jpg', type: 'image/jpeg', data: new Blob(['b']) },
+      ])
+
+      expect(core.getFiles().map((f) => f.name)).toEqual(['a.jpg'])
+    })
+
     it('should add many files in linear time', () => {
       using core = new Core()
       const files = Array.from({ length: 20000 }, (_, i) => ({
@@ -1775,6 +1824,119 @@ describe('src/Core', () => {
         expect(firstResult!.failed).toEqual([])
       })
     })
+
+    describe('global error after retrying one file', () => {
+      // Fails each file as often as `failsLeft` says, then succeeds. A file's
+      // upload first waits for its entry in `holds`, if it has one.
+      function setup(core: Core<any, any>) {
+        const failsLeft = new Map<string, number>()
+        const holds = new Map<string, Promise<void>>()
+        core.addUploader(async (fileIDs) => {
+          for (const id of fileIDs) {
+            await holds.get(id)
+            const left = failsLeft.get(id) ?? 0
+            failsLeft.set(id, left - 1)
+            if (left > 0) {
+              core.emit('upload-error', core.getFile(id), new Error('network'))
+            } else {
+              core.emit('upload-success', core.getFile(id), {
+                status: 200,
+                uploadURL: 'x',
+              })
+            }
+          }
+        })
+        const add = (name: string, fails: number, meta = {}) => {
+          const id = core.addFile({ name, data: new Blob([name]), meta })
+          failsLeft.set(id, fails)
+          return id
+        }
+        return { add, holds }
+      }
+
+      it('keeps the error while another file still failed', async () => {
+        using core = new Core()
+        const { add } = setup(core)
+        const b = add('b.txt', 1)
+        add('c.txt', 1)
+        await core.upload()
+
+        await core.retryUpload(b)
+
+        expect(core.getState().error).toBe('Failed to upload c.txt network')
+      })
+
+      it('clears the error once no file failed', async () => {
+        using core = new Core()
+        const { add } = setup(core)
+        const b = add('b.txt', 1)
+        const c = add('c.txt', 1)
+        await core.upload()
+
+        await core.retryUpload(b)
+        await core.retryUpload(c)
+
+        expect(core.getState().error).toBe(null)
+      })
+
+      it('does not report an error while the retry runs', async () => {
+        using core = new Core()
+        const { add } = setup(core)
+        const b = add('b.txt', 1)
+        add('c.txt', 1)
+        await core.upload()
+
+        const errors: (string | null)[] = []
+        core.on('upload', () => errors.push(core.getState().error))
+        await core.retryUpload(b)
+
+        expect(errors).toEqual([null])
+      })
+
+      it('does not count a file that is missing required metadata', async () => {
+        using core = new Core({
+          restrictions: { requiredMetaFields: ['caption'] },
+        })
+        const { add } = setup(core)
+        const a = add('a.txt', 2, { caption: 'a' })
+        await core.upload()
+        add('b.txt', 0)
+        // Retries a.txt, which fails again, then stops at b.txt's missing caption.
+        await expect(core.upload()).rejects.toThrow()
+        const b = core.getFiles().find((file) => file.name === 'b.txt')
+        expect(b?.missingRequiredMetaFields).toEqual(['caption'])
+
+        await core.retryUpload(a)
+
+        expect(core.getState().error).toBe(null)
+      })
+
+      it('waits for the other running uploads before reporting the error', async () => {
+        using core = new Core()
+        const { add, holds } = setup(core)
+        const a = add('a.txt', 1)
+        const b = add('b.txt', 1)
+        add('c.txt', 1)
+        await core.upload()
+
+        let release!: () => void
+        holds.set(
+          a,
+          new Promise((resolve) => {
+            release = resolve
+          }),
+        )
+        const retryA = core.retryUpload(a)
+        await core.retryUpload(b)
+
+        expect(core.getState().error).toBe(null)
+
+        release()
+        await retryA
+
+        expect(core.getState().error).toBe('Failed to upload c.txt network')
+      })
+    })
   })
 
   describe('restoring a file', () => {
@@ -2346,6 +2508,58 @@ describe('src/Core', () => {
         core.clear()
       }).toThrowError()
     })
+
+    it('should not crash a running upload when clearing mid-upload', async () => {
+      using core = new Core()
+      let settle!: () => void
+      core.addUploader(
+        () =>
+          new Promise<void>((resolve) => {
+            settle = resolve
+          }),
+      )
+      core.addFile({
+        source: 'vi',
+        name: 'foo.jpg',
+        type: 'image/jpeg',
+        data: await fetchTestImage(),
+      })
+
+      const upload = core.upload()
+      await vi.waitFor(() => expect(settle).toBeDefined())
+      core.clear()
+      expect(core.getState().currentUploads).toEqual({})
+      settle()
+
+      await expect(upload).resolves.toMatchObject({
+        successful: [],
+        failed: [],
+      })
+    })
+
+    it('should not crash an upload cleared from postprocess-complete', async () => {
+      using core = new Core()
+      core.addUploader((fileIDs) => {
+        for (const id of fileIDs) {
+          core.emit('upload-success', core.getFile(id), { status: 200 })
+        }
+        return Promise.resolve()
+      })
+      core.addPostProcessor(() => Promise.resolve())
+      core.on('postprocess-complete', () => core.clear())
+      core.addFile({
+        source: 'vi',
+        name: 'foo.jpg',
+        type: 'image/jpeg',
+        data: await fetchTestImage(),
+      })
+
+      await expect(core.upload()).resolves.toMatchObject({
+        successful: [],
+        failed: [],
+      })
+      expect(core.getState().currentUploads).toEqual({})
+    })
   })
 
   describe('checkRestrictions', () => {
@@ -2657,6 +2871,108 @@ describe('src/Core', () => {
       ])
     })
 
+    it('should show a translated message for network errors', () => {
+      using core = new Core({
+        locale: {
+          strings: { networkError: 'translated network error' },
+          pluralize: () => 0,
+        },
+      })
+      core.setState({
+        files: {
+          // @ts-expect-error
+          fileId: {
+            id: 'fileId',
+            name: 'filename',
+          },
+        },
+      })
+      const error = new NetworkError(new Error('Failed to fetch'))
+      core.emit('upload-error', core.getFile('fileId'), error)
+      expect(core.getFile('fileId').error).toEqual('translated network error')
+      expect(core.getState().info).toEqual([
+        {
+          message: 'Failed to upload filename',
+          details: 'translated network error',
+          type: 'error',
+        },
+      ])
+      expect(error.message).toMatch(/network error/)
+    })
+
+    it('should keep the message of an error that wraps a network error', () => {
+      using core = new Core({
+        locale: {
+          strings: { networkError: 'translated network error' },
+          pluralize: () => 0,
+        },
+      })
+      core.setState({
+        files: {
+          // @ts-expect-error
+          fileId: {
+            id: 'fileId',
+            name: 'filename',
+          },
+        },
+      })
+      const error = new ErrorWithCause('Could not post https://example.com', {
+        cause: new NetworkError(new Error('Failed to fetch')),
+      })
+      core.emit('upload-error', core.getFile('fileId'), error)
+      expect(core.getFile('fileId').error).toEqual(
+        'Could not post https://example.com',
+      )
+    })
+
+    it('should translate a copied network error', () => {
+      using core = new Core({
+        locale: {
+          strings: { networkError: 'translated network error' },
+          pluralize: () => 0,
+        },
+      })
+      core.setState({
+        files: {
+          // @ts-expect-error
+          fileId: {
+            id: 'fileId',
+            name: 'filename',
+          },
+        },
+      })
+      // @uppy/transloadit re-emits errors copied onto a plain Error like this.
+      const networkError = new NetworkError(new Error('Failed to fetch'))
+      const error = Object.assign(new Error(networkError.message), networkError)
+      core.emit('upload-error', core.getFile('fileId'), error)
+      expect(core.getFile('fileId').error).toEqual('translated network error')
+    })
+
+    it('should keep a network error message that was customized', () => {
+      using core = new Core({
+        locale: {
+          strings: { networkError: 'translated network error' },
+          pluralize: () => 0,
+        },
+      })
+      core.setState({
+        files: {
+          // @ts-expect-error
+          fileId: {
+            id: 'fileId',
+            name: 'filename',
+          },
+        },
+      })
+      // As a Tus onError callback can do before the error is emitted.
+      const error = new NetworkError(new Error('Failed to fetch'))
+      error.message = 'Reconnect to the company VPN and retry'
+      core.emit('upload-error', core.getFile('fileId'), error)
+      expect(core.getFile('fileId').error).toEqual(
+        'Reconnect to the company VPN and retry',
+      )
+    })
+
     it('should reset the error state when receiving the upload event', () => {
       using core = new Core()
       // @ts-expect-error test does not care about missing properties
@@ -2898,6 +3214,41 @@ describe('src/Core', () => {
       // Used by the Google Picker when adding the picked files fails
       expect(core.i18n('failedToAddFiles')).toBe('Failed to add files')
       expect(logger.error).not.toHaveBeenCalled()
+    })
+
+    it('gives plugins the English plural form for untranslated core strings', () => {
+      // Russian has three forms: 21 takes the first one, English the second.
+      const ruPluralize = (n: number) => {
+        if (n % 10 === 1 && n % 100 !== 11) return 0
+        if ([2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100))
+          return 1
+        return 2
+      }
+      using core = new Core({
+        locale: {
+          strings: { files: { 0: '%{smart_count} файл', 1: 'x', 2: 'y' } },
+          pluralize: ruPluralize,
+        },
+      })
+      class TestPlugin<M extends Meta, B extends Body> extends BasePlugin<
+        PluginOpts,
+        M,
+        B
+      > {
+        constructor(uppy: Core<M, B>) {
+          super(uppy, {})
+          this.id = 'TestPlugin'
+          this.type = 'acquirer'
+          this.i18nInit()
+        }
+      }
+      core.use(TestPlugin)
+      const plugin = core.getPlugin('TestPlugin')!
+
+      expect(plugin.i18n('youCanOnlyUploadX', { smart_count: 21 })).toBe(
+        'You can only upload 21 files',
+      )
+      expect(plugin.i18n('files', { smart_count: 21 })).toBe('21 файл')
     })
   })
 

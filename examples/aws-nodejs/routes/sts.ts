@@ -11,7 +11,7 @@ import { Router } from 'express'
 
 const expiresIn = 900 // 15 minutes
 
-// Must match the prefix used by routes/presign.js and by generateObjectKey in
+// Must match the prefix used by routes/presign.ts and by generateObjectKey in
 // public/index.html, since the policy below is scoped to it.
 const directory = 'uppy-nodejs-example'
 
@@ -19,7 +19,7 @@ const directory = 'uppy-nodejs-example'
 // prefix. This endpoint is unauthenticated, so keep the scope as narrow as
 // possible: AbortMultipartUpload is destructive, and a bucket-wide grant would
 // let any caller abort unrelated uploads.
-const policy = {
+const uploadPolicy = (bucket: string) => ({
   Version: '2012-10-17',
   Statement: [
     {
@@ -32,12 +32,10 @@ const policy = {
         's3:ListMultipartUploadParts',
         's3:AbortMultipartUpload',
       ],
-      Resource: [
-        `arn:aws:s3:::${process.env.COMPANION_AWS_BUCKET}/${directory}/*`,
-      ],
+      Resource: [`arn:aws:s3:::${bucket}/${directory}/*`],
     },
   ],
-}
+})
 
 let stsClient: STSClient
 function getSTSClient() {
@@ -58,19 +56,22 @@ export const sts = router.get('/s3/sts', (_req, res, next) => {
   // are authorized to perform that operation, and if the request is legit.
   // For the sake of simplification, we skip that check in this example.
 
+  const bucket = process.env.COMPANION_AWS_BUCKET
+  if (!bucket) throw new Error('Missing COMPANION_AWS_BUCKET')
+
   getSTSClient()
     .send(
       new GetFederationTokenCommand({
         Name: '123user',
         DurationSeconds: expiresIn,
-        Policy: JSON.stringify(policy),
+        Policy: JSON.stringify(uploadPolicy(bucket)),
       }),
     )
     .then((response) => {
-      res.setHeader('Cache-Control', `public,max-age=${expiresIn}`)
+      res.setHeader('Cache-Control', 'no-store')
       res.json({
         credentials: response.Credentials,
-        bucket: process.env.COMPANION_AWS_BUCKET,
+        bucket,
         region: process.env.COMPANION_AWS_REGION,
       })
     }, next)

@@ -1,4 +1,4 @@
-// The IANA content-coding registry, apart from `identity`
+// Compressed content codings, including common compatibility aliases
 const COMPRESSION_ENCODINGS = new Set([
   'aes128gcm',
   'br',
@@ -10,6 +10,7 @@ const COMPRESSION_ENCODINGS = new Set([
   'gzip',
   'pack200-gzip',
   'x-compress',
+  'x-deflate',
   'x-gzip',
   'zstd',
 ])
