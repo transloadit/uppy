@@ -437,8 +437,6 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
 
   openModal = (): Promise<void> => {
     const { promise, resolve } = createPromise<void>()
-    // e.g. a Golden Retriever restore() completes without an 'upload' event.
-    this.#closeRequested = false
     // save active element, so we can restore focus when modal is closed
     this.savedActiveElement = document.activeElement as HTMLElement
 
@@ -940,24 +938,14 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
     }
   }
 
-  /** Set once a finished upload asked to close; cleared by the next upload or open. */
-  #closeRequested = false
-
-  private handleUploadStarted = () => {
-    this.#closeRequested = false
-  }
-
   private handleComplete = (result: UploadResult<M, B>) => {
     if (
-      !this.opts.closeAfterFinish ||
-      this.#closeRequested ||
-      !this.uppy.isUploadSessionComplete(result)
+      this.opts.closeAfterFinish &&
+      this.uppy.isUploadSessionComplete(result)
     ) {
-      return
+      // All uploads are done
+      this.requestCloseModal()
     }
-    // All uploads are done
-    this.#closeRequested = true
-    this.requestCloseModal()
   }
 
   #generateLargeThumbnailIfSingleFile = () => {
@@ -1019,7 +1007,6 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
     this.uppy.on('plugin-remove', this.removeTarget)
     this.uppy.on('file-added', this.hideAllPanels)
     this.uppy.on('dashboard:modal-closed', this.hideAllPanels)
-    this.uppy.on('upload', this.handleUploadStarted)
     this.uppy.on('complete', this.handleComplete)
 
     this.uppy.on('files-added', this.#generateLargeThumbnailIfSingleFile)
@@ -1056,7 +1043,6 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
     this.uppy.off('plugin-remove', this.removeTarget)
     this.uppy.off('file-added', this.hideAllPanels)
     this.uppy.off('dashboard:modal-closed', this.hideAllPanels)
-    this.uppy.off('upload', this.handleUploadStarted)
     this.uppy.off('complete', this.handleComplete)
 
     this.uppy.off('files-added', this.#generateLargeThumbnailIfSingleFile)
