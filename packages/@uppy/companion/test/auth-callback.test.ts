@@ -41,6 +41,8 @@ const options = {
   filePath: './test/output',
   server: { ...defaultOptions.server, host: 'localhost:3020' },
   redisPubSubScope: 'auth-callback-test',
+  // required by validateConfig; send-token refuses every origin without it
+  corsOrigins: true,
 }
 const token = generateEncryptedAuthToken(
   { dropbox: { accessToken: 'fixture-token' } },
@@ -274,6 +276,42 @@ describe.each(['memory', 'redis'] as const)('%s auth callback', (mode) => {
       })
     },
   )
+
+  run('keeps a pending result rather than a later failure', async () => {
+    const flow = await start()
+    await flow.callback()
+    bus = flow.publisher
+    await publishAuthCallback(flow.callbackToken, { error: true }, options, {
+      keepPending: true,
+    })
+    expect(await flow.connect()).toEqual({ token })
+  })
+
+  run(
+    'gives an already subscribed socket the pending result rather than a later failure',
+    async () => {
+      const flow = await start()
+      const { result } = await connectSubscribed(flow)
+      // a result retained without reaching this socket, e.g. while it was not
+      // yet subscribed, published through a bus it does not listen on
+      bus = new EventEmitter()
+      await publishAuthCallback(flow.callbackToken, { token }, options)
+      bus = flow.publisher
+      await publishAuthCallback(flow.callbackToken, { error: true }, options, {
+        keepPending: true,
+      })
+      expect(await result).toEqual({ token })
+    },
+  )
+
+  run('retains a failure when no result is pending', async () => {
+    const flow = await start()
+    bus = flow.publisher
+    await publishAuthCallback(flow.callbackToken, { error: true }, options, {
+      keepPending: true,
+    })
+    expect(await flow.connect()).toEqual({ error: true })
+  })
 
   run('allows only one consumer to take a retained result', async () => {
     const flow = await start()

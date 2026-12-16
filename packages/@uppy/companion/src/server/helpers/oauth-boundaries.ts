@@ -1,4 +1,5 @@
 import type { Response } from 'express'
+import type { Promisable } from 'type-fest'
 
 import type { Request, RequestHandler } from '../../types/express.js'
 
@@ -7,7 +8,7 @@ import { isRecord } from './type-guards.js'
 /**
  * Prevent Grant from copying arbitrary or recursive input into the session.
  * `answerRejectedCallback` may answer a rejected OAuth callback itself, and
- * returns whether it did.
+ * returns (or resolves to) whether it did.
  */
 export function guardGrantInput(
   getDynamicFields: (provider: string) => readonly string[] | undefined,
@@ -15,19 +16,19 @@ export function guardGrantInput(
     req: Request,
     res: Response,
     status: number,
-  ) => boolean = () => false,
+  ) => Promisable<boolean> = () => false,
 ): RequestHandler {
-  return (req, res, next) => {
+  return async (req, res, next) => {
     const isCallback = req.params['override'] === 'callback'
-    const reject = (status: number) => {
-      if (isCallback && answerRejectedCallback(req, res, status)) return
+    const reject = async (status: number) => {
+      if (isCallback && (await answerRejectedCallback(req, res, status))) return
       res.sendStatus(status)
     }
     const provider = req.params['oauthProvider']
     const dynamicFields =
       typeof provider === 'string' ? getDynamicFields(provider) : undefined
     if (dynamicFields == null) {
-      reject(400)
+      await reject(400)
       return
     }
     // Providers add their own callback parameters (Google's `iss`, Facebook's
@@ -35,12 +36,17 @@ export function guardGrantInput(
     const allowedFields = isCallback
       ? undefined
       : new Set(['state', ...dynamicFields])
+    // Grant fails a POST without a body as a server error.
+    if (req.method === 'POST' && !req.body) {
+      await reject(400)
+      return
+    }
     let bytes = 0
     let fields = 0
     for (const input of [req.query, req.body]) {
       if (input == null) continue
       if (!isRecord(input)) {
-        reject(400)
+        await reject(400)
         return
       }
       // Stop at the budget rather than enumerating an entire host-parsed object.
@@ -53,12 +59,12 @@ export function guardGrantInput(
           (allowedFields && !allowedFields.has(key)) ||
           typeof value !== 'string'
         ) {
-          reject(400)
+          await reject(400)
           return
         }
         bytes += Buffer.byteLength(key) + Buffer.byteLength(value)
         if (bytes > 8192) {
-          reject(413)
+          await reject(413)
           return
         }
       }

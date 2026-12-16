@@ -1,5 +1,7 @@
 import type { GrantProvider } from 'grant'
 
+import { isRecord } from '../server/helpers/type-guards.js'
+
 export type GrantProviderStaticConfig = Pick<
   GrantProvider,
   | 'state'
@@ -77,4 +79,53 @@ export default function grantConfig(): GrantStaticConfig {
       callback: '/zoom/callback',
     },
   }
+}
+
+/** Fields that must stay Grant's own random values: its CSRF and OIDC checks. */
+const nonDynamicFields = new Set(['state', 'nonce'])
+
+/**
+ * A copy of a provider's Grant config whose `dynamic`, and that of each of its
+ * `overrides`, is a list of fields without `state` and `nonce`. Grant merges
+ * the input it stores for /connect, which always holds the `state` Companion
+ * passes, into the config for every field `dynamic` lists (all of them for
+ * `true`), so listing these would replace Grant's random values with the
+ * request's. `warn` is called for each config that had to change.
+ */
+export function sanitizeGrantDynamic<T>(
+  name: string,
+  config: T,
+  warn: (message: string) => void,
+): T {
+  if (!isRecord(config)) return config
+  let result: Record<string, unknown> = config
+  const { dynamic, overrides } = config
+  if (dynamic != null) {
+    const fields = Array.isArray(dynamic)
+      ? dynamic.filter(
+          (field): field is string =>
+            typeof field === 'string' && !nonDynamicFields.has(field),
+        )
+      : []
+    if (!Array.isArray(dynamic) || fields.length !== dynamic.length) {
+      // `false` is Grant's own way to say none
+      if (dynamic !== false) {
+        warn(
+          `Grant config ${name} sets \`dynamic: ${JSON.stringify(dynamic)}\`, which Companion treats as \`dynamic: ${JSON.stringify(fields)}\`: list the fields to accept, without \`state\` and \`nonce\``,
+        )
+      }
+      result = { ...result, dynamic: fields }
+    }
+  }
+  // Grant reads overrides with Object.keys, so a list works too (as `0`, `1`...)
+  if (typeof overrides === 'object' && overrides !== null) {
+    const entries = Object.entries(overrides)
+    const sanitized = entries.map(([key, override]) => [
+      key,
+      sanitizeGrantDynamic(`${name}.overrides.${key}`, override, warn),
+    ])
+    if (sanitized.some(([, override], i) => override !== entries[i]?.[1]))
+      result = { ...result, overrides: Object.fromEntries(sanitized) }
+  }
+  return result as T
 }
