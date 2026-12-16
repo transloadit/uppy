@@ -157,12 +157,12 @@ describe('OAuth request boundaries', () => {
     await request(app).get('/connect/dropbox').expect(302)
   })
 
-  test('accepts provider-specific callback parameters, bounded by type and size', () => {
+  test('accepts provider-specific callback parameters, bounded by type and size', async () => {
     const guard = guardGrantInput(() => [])
-    const run = (query: Record<string, unknown>) => {
+    const run = async (query: Record<string, unknown>) => {
       let status: number | undefined
       const next = vi.fn()
-      guard(
+      await guard(
         {
           params: { oauthProvider: 'google', override: 'callback' },
           query,
@@ -174,7 +174,7 @@ describe('OAuth request boundaries', () => {
     }
     // Google adds `iss` (RFC 9207)
     expect(
-      run({
+      await run({
         code: 'code',
         state: 'state',
         scope: 'drive.readonly',
@@ -185,7 +185,7 @@ describe('OAuth request boundaries', () => {
     ).toBe('next')
     // Facebook's error callback
     expect(
-      run({
+      await run({
         error: 'access_denied',
         error_code: '200',
         error_description: 'Permissions error',
@@ -193,8 +193,8 @@ describe('OAuth request boundaries', () => {
         state: 'state',
       }),
     ).toBe('next')
-    expect(run({ state: { nested: 'value' } })).toBe(400)
-    expect(run({ code: 'a'.repeat(8193) })).toBe(413)
+    expect(await run({ state: { nested: 'value' } })).toBe(400)
+    expect(await run({ code: 'a'.repeat(8193) })).toBe(413)
   })
 
   test('tells the waiting Uppy client when a callback is rejected', async () => {
@@ -211,6 +211,9 @@ describe('OAuth request boundaries', () => {
     // a callback with neither a code nor an error
     await agent.get('/connect/dropbox/callback').expect(400)
     expect(messages).toEqual([{ error: true }, { error: true }])
+    expect(await retainedCallback(authCallbackToken)).toEqual({
+      error: true,
+    })
   })
 
   test('still answers 400 to a rejected callback when the session state is not ours', async () => {
@@ -252,12 +255,11 @@ describe('OAuth request boundaries', () => {
   })
 
   test.each([
-    // the host app's routes come next
-    ['the customer origin list', {}, { allowedOrigin: tenantA }, 404],
-    ['corsOrigins', { corsOrigins: [tenantA] }, {}, 403],
+    ['the customer origin list', {}, { allowedOrigin: tenantA }],
+    ['corsOrigins', { corsOrigins: [tenantA] }, {}],
   ])(
     'send-token still refuses an origin not in %s when publishing the failure fails',
-    async (_name, options, seedQuery, status) => {
+    async (_name, options, seedQuery) => {
       const agent = request.agent(embedded(options))
       const authCallbackToken = randomUUID()
       await agent
@@ -269,7 +271,11 @@ describe('OAuth request boundaries', () => {
       })
       const callback = await agent.get('/dropbox/callback').expect(302)
       const location = new URL(callback.get('location') ?? '')
-      await agent.get(`${location.pathname}${location.search}`).expect(status)
+      // the error page closes the window, which the client notices
+      const response = await agent
+        .get(`${location.pathname}${location.search}`)
+        .expect(403)
+      expect(response.text).toContain('Authentication failed')
     },
   )
 

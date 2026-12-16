@@ -112,7 +112,7 @@ describe('OAuth token hand-off', () => {
       companion: { options: { secret: 'secret' } },
     } as unknown as Request
     const res = { status: vi.fn(() => res), send: vi.fn() }
-    callback(req, res as unknown as Response)
+    await callback(req, res as unknown as Response)
     expect(res.status).toHaveBeenCalledWith(400)
     expect(req.session.grant?.response).toBeUndefined()
   })

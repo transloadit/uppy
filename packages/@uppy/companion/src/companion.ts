@@ -110,6 +110,16 @@ export function app(optionsArg: CompanionInitOptions): {
 
   providerManager.addProviderOptions(options, grantConfig, getOauthProvider)
 
+  for (const [provider, config] of Object.entries(grantConfig)) {
+    // Grant takes `true` too, but /connect then accepts only `state`.
+    if ((config?.dynamic as unknown) === true) {
+      logger.warn(
+        `Grant config of provider ${provider} sets \`dynamic: true\`: list the dynamic fields to accept instead, as Companion only accepts \`state\` for it`,
+        'startup.grant.dynamic',
+      )
+    }
+  }
+
   // mask provider secrets from log messages
   logger.setMaskables(getMaskableSecrets(options))
 
@@ -136,7 +146,7 @@ export function app(optionsArg: CompanionInitOptions): {
   const rejectUnstartedOAuthCallback: RequestHandler<{
     oauthProvider: string
     override?: string
-  }> = (req, res, next) => {
+  }> = async (req, res, next) => {
     const { oauthProvider, override } = req.params
     // override === 'callback' is Grant's own callback URL, matched the way Grant matches it
     if (override !== 'callback') {
@@ -145,7 +155,7 @@ export function app(optionsArg: CompanionInitOptions): {
     }
     const pendingProvider = req.session?.grant?.provider
     if (pendingProvider && pendingProvider !== oauthProvider) {
-      if (sendLoginFailed(req, res, options.secret)) return
+      if (await sendLoginFailed(req, res, options)) return
       res.sendStatus(400)
       return
     }
@@ -157,7 +167,7 @@ export function app(optionsArg: CompanionInitOptions): {
     const input: Record<string, unknown> =
       Object.keys(req.query).length > 0 ? req.query : asRecord(req.body)
     if (input['code'] ? !req.session?.grant?.state : !input['error']) {
-      if (sendLoginFailed(req, res, options.secret)) return
+      if (await sendLoginFailed(req, res, options)) return
       // Also what an expired session looks like: tell the user to retry.
       res
         .status(400)
@@ -196,7 +206,7 @@ export function app(optionsArg: CompanionInitOptions): {
         // Grant also takes `true`, allowing any field: allow only `state` then.
         return Array.isArray(dynamic) ? dynamic : []
       },
-      (req, res, status) => sendLoginFailed(req, res, options.secret, status),
+      (req, res, status) => sendLoginFailed(req, res, options, status),
     ),
     // before the credentials middleware, which fetches provider keys
     rejectUnstartedOAuthCallback,
