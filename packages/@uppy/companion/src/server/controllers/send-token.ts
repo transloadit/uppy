@@ -7,6 +7,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { publishAuthCallback } from '../auth-callback.js'
 import { corsAllows, isOriginAllowed } from '../helpers/cors-origins.js'
 import {
+  authCallbackErrorHtml,
   authCallbackSuccessHtml,
   legacyAuthCallbackHtml,
 } from '../helpers/html.js'
@@ -69,7 +70,6 @@ export default async function sendToken(
     // The pending token is gone: tell the waiting client the login failed.
     // Only the error goes to the refused origin, never the token.
     await answerLoginFailed(
-      req,
       res,
       companion.options,
       { authCallbackToken, origin: clientOrigin },
@@ -81,11 +81,18 @@ export default async function sendToken(
   // only new Uppy clients will set an authCallbackToken in the state
   // in that case, we send the token through the emitter.
   if (authCallbackToken) {
-    await publishAuthCallback(
-      authCallbackToken,
-      { token: uppyAuthToken },
-      companion.options,
-    )
+    try {
+      await publishAuthCallback(
+        authCallbackToken,
+        { token: uppyAuthToken },
+        companion.options,
+      )
+    } catch {
+      // Already logged. The error page closes the window, which the client
+      // reports as a canceled login.
+      res.status(500).send(authCallbackErrorHtml())
+      return
+    }
     res.send(authCallbackSuccessHtml())
   } else {
     // postMessage() delivers to the scheme://host:port of its target origin, so

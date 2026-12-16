@@ -24,7 +24,6 @@ import logger from '../logger.js'
  * error.
  */
 export async function answerLoginFailed(
-  req: Request,
   res: Response,
   options: CompanionInitOptions,
   {
@@ -40,10 +39,9 @@ export async function answerLoginFailed(
       await publishAuthCallback(authCallbackToken, { error: true }, options, {
         keepPending: true,
       })
-    } catch (err) {
-      // Still answer: the error page closes the window, which the client
-      // then reports as a canceled login rather than hanging.
-      logger.error(err, 'callback.login-failed.publish.error', req.id)
+    } catch {
+      // Already logged. Still answer: the error page closes the window, which
+      // the client then reports as a canceled login rather than hanging.
     }
     res.status(status).send(authCallbackErrorHtml())
   } else {
@@ -78,7 +76,7 @@ export async function sendLoginFailed(
     return false
   }
   if (!decoded) return false
-  await answerLoginFailed(req, res, options, decoded, status)
+  await answerLoginFailed(res, options, decoded, status)
   return true
 }
 

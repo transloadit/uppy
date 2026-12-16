@@ -1,9 +1,11 @@
 import type { Server } from 'node:http'
+import type { Socket } from 'node:net'
 
 import type { EmitterLike } from '../dist/server/emitter/index.js'
 
 import { EventEmitter, once } from 'node:events'
 import { createServer } from 'node:http'
+import { createServer as createTcpServer } from 'node:net'
 
 import express from 'express'
 import session from 'express-session'
@@ -136,9 +138,9 @@ describe.each(['memory', 'redis'] as const)('%s auth callback', (mode) => {
       callbackToken,
       publisher,
       subscriber,
-      async callback() {
+      callback(status = 200) {
         bus = publisher
-        await request(app).get('/send-token').expect(200)
+        return request(app).get('/send-token').expect(status)
       },
       connect(signal = AbortSignal.timeout(2000)) {
         bus = subscriber
@@ -153,14 +155,17 @@ describe.each(['memory', 'redis'] as const)('%s auth callback', (mode) => {
     }
   }
 
-  async function connectSubscribed(flow: Awaited<ReturnType<typeof start>>) {
+  async function connectSubscribed(
+    flow: Awaited<ReturnType<typeof start>>,
+    signal?: AbortSignal,
+  ) {
     const ready = Promise.withResolvers<void>()
     const on = flow.subscriber.on.bind(flow.subscriber)
     vi.spyOn(flow.subscriber, 'on').mockImplementation(async (...args) => {
       await on(...args)
       ready.resolve()
     })
-    const result = flow.connect()
+    const result = flow.connect(signal)
     await ready.promise
     return { result }
   }
@@ -209,29 +214,130 @@ describe.each(['memory', 'redis'] as const)('%s auth callback', (mode) => {
     expect(JSON.stringify(published)).not.toContain(flow.callbackToken)
   })
 
+  run('removes the retained result when publication fails', async () => {
+    const flow = await start()
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    bus = flow.publisher
+    vi.spyOn(flow.publisher, 'emit').mockRejectedValueOnce(new Error())
+    await expect(
+      publishAuthCallback(flow.callbackToken, { token }, options),
+    ).rejects.toThrow('OAuth callback publication failed')
+    expect(await takeAuthCallback(flow.callbackToken, options)).toBeUndefined()
+  })
+
+  run(
+    'keeps a pending result when a later failure cannot be published',
+    async () => {
+      const flow = await start()
+      vi.spyOn(console, 'log').mockImplementation(() => {})
+      await flow.callback()
+      bus = flow.publisher
+      vi.spyOn(flow.publisher, 'emit').mockRejectedValueOnce(new Error())
+      await expect(
+        publishAuthCallback(flow.callbackToken, { error: true }, options, {
+          keepPending: true,
+        }),
+      ).rejects.toThrow('OAuth callback publication failed')
+      expect(await flow.connect()).toEqual({ token })
+    },
+  )
+
   if (mode === 'redis')
-    run.each([true, false])('live with SET failure %s', async (setFails) => {
+    run('responds with a generic error when retention fails', async () => {
       const flow = await start()
       const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-      vi.spyOn(Pipeline.prototype, 'exec').mockRejectedValue(new Error())
-      const { result } = await connectSubscribed(flow)
-      void result.catch(() => {})
-      if (setFails)
-        vi.spyOn(storage!, 'set').mockRejectedValueOnce(
-          Object.assign(new Error('Retained writes unavailable'), {
-            command: {
-              name: 'set',
-              args: ['callback-key', JSON.stringify({ token })],
-            },
-          }),
-        )
-      await flow.callback()
-      expect(await result).toEqual({ token })
+      vi.spyOn(Redis.prototype, 'set').mockRejectedValueOnce(
+        Object.assign(new Error('Retained writes unavailable'), {
+          command: {
+            name: 'set',
+            args: [flow.callbackToken, JSON.stringify({ token })],
+          },
+        }),
+      )
+      const emit = vi.spyOn(flow.publisher, 'emit')
+      const response = await flow.callback(500)
+      // fail closed: no live delivery of a result that was not retained
+      expect(emit).not.toHaveBeenCalled()
+      expect(response.text).not.toContain(token)
+      expect(response.text).not.toContain(flow.callbackToken)
       const output = log.mock.calls.flat().join(' ')
-      expect(output).toContain('socket.auth.redis.error')
-      if (setFails) expect(output).toContain('auth.callback.retain.error')
+      expect(output).toContain('auth.callback.retain.error')
       expect(output).not.toContain(token)
+      expect(output).not.toContain(flow.callbackToken)
     })
+
+  if (mode === 'redis')
+    run(
+      'fails within five seconds while Redis does not answer',
+      async () => {
+        const flow = await start()
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+        // accepts connections, like a paused Redis, but never answers
+        const connections: Socket[] = []
+        const silent = createTcpServer((socket) => connections.push(socket))
+        silent.listen(0, '127.0.0.1')
+        await once(silent, 'listening')
+        const address = silent.address()
+        if (!address || typeof address === 'string') throw new Error('No port')
+        storage = new Redis({ host: '127.0.0.1', port: address.port })
+        try {
+          const started = Date.now()
+          await flow.callback(500)
+          const elapsed = Date.now() - started
+          expect(elapsed).toBeGreaterThanOrEqual(4900)
+          expect(elapsed).toBeLessThan(5500)
+        } finally {
+          storage.disconnect()
+          for (const socket of connections) socket.destroy()
+          silent.close()
+        }
+      },
+      10_000,
+    )
+
+  if (mode === 'redis')
+    run('works with a lazily connecting Redis client', async () => {
+      const flow = await start()
+      storage = new Redis(process.env['COMPANION_REDIS_URL']!, {
+        lazyConnect: true,
+      })
+      clients.push(storage)
+      await flow.callback()
+      expect(await flow.connect()).toEqual({ token })
+    })
+
+  if (mode === 'redis')
+    run.each(['stored', 'live'] as const)(
+      'closes a socket whose %s replay fails, leaving the result',
+      async (when) => {
+        const flow = await start()
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+        const original = Pipeline.prototype.exec
+        const exec = vi.spyOn(Pipeline.prototype, 'exec')
+        const controller = new AbortController()
+        let result: Promise<unknown>
+        if (when === 'stored') {
+          await flow.callback()
+          exec.mockRejectedValueOnce(new Error())
+          result = flow.connect(controller.signal)
+        } else {
+          // the replay after subscribing finds nothing; the live one fails
+          exec
+            .mockImplementationOnce(function (this: Pipeline, ...args) {
+              return original.apply(this, args)
+            })
+            .mockRejectedValueOnce(new Error())
+          ;({ result } = await connectSubscribed(flow, controller.signal))
+          await flow.callback()
+        }
+        void result.catch(() => {})
+        const socket = sockets.at(-1)!
+        if (socket.readyState !== WebSocket.CLOSED) await once(socket, 'close')
+        controller.abort()
+        await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+        expect(await flow.connect()).toEqual({ token })
+      },
+    )
 
   run(
     'keeps the result when a socket closes before subscription completes',

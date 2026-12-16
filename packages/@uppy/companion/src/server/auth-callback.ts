@@ -6,7 +6,29 @@ import * as logger from './logger.js'
 import * as redis from './redis.js'
 
 const expirySeconds = 60
+const commandTimeoutMs = 5000
 const pending = new Map<string, { data: object; timer: NodeJS.Timeout }>()
+
+/**
+ * Give up on a command that carries a login result after five seconds, also
+ * when Redis is unreachable and the command waits in ioredis' offline queue,
+ * so the login fails instead of holding the callback request open. The command
+ * itself is not cancelled and may still run later.
+ */
+async function bounded<T>(run: () => T | Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new Error('OAuth Redis command timed out')),
+      commandTimeoutMs,
+    )
+  })
+  try {
+    return await Promise.race([run(), timedOut])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 function storageKey(token: string, options: CompanionInitOptions) {
   const prefix = options.redisPubSubScope ? `${options.redisPubSubScope}:` : ''
@@ -17,6 +39,7 @@ function storageKey(token: string, options: CompanionInitOptions) {
  * Deliver a login result to the socket waiting on `token`, and retain it for a
  * socket that subscribes late. With `keepPending`, a result still waiting to be
  * taken is kept, so a later failure cannot replace a successful login.
+ * Rejects, after logging, when the result cannot be retained or published.
  */
 export async function publishAuthCallback(
   token: string,
@@ -26,38 +49,53 @@ export async function publishAuthCallback(
 ): Promise<void> {
   const key = storageKey(token, options)
   const storage = redis.client()
-  let retained = false
-  // Bound waits with redisOptions.commandTimeout and enableOfflineQueue: false.
-  // Local timeouts can let a late SET recreate an already consumed result.
+  // Do not leave a result behind a failure page. With keepPending, the stored
+  // result may be an earlier successful one, so leave it; a leftover error
+  // result is harmless.
+  const discard = () => {
+    if (keepPending) return
+    if (storage) {
+      // Queued after the SET on the same connection, so it runs after it, also
+      // when both are resent after a reconnect. Best effort: Redis may be gone.
+      storage.del(key).catch(() => {})
+    } else {
+      clearTimeout(pending.get(key)?.timer)
+      pending.delete(key)
+    }
+  }
   try {
     // When keepPending stores nothing, the result already stored stays, and
-    // `retained` still tells sockets to take it from storage: they get that
-    // earlier result, not this one.
+    // sockets, told to take it from storage, get that earlier result.
     if (storage) {
       const value = jsonStringify(data)
-      await (keepPending
-        ? storage.set(key, value, 'EX', expirySeconds, 'NX')
-        : storage.set(key, value, 'EX', expirySeconds))
+      await bounded(() =>
+        keepPending
+          ? storage.set(key, value, 'EX', expirySeconds, 'NX')
+          : storage.set(key, value, 'EX', expirySeconds),
+      )
     } else if (!keepPending || !pending.has(key)) {
       clearTimeout(pending.get(key)?.timer)
       const timer = setTimeout(() => pending.delete(key), expirySeconds * 1000)
       timer.unref()
       pending.set(key, { data, timer })
     }
-    retained = true
   } catch {
-    // Pub/sub may still work when Redis rejects writes (for example, on OOM).
+    // A SET that timed out here can still land later.
+    discard()
     // Redis errors include SET arguments, so never log the error or token.
     logger.error('OAuth retention failed', 'auth.callback.retain.error')
+    throw new Error('OAuth callback retention failed')
   }
 
   // Keep the first argument compatible with older socket workers. The second
   // marks retained results so new workers consume storage instead of replaying
   // the publication after another socket already consumed it.
   try {
-    await emitter().emit(token, data, retained)
+    await bounded(() => emitter().emit(token, data, true))
   } catch {
+    discard()
     // Keep command arguments out of the request error handler and response.
+    logger.error('OAuth publication failed', 'auth.callback.publish.error')
     throw new Error('OAuth callback publication failed')
   }
 }
@@ -70,7 +108,9 @@ export async function takeAuthCallback(
   const storage = redis.client()
   if (storage) {
     // MULTI makes reading and deleting atomic, including on Redis before GETDEL.
-    const results = await storage.multi().get(key).del(key).exec()
+    const results = await bounded(() =>
+      storage.multi().get(key).del(key).exec(),
+    )
     const [error, data] = results?.[0] ?? []
     if (error) throw error
     return typeof data === 'string' ? JSON.parse(data) : undefined
