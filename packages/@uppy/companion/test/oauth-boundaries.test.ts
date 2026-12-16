@@ -399,6 +399,11 @@ describe('OAuth request boundaries', () => {
       { overrides: { tenant: { dynamic: true } } },
       '/connect/legacy/tenant',
     ],
+    [
+      '`dynamic: true` in overrides given as a list',
+      { overrides: [{ dynamic: true }] },
+      '/connect/legacy/0',
+    ],
   ])(
     'keeps its own CSRF state for a custom provider with %s',
     async (_name, config, connectPath) => {
@@ -428,16 +433,42 @@ describe('OAuth request boundaries', () => {
   test.each([false, 'subdomain', { subdomain: true }])(
     'connects a custom provider with `dynamic: %j`',
     async (dynamic) => {
-      vi.spyOn(console, 'log').mockImplementation(() => {})
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
       const app = embedded({
         customProviders: {
           legacy: { module: LegacyProvider, config: legacyConfig({ dynamic }) },
         },
       })
+      // `false` is Grant's own way to say none
+      expect(
+        log.mock.calls.flat().join(' ').includes('startup.grant.dynamic'),
+      ).toBe(dynamic !== false)
       await request(app).get('/connect/legacy').expect(302)
       await request(app).get('/legacy/connect').expect(302)
     },
   )
+
+  test('keeps its own OIDC nonce for a custom provider with `nonce` in `dynamic`', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const app = embedded({
+      customProviders: {
+        legacy: {
+          module: LegacyProvider,
+          config: legacyConfig({ nonce: true, dynamic: ['nonce'] }),
+        },
+      },
+    })
+    // `nonce` is no longer a dynamic field, so the input guard refuses it
+    await request(app)
+      .get('/connect/legacy')
+      .query({ nonce: 'chosen-by-the-request' })
+      .expect(400)
+    const response = await request(app).get('/connect/legacy').expect(302)
+    // Grant's random nonce
+    expect(
+      new URL(response.get('location') ?? '').searchParams.get('nonce'),
+    ).toMatch(/^[0-9a-f]{40}$/)
+  })
 
   test('keeps the dynamic fields a custom provider lists', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})

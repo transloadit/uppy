@@ -117,15 +117,15 @@ export function sanitizeGrantDynamic<T>(
       result = { ...result, dynamic: fields }
     }
   }
-  if (isRecord(overrides)) {
-    const sanitized = Object.fromEntries(
-      Object.entries(overrides).map(([key, override]) => [
-        key,
-        sanitizeGrantDynamic(`${name}.overrides.${key}`, override, warn),
-      ]),
-    )
-    if (Object.keys(sanitized).some((key) => sanitized[key] !== overrides[key]))
-      result = { ...result, overrides: sanitized }
+  // Grant reads overrides with Object.keys, so a list works too (as `0`, `1`...)
+  if (typeof overrides === 'object' && overrides !== null) {
+    const entries = Object.entries(overrides)
+    const sanitized = entries.map(([key, override]) => [
+      key,
+      sanitizeGrantDynamic(`${name}.overrides.${key}`, override, warn),
+    ])
+    if (sanitized.some(([, override], i) => override !== entries[i]?.[1]))
+      result = { ...result, overrides: Object.fromEntries(sanitized) }
   }
   return result as T
 }

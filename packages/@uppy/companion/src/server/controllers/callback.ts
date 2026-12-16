@@ -35,7 +35,8 @@ export async function answerLoginFailed(
 ): Promise<void> {
   if (typeof authCallbackToken === 'string' && authCallbackToken) {
     try {
-      // A repeated or forged callback must not undo a login that succeeded.
+      // No later failure may replace a login result still waiting for its
+      // socket (e.g. after a reloaded or forged callback).
       await publishAuthCallback(authCallbackToken, { error: true }, options, {
         keepPending: true,
       })
