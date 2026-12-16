@@ -99,6 +99,37 @@ and make sure to include styles for them as well.
 
 :::
 
+### Dragging and dropping folders
+
+Dragging and dropping folders onto the Dashboard works out of the box in
+browsers that support directory entries (`webkitGetAsEntry` / `getAsEntry` —
+Chrome, Firefox, Safari, and Edge), regardless of
+[`fileManagerSelectionType`](#filemanagerselectiontype).
+
+- **Recursive flattening:** Uppy walks dropped folders recursively and adds all
+  nested files to the queue (empty folders are skipped).
+- **Preserving paths (`file.meta.relativePath`):** Every file added from a
+  dropped folder (or selected through the folder picker) has
+  `file.meta.relativePath` set to its path relative to the dropped/selected root
+  folder, such as `'docs/Old Prague/airbnb.pdf'` (no leading slash). Files added
+  outside a folder have `relativePath: null`.
+- **Fallback:** In browsers without directory-entry support, Dashboard falls
+  back to top-level files from `dataTransfer.files`.
+- **Disabling drops:** Setting [`disableLocalFiles`](#disablelocalfiles) or
+  [`disabled`](#disabled) disables drag-and-drop altogether. To reject files
+  coming from dropped folders while still allowing single-file drops, check
+  `file.meta.relativePath` in
+  [`onBeforeFileAdded`](/docs/uppy/#onbeforefileaddedfile-files).
+
+```js
+const uppy = new Uppy().use(Dashboard, { inline: true, target: '#uppy' })
+
+uppy.on('file-added', (file) => {
+  // e.g. 'docs/Old Prague/airbnb.pdf' for a file from a dropped folder, or null
+  console.log(file.meta.relativePath)
+})
+```
+
 ## Restrictions
 
 Dashboard follows the core [`restrictions`](/docs/uppy/#restrictions) option
@@ -440,6 +471,10 @@ May be either `'files'`, `'folders'`, or `'both'`. Selecting entire folders for
 upload may not be supported on all
 [browsers](https://caniuse.com/#feat=input-file-directory).
 
+This option only affects the file picker dialog — dragging and dropping folders
+onto the Dashboard is always supported by default (see
+[Dragging and dropping folders](#dragging-and-dropping-folders)).
+
 #### `proudlyDisplayPoweredByUppy`
 
 Show the Uppy logo with a link (`boolean`, default: `true`).
@@ -627,7 +662,9 @@ Callback for the [`ondragover`][ondragover] event handler.
 
 #### `onDrop(event)`
 
-Callback for the [`ondrop`][ondrop] event handler.
+Callback for the [`ondrop`][ondrop] event handler. Runs synchronously when the
+drop occurs (before Uppy finishes asynchronously reading files from dropped
+folders, because browsers clear `event.dataTransfer` once the handler yields).
 
 #### `onDragLeave(event)`
 
