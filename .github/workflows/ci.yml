@@ -315,5 +315,6 @@ jobs:
             ${{ runner.os }}-yarn-
       - run: corepack yarn install --immutable
       - run: corepack yarn run build
+      - run: corepack yarn workspace uppy-io typecheck:registry
       - run: corepack yarn workspace uppy-io build
       - run: corepack yarn workspace uppy-io test

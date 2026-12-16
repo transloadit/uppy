@@ -1,6 +1,6 @@
 {
   "extends": "@uppy-dev/tsconfig",
-  "exclude": ["build"],
+  "exclude": ["build", "registry", "static/r"],
   "references": [
     { "path": "../packages/@uppy/drag-drop/tsconfig.build.json" },
     { "path": "../packages/@uppy/react/tsconfig.build.json" },

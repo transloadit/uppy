@@ -16555,6 +16555,19 @@ __metadata:
   languageName: node
   linkType: hard
 
+"lucide-react@npm:^1.89.0":
+  version: 1.89.0
+  resolution: "lucide-react@npm:1.89.0"
+  peerDependencies:
+    "@types/react": "*"
+    react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
+  peerDependenciesMeta:
+    "@types/react":
+      optional: true
+  checksum: 10/0be875bc13d2f192434777d09ec143a39d36a10c1bd5699e57813021dcaa84c34fb76b977046325573977b5ad58a851ee60025a77935aab2cd7fe927f0f5eb84
+  languageName: node
+  linkType: hard
+
 "lz-string@npm:^1.5.0":
   version: 1.5.0
   resolution: "lz-string@npm:1.5.0"
@@ -24601,9 +24614,13 @@ __metadata:
     "@types/react-dom": "npm:^19.3.0"
     "@uidotdev/usehooks": "npm:^2.4.1"
     "@uppy-dev/tsconfig": "workspace:^"
+    "@uppy/aws-s3": "workspace:*"
+    "@uppy/core": "workspace:*"
     "@uppy/react": "workspace:*"
+    "@uppy/tus": "workspace:*"
     clsx: "npm:^2.1.1"
     dedent: "npm:^1.7.2"
+    lucide-react: "npm:^1.89.0"
     prism-react-renderer: "npm:^2.1.0"
     react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"

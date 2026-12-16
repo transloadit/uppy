@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "paths": {
+      "@/components/uppy-dropzone": ["./components/uppy-dropzone.tsx"],
+      "@/components/s3-uploader": ["./components/s3-uploader.tsx"],
+      "@/components/tus-uploader": ["./components/tus-uploader.tsx"],
+      "@/components/ui/button": ["./stubs/ui-button.d.ts"],
+      "@/components/ui/progress": ["./stubs/ui-progress.d.ts"],
+      "@/lib/utils": ["./stubs/utils.d.ts"]
+    }
+  },
+  "include": [
+    "./components/**/*.tsx",
+    "./type-tests/**/*.tsx",
+    "./stubs/**/*.d.ts"
+  ]
+}
