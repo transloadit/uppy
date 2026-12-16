@@ -13,10 +13,16 @@ function storageKey(token: string, options: CompanionInitOptions) {
   return `${prefix}companion:auth-callback:${token}`
 }
 
+/**
+ * Deliver a login result to the socket waiting on `token`, and retain it for a
+ * socket that subscribes late. With `keepPending`, a result still waiting to be
+ * taken is kept, so a later failure cannot replace a successful login.
+ */
 export async function publishAuthCallback(
   token: string,
   data: object,
   options: CompanionInitOptions,
+  { keepPending = false }: { keepPending?: boolean } = {},
 ): Promise<void> {
   const key = storageKey(token, options)
   const storage = redis.client()
@@ -24,9 +30,13 @@ export async function publishAuthCallback(
   // Bound waits with redisOptions.commandTimeout and enableOfflineQueue: false.
   // Local timeouts can let a late SET recreate an already consumed result.
   try {
+    // Either way, a socket takes the retained result, the kept one included.
     if (storage) {
-      await storage.set(key, jsonStringify(data), 'EX', expirySeconds)
-    } else {
+      const value = jsonStringify(data)
+      await (keepPending
+        ? storage.set(key, value, 'EX', expirySeconds, 'NX')
+        : storage.set(key, value, 'EX', expirySeconds))
+    } else if (!keepPending || !pending.has(key)) {
       clearTimeout(pending.get(key)?.timer)
       const timer = setTimeout(() => pending.delete(key), expirySeconds * 1000)
       timer.unref()

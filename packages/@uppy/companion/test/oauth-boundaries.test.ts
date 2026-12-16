@@ -216,6 +216,24 @@ describe('OAuth request boundaries', () => {
     })
   })
 
+  test('a rejected callback after send-token does not undo the delivered login', async () => {
+    const agent = request.agent(embedded())
+    const authCallbackToken = randomUUID()
+    await agent
+      .post(`/seed/${encodeURIComponent(tenantA)}`)
+      .query({ authCallbackToken })
+      .expect(200)
+    const callback = await agent.get('/dropbox/callback').expect(302)
+    const location = new URL(callback.get('location') ?? '')
+    const uppyAuthToken = location.searchParams.get('uppyAuthToken')
+    await agent.get(`${location.pathname}${location.search}`).expect(200)
+    // e.g. the user reloads the provider's callback URL
+    await agent.get('/connect/dropbox/callback').expect(400)
+    expect(await retainedCallback(authCallbackToken)).toEqual({
+      token: uppyAuthToken,
+    })
+  })
+
   test('still answers 400 to a rejected callback when the session state is not ours', async () => {
     const agent = request.agent(embedded())
     // Grant stores a `state` given to /connect in the session as is
@@ -292,7 +310,9 @@ describe('OAuth request boundaries', () => {
     const location = new URL(callback.get('location') ?? '')
     const uppyAuthToken = location.searchParams.get('uppyAuthToken') ?? ''
     expect(uppyAuthToken).not.toBe('')
-    const response = await agent.get(`${location.pathname}${location.search}`)
+    const response = await agent
+      .get(`${location.pathname}${location.search}`)
+      .expect(403)
     expect(response.text).not.toContain(uppyAuthToken)
     expect(messages).toEqual([{ error: true }])
     expect(await retainedCallback(authCallbackToken)).toEqual({
@@ -356,12 +376,14 @@ describe('OAuth request boundaries', () => {
       .expect(204)
   })
 
-  test('connects a custom provider whose Grant config has `dynamic: true`', async () => {
+  test('connects a custom provider whose Grant config has `dynamic: true`, with a CSRF state of its own', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     const app = embedded({
       customProviders: {
         legacy: {
           module: LegacyProvider,
           config: {
+            oauth: 2,
             authorize_url: 'http://auth.test/authorize',
             access_url: 'http://auth.test/token',
             key: 'key',
@@ -372,8 +394,20 @@ describe('OAuth request boundaries', () => {
         },
       },
     })
-    await request(app).get('/connect/legacy').expect(302)
-    await request(app).get('/legacy/connect').expect(302)
+    expect(log.mock.calls.flat().join(' ')).toContain('startup.grant.dynamic')
+    const response = await request(app)
+      .get('/connect/legacy')
+      .query({ state: 'chosen-by-the-request' })
+      .expect(302)
+    const location = new URL(response.get('location') ?? '')
+    expect(`${location.origin}${location.pathname}`).toBe(
+      'http://auth.test/authorize',
+    )
+    // Grant's random state, not the one the request passed
+    expect(location.searchParams.get('state')).toMatch(/^[0-9a-f]{40}$/)
+    // Companion's own flow still starts
+    const connect = await request(app).get('/legacy/connect').expect(302)
+    expect(connect.get('location')).toContain('/connect/legacy?state=')
   })
 
   test('uses the pending provider rather than an OAuth 1 URL exemption', async () => {

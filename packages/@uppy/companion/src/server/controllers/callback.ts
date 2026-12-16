@@ -35,10 +35,13 @@ export async function answerLoginFailed(
 ): Promise<void> {
   if (typeof authCallbackToken === 'string' && authCallbackToken) {
     try {
-      await publishAuthCallback(authCallbackToken, { error: true }, options)
+      // A repeated or forged callback must not undo a login that succeeded.
+      await publishAuthCallback(authCallbackToken, { error: true }, options, {
+        keepPending: true,
+      })
     } catch (err) {
       // Still answer: the error page closes the window, which the client
-      // notices even without the publication.
+      // then reports as a canceled login rather than hanging.
       logger.error(err, 'callback.login-failed.publish.error', req.id)
     }
     res.status(status).send(authCallbackErrorHtml())
