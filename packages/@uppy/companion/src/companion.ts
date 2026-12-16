@@ -21,7 +21,7 @@ import {
   getMaskableSecrets,
   validateConfig,
 } from './config/companion.js'
-import grantConfigFn from './config/grant.js'
+import grantConfigFn, { sanitizeGrantDynamic } from './config/grant.js'
 import { sendLoginFailed } from './server/controllers/callback.js'
 import googlePicker from './server/controllers/googlePicker.js'
 import * as controllers from './server/controllers/index.js'
@@ -110,17 +110,11 @@ export function app(optionsArg: CompanionInitOptions): {
 
   providerManager.addProviderOptions(options, grantConfig, getOauthProvider)
 
+  // Before Grant copies the config: `state` and `nonce` stay Grant's own.
   for (const [provider, config] of Object.entries(grantConfig)) {
-    // Grant also takes `true`, which lets every stored field through, `state`
-    // included: that would replace Grant's random CSRF state with the one the
-    // request passed to /connect. Accept no dynamic fields instead.
-    if (provider !== 'defaults' && (config?.dynamic as unknown) === true) {
-      logger.warn(
-        `Grant config of provider ${provider} sets \`dynamic: true\`, which Companion treats as \`dynamic: []\`: list the dynamic fields to accept instead`,
-        'startup.grant.dynamic',
-      )
-      config.dynamic = []
-    }
+    grantConfig[provider] = sanitizeGrantDynamic(provider, config, (message) =>
+      logger.warn(message, 'startup.grant.dynamic'),
+    )
   }
 
   // mask provider secrets from log messages

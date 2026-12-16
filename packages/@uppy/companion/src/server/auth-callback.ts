@@ -30,7 +30,9 @@ export async function publishAuthCallback(
   // Bound waits with redisOptions.commandTimeout and enableOfflineQueue: false.
   // Local timeouts can let a late SET recreate an already consumed result.
   try {
-    // Either way, a socket takes the retained result, the kept one included.
+    // When keepPending stores nothing, the result already stored stays, and
+    // `retained` still tells sockets to take it from storage: they get that
+    // earlier result, not this one.
     if (storage) {
       const value = jsonStringify(data)
       await (keepPending

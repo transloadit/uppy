@@ -376,38 +376,96 @@ describe('OAuth request boundaries', () => {
       .expect(204)
   })
 
-  test('connects a custom provider whose Grant config has `dynamic: true`, with a CSRF state of its own', async () => {
+  // Grant also accepts these, as a plain JS config may pass them
+  const legacyConfig = (config: Record<string, unknown>) =>
+    ({
+      oauth: 2,
+      authorize_url: 'http://auth.test/authorize',
+      access_url: 'http://auth.test/token',
+      key: 'key',
+      secret: 'secret',
+      ...config,
+    }) as never
+
+  test.each([
+    ['`dynamic: true`', { dynamic: true }, '/connect/legacy'],
+    [
+      '`state` in `dynamic`',
+      { dynamic: ['state', 'nonce'] },
+      '/connect/legacy',
+    ],
+    [
+      '`dynamic: true` in an override',
+      { overrides: { tenant: { dynamic: true } } },
+      '/connect/legacy/tenant',
+    ],
+  ])(
+    'keeps its own CSRF state for a custom provider with %s',
+    async (_name, config, connectPath) => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const app = embedded({
+        customProviders: {
+          legacy: { module: LegacyProvider, config: legacyConfig(config) },
+        },
+      })
+      expect(log.mock.calls.flat().join(' ')).toContain('startup.grant.dynamic')
+      const response = await request(app)
+        .get(connectPath)
+        .query({ state: 'chosen-by-the-request' })
+        .expect(302)
+      const location = new URL(response.get('location') ?? '')
+      expect(`${location.origin}${location.pathname}`).toBe(
+        'http://auth.test/authorize',
+      )
+      // Grant's random state, not the one the request passed
+      expect(location.searchParams.get('state')).toMatch(/^[0-9a-f]{40}$/)
+      // Companion's own flow still starts
+      const connect = await request(app).get('/legacy/connect').expect(302)
+      expect(connect.get('location')).toContain('/connect/legacy?state=')
+    },
+  )
+
+  test.each([false, 'subdomain', { subdomain: true }])(
+    'connects a custom provider with `dynamic: %j`',
+    async (dynamic) => {
+      vi.spyOn(console, 'log').mockImplementation(() => {})
+      const app = embedded({
+        customProviders: {
+          legacy: { module: LegacyProvider, config: legacyConfig({ dynamic }) },
+        },
+      })
+      await request(app).get('/connect/legacy').expect(302)
+      await request(app).get('/legacy/connect').expect(302)
+    },
+  )
+
+  test('keeps the dynamic fields a custom provider lists', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     const app = embedded({
       customProviders: {
         legacy: {
           module: LegacyProvider,
-          config: {
-            oauth: 2,
-            authorize_url: 'http://auth.test/authorize',
-            access_url: 'http://auth.test/token',
-            key: 'key',
-            secret: 'secret',
-            // Grant also accepts `true`, as a plain JS config may pass
-            dynamic: true as unknown as string[],
-          },
+          config: legacyConfig({
+            authorize_url: 'http://[subdomain].auth.test/authorize',
+            dynamic: ['subdomain'],
+          }),
         },
       },
     })
-    expect(log.mock.calls.flat().join(' ')).toContain('startup.grant.dynamic')
-    const response = await request(app)
-      .get('/connect/legacy')
-      .query({ state: 'chosen-by-the-request' })
-      .expect(302)
-    const location = new URL(response.get('location') ?? '')
-    expect(`${location.origin}${location.pathname}`).toBe(
-      'http://auth.test/authorize',
+    expect(log.mock.calls.flat().join(' ')).not.toContain(
+      'startup.grant.dynamic',
     )
-    // Grant's random state, not the one the request passed
-    expect(location.searchParams.get('state')).toMatch(/^[0-9a-f]{40}$/)
-    // Companion's own flow still starts
-    const connect = await request(app).get('/legacy/connect').expect(302)
-    expect(connect.get('location')).toContain('/connect/legacy?state=')
+    const response = await request(app)
+      .get('/legacy/connect')
+      .query({ subdomain: 'tenant' })
+      .expect(302)
+    const grantResponse = await request(app)
+      .get(new URL(response.get('location') ?? '').pathname)
+      .query(new URL(response.get('location') ?? '').searchParams.toString())
+      .expect(302)
+    expect(grantResponse.get('location')).toMatch(
+      /^http:\/\/tenant\.auth\.test\/authorize\?/,
+    )
   })
 
   test('uses the pending provider rather than an OAuth 1 URL exemption', async () => {
