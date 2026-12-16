@@ -8,12 +8,13 @@ import type { CompanionRuntimeOptions } from '../types/companion-options.js'
 import type { Request } from '../types/express.js'
 
 import { randomUUID } from 'node:crypto'
-import { once } from 'node:events'
+import { on, once } from 'node:events'
 import { createReadStream, createWriteStream, ReadStream } from 'node:fs'
 import { stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { urlToHttpOptions } from 'node:url'
 
 import { Upload } from '@aws-sdk/lib-storage'
 import { FormDataEncoder } from 'form-data-encoder'
@@ -28,6 +29,7 @@ import headerSanitize from './header-blacklist.js'
 import { asRecord, isRecord, toError } from './helpers/type-guards.js'
 import {
   getBucket,
+  hasEmptyQuery,
   hasUploadUrlMatch,
   jsonStringify,
   rfc2047EncodeMetadata,
@@ -152,6 +154,63 @@ export class ValidationError extends Error {
 
 /** A request Companion refuses before sending it: retrying it gets the same. */
 class RefusedRequestError extends Error {}
+
+function parseTusDestination(value: string, base?: string): URL {
+  try {
+    const url = new URL(value, base)
+    // Like new URL(), trim only C0 controls and space at the edges.
+    let start = 0
+    let end = value.length
+    while (start < end && value.charCodeAt(start) <= 0x20) start++
+    while (end > start && value.charCodeAt(end - 1) <= 0x20) end--
+    const trimmed = value.slice(start, end)
+    const input = trimmed.replace(/[\r\n\t]/g, '').replaceAll('\\', '/')
+    // Skip extra slashes before the authority. Escapes in paths are fine.
+    const rest = input.replace(/^https?:/i, '')
+    const hasAuthority =
+      rest.startsWith('//') ||
+      (rest !== input && (!base || new URL(base).protocol !== url.protocol))
+    const authority = hasAuthority
+      ? (/^\/*([^/?#]*)/.exec(rest)?.[1] ?? '')
+      : ''
+    const host = authority.slice(authority.lastIndexOf('@') + 1)
+    if (
+      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      url.hostname &&
+      // Count the entire hostname, including a final dot.
+      url.hostname.length <= 253 &&
+      !host.includes('%')
+    )
+      return url
+  } catch {
+    // Report invalid destinations through the same non-retryable error.
+  }
+  throw new RefusedRequestError('Invalid tus destination hostname')
+}
+
+// The Node stack gives request options precedence over its own URL parser.
+// Supply the same WHATWG destination we check, including absent auth and port,
+// and keep tus-js-client's streaming, progress and cancellation behavior.
+const tusHttpStack: tus.HttpStack = {
+  getName: () => 'CompanionHttpStack',
+  createRequest(method, value) {
+    try {
+      const url = parseTusDestination(value)
+      const options = urlToHttpOptions(url)
+      if (hasEmptyQuery(url)) options.path = `${url.pathname}?`
+      return new tus.DefaultHttpStack({
+        ...options,
+        host: options.hostname,
+        port: options.port,
+        auth: options.auth,
+      }).createRequest(method, url.href)
+    } catch {
+      // Creation is synchronous. Let onBeforeRequest refuse the empty URL
+      // on the normal async error path, before the transport can send it.
+      return tus.defaultOptions.httpStack.createRequest(method, '')
+    }
+  },
+}
 
 /**
  * Validates the upload options and returns the destination URLs normalized
@@ -283,6 +342,9 @@ function countBytes(
       cb(check(seen, true))
     },
   })
+  // A request can fail during setup, before it takes ownership of the body.
+  // Leave the error available to consumers even if none ever attach.
+  counter.on('error', () => {})
   stream.on('error', (err) => counter.destroy(err))
   counter.once('close', () => stream.destroy())
   stream.pipe(counter)
@@ -1083,8 +1145,39 @@ export default class Uploader {
    */
   async #uploadTus(stream: NodeReadableStream): Promise<UploadResult> {
     const uploader = this
-
     const isFileStream = stream instanceof ReadStream
+    const deferred =
+      !isFileStream && this.options.companionOptions.tusDeferredUploadLength
+
+    // Check a listing before creation. A resume can finish on HEAD alone.
+    const listing = this.providerName === 'webdav' && !this.options.uploadUrl
+    if (deferred && (this.size == null || listing) && !stream.readableLength) {
+      if (stream.readable) {
+        const close = ['end', 'close']
+        for await (const _ of on(stream, 'readable', { close })) {
+          if (stream.readableLength) break
+          stream.read(0)
+        }
+      }
+      if (stream.readableEnded) this.size = 0
+      else if (!stream.readableLength)
+        throw stream.errored ?? new Error('Download closed before reading')
+    }
+    const emptyFile = this.size === 0
+    // Both a clean EOF and a saved file can give us a new size.
+    if (this.options.size != null && emptyFile !== (this.options.size === 0)) {
+      throw new Error('Download and reported size disagree on an empty file')
+    }
+    if (emptyFile) {
+      // tus completes a zero-length upload on creation without reading the
+      // source. Check for unexpected data and decoding errors before that.
+      for await (const chunk of stream) {
+        if (chunk.length) throw new Error('Expected an empty download')
+      }
+    }
+    // A buffer has a definite end even when a deferred upload needs one
+    // last empty PATCH. It needs no content fingerprint.
+    const source = emptyFile ? Buffer.alloc(0) : stream
     // chunkSize needs to be a finite value if the stream is not a file stream (fs.createReadStream)
     // https://github.com/tus/tus-js-client/blob/4479b78032937ac14da9b0542e489ac6fe7e0bc7/lib/node/fileReader.js#L50
     const chunkSize = this.options.chunkSize || (isFileStream ? Infinity : 50e6)
@@ -1092,7 +1185,12 @@ export default class Uploader {
     type TusUploadOptions = ConstructorParameters<typeof tus.Upload>[1]
 
     const tusRet = await new Promise<UploadResult>((resolve, reject) => {
+      // Keep the checked request URL for resume. The client can retain a
+      // different spelling of the same Location, including literal spaces.
+      let url: string | null = null
       const tusOptions: TusUploadOptions = {
+        httpStack: tusHttpStack,
+        ...(emptyFile && { fingerprint: async () => '' }),
         ...(this.options.endpoint != null && {
           endpoint: this.options.endpoint,
         }),
@@ -1107,6 +1205,9 @@ export default class Uploader {
           getURL: () => string
           getMethod: () => string
         }) => {
+          // A deferred HEAD only affects the preparation of its next PATCH.
+          if (emptyFile && this.tus)
+            this.tus.options.uploadLengthDeferred = false
           if (req.getMethod() !== 'DELETE') this.#tusStartPending = false
           // abort() only stops the request in flight: a start() still waiting
           // on its first request clears tus-js-client's aborted flag and goes
@@ -1121,7 +1222,8 @@ export default class Uploader {
             this.tus?.abort().catch(() => {})
             throw new RefusedRequestError('Upload is not running')
           }
-          this.#assertAllowedDestination(req.getURL())
+          url = parseTusDestination(req.getURL()).href
+          this.#assertAllowedDestination(url)
           this.#requestPending = true
           this.#activityAt = Date.now()
         },
@@ -1131,12 +1233,12 @@ export default class Uploader {
         onAfterResponse: (req, res) => {
           this.#requestPending = false
           this.#activityAt = Date.now()
+          const method = req.getMethod()
           const status = res.getStatus()
+          if (status < 200 || status >= 300) return
           if (
-            req.getMethod() === 'HEAD' &&
-            status >= 200 &&
-            status < 300 &&
-            isFileStream &&
+            (method === 'HEAD' || (emptyFile && method === 'PATCH')) &&
+            (isFileStream || emptyFile) &&
             this.size != null
           ) {
             const offset = Number(res.getHeader('Upload-Offset'))
@@ -1155,20 +1257,21 @@ export default class Uploader {
               this.#rejectUpload?.(error)
               throw error
             }
+            if (emptyFile && method === 'HEAD' && this.tus) {
+              this.tus.options.uploadLengthDeferred =
+                length == null && res.getHeader('Upload-Defer-Length') === '1'
+            }
           }
-          const location = res.getHeader('Location')
           // tus-js-client follows the Location of any 2xx creation response.
-          if (
-            req.getMethod() !== 'POST' ||
-            status < 200 ||
-            status >= 300 ||
-            !location
-          )
-            return
+          if (method !== 'POST') return
           try {
-            const createdUrl = new URL(location, req.getURL()).toString()
+            const location = res.getHeader('Location')
+            if (!location?.trim())
+              throw new RefusedRequestError('Missing tus creation location')
+            const createdUrl = parseTusDestination(location, req.getURL()).href
             this.#assertAllowedDestination(createdUrl)
             this.#createdTusUrl = createdUrl
+            url = createdUrl
           } catch (err) {
             this.tus?.abort().catch(() => {})
             this.#rejectUpload?.(toError(err))
@@ -1205,7 +1308,6 @@ export default class Uploader {
           uploader.onProgress(bytesUploaded, bytesTotal)
         },
         onSuccess({ lastResponse }) {
-          const url = uploader.tus?.url ?? null
           // Pass on the destination's answer, as multipart does, but only a
           // JSON one: clients JSON.parse responseText and would fail the upload
           // on anything else. tus servers usually answer without a body.
@@ -1223,13 +1325,10 @@ export default class Uploader {
         },
       }
 
-      if (
-        this.options.companionOptions.tusDeferredUploadLength &&
-        !isFileStream
-      ) {
+      if (deferred && !emptyFile) {
         tusOptions.uploadLengthDeferred = true
       } else {
-        if (!this.size) {
+        if (this.size == null) {
           reject(
             new Error(
               'tusDeferredUploadLength needs to be enabled if no file size is provided by the provider',
@@ -1241,7 +1340,7 @@ export default class Uploader {
         tusOptions.uploadSize = this.size
       }
 
-      this.tus = new tus.Upload(stream, tusOptions)
+      this.tus = new tus.Upload(source, tusOptions)
 
       this.#scheduleTusControl()
     })
@@ -1280,7 +1379,9 @@ export default class Uploader {
       }
     }
 
-    // upload progress
+    // FormData reads lazily. A progress listener must not drain a buffered
+    // file while the encoder is still writing the form headers.
+    if (this.options.useFormData) stream.pause()
     let bytesUploaded = 0
     stream.on('data', (data) => {
       bytesUploaded += data.length

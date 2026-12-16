@@ -5,6 +5,9 @@ dropzone, webcam, screen capture, image editor, remote sources and the Google
 Drive and Google Photos pickers. Files upload with `@uppy/tus` to the public
 Tus demo server (`https://tusd.tusdemo.net/files/`).
 
+For a prebuilt file picker with upload progress, see
+[Render the Dashboard in React](https://uppy.io/docs/react/#render-the-dashboard-in-react).
+
 ## Run it in this repository
 
 From the repository root:

@@ -3,11 +3,16 @@ import path from 'node:path'
 
 import * as companion from '@uppy/companion'
 import bodyParser from 'body-parser'
-import cors from 'cors'
 import express from 'express'
 import { createServer } from 'vite'
 
-process.loadEnvFile(path.resolve(import.meta.dirname, '.env'))
+try {
+  process.loadEnvFile(path.resolve(import.meta.dirname, '.env'))
+} catch (error) {
+  if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+    throw error
+  }
+}
 
 const app = express()
 
@@ -46,8 +51,6 @@ const DATA_DIR = path.join(import.meta.dirname, 'tmp')
 
 fs.mkdirSync(DATA_DIR, { recursive: true })
 
-// Set up the /params endpoint that will create signed URLs for us.
-app.use(cors())
 app.use(bodyParser.json())
 
 const { app: companionApp } = companion.app({
@@ -63,6 +66,7 @@ const { app: companionApp } = companion.app({
     forcePathStyle: process.env.COMPANION_AWS_FORCE_PATH_STYLE === 'true',
   },
   server: { host },
+  corsOrigins: [`http://${host}`],
   filePath: DATA_DIR,
   secret: 'blah blah',
 })

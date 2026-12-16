@@ -13,18 +13,36 @@ import type {
   ProviderSimpleAuthOptions,
 } from '../Provider.js'
 
+import { finished, pipeline, Transform } from 'node:stream'
+import {
+  createBrotliDecompress,
+  createGunzip,
+  createInflate,
+  createInflateRaw,
+} from 'node:zlib'
+
 import fetch, { Headers, Response } from 'node-fetch'
 import { AuthType, createClient, getPatcher } from 'webdav'
 
-import { getProtectedHttpAgent, validateURL } from '../../helpers/request.js'
+import {
+  getProtectedHttpAgent,
+  openProtectedStream,
+  requestWithEmptyQuery,
+  validateURL,
+} from '../../helpers/request.js'
 import { isRecord } from '../../helpers/type-guards.js'
 import logger from '../../logger.js'
-import { ProviderApiError, ProviderAuthError } from '../error.js'
+import {
+  ProviderApiError,
+  ProviderAuthError,
+  ProviderUserError,
+} from '../error.js'
 import { userError } from '../errorCodes.js'
 import Provider from '../Provider.js'
 import { validateResponseXml } from './validateResponseXml.js'
 
 const defaultDirectory = '/'
+const downloadEncodings = ['gzip', 'x-gzip', 'deflate', 'x-deflate', 'br']
 
 /**
  * Upper bound on a WebDAV response that Companion buffers in memory
@@ -41,21 +59,168 @@ const defaultDirectory = '/'
  */
 export const MAX_WEBDAV_RESPONSE_BYTES = 5 * 1024 * 1024
 
+// A slow consumer (for example tus waiting for a full chunk) retains
+// whole blocks even when each HTTP chunk is just one byte.
+function byteBatcher(onRead?: () => void): Transform {
+  const blockSize = 8192
+  let block = Buffer.allocUnsafe(blockSize)
+  let used = 0
+  let timer: NodeJS.Timeout | undefined
+  const flushBlock = Buffer.alloc(0)
+  function flushPartial() {
+    if (used) batches.push(Buffer.from(block.subarray(0, used)))
+    used = 0
+  }
+  const batches = new Transform({
+    readableHighWaterMark: blockSize,
+    writableHighWaterMark: 1024,
+    read(size) {
+      const start = onRead
+      onRead = undefined
+      start?.()
+      Transform.prototype._read.call(this, size)
+    },
+    transform(chunk: Buffer, _encoding, done) {
+      if (chunk === flushBlock || chunk.length >= blockSize) {
+        flushPartial()
+        done(null, chunk === flushBlock ? undefined : chunk)
+        return
+      }
+      const copied = chunk.copy(block, used)
+      used += copied
+      if (used === blockSize) {
+        this.push(block)
+        block = Buffer.allocUnsafe(blockSize)
+        used = chunk.copy(block, 0, copied)
+      }
+      // A slow source must still show progress to the upload stall watcher.
+      if (used && !timer) {
+        timer = setTimeout(() => {
+          timer = undefined
+          // Queue the flush as a write. Transform then waits for a read
+          // before accepting more data when this fills the output queue.
+          if (used && batches.writable) batches.write(flushBlock)
+        }, 1000).unref()
+      }
+      done()
+    },
+    flush(done) {
+      clearTimeout(timer)
+      flushPartial()
+      done()
+    },
+    destroy(error, done) {
+      clearTimeout(timer)
+      done(error)
+    },
+  })
+  return batches
+}
+
+// pipeline forwards errors to the returned stream and closes the source on
+// cancellation. Group small buffers on both sides of any decompressor.
+function batchBytes(
+  source: Readable,
+  coding?: string,
+  emptyFile = false,
+): Readable {
+  if (!coding || !downloadEncodings.includes(coding)) {
+    return pipeline(source, byteBatcher(), () => {})
+  }
+
+  // The response can fail between receiving its headers and this handoff.
+  if (source.errored || source.destroyed) {
+    throw source.errored ?? new Error('WebDAV download closed before reading')
+  }
+
+  // Some servers label an empty file gzip or deflate but send no frame.
+  // Wait for clean EOF and require an explicit zero length in the listing.
+  const allowEmpty = emptyFile && coding !== 'br'
+
+  // Wait for the upload to read before allocating a decoder. A zlib header
+  // has method 8, a window code up to 7, and a two-byte check modulo 31.
+  const output = byteBatcher(() => {
+    source.on('readable', function decode() {
+      if (output.destroyed) return
+      const first = source.read(2) as Buffer | null
+      if (!first) return // Wait for more bytes or a clean EOF below.
+      source.off('readable', decode)
+      source.unshift(first)
+      const wrapped =
+        first.length >= 2 &&
+        (first[0]! & 0x8f) === 8 &&
+        first.readUInt16BE() % 31 === 0
+      const decoder =
+        coding === 'br'
+          ? createBrotliDecompress()
+          : coding.endsWith('gzip')
+            ? createGunzip()
+            : wrapped
+              ? createInflate()
+              : createInflateRaw()
+      stopWaiting()
+      pipeline(source, byteBatcher(), decoder, output, () => {})
+    })
+  })
+  // Until pipeline takes over, watch for both errors and premature closes.
+  const stopWaiting = finished(source, { writable: false }, (error) => {
+    if (!error && allowEmpty) output.end()
+    else output.destroy(error ?? new Error('Empty encoded WebDAV response'))
+  })
+  // The consumer may still be awaiting the download when the source fails.
+  output.on('error', () => {})
+  output.once('close', () => {
+    stopWaiting()
+    source.destroy()
+  })
+  return output
+}
+
+// The fetch hook is shared with every user of this SDK. The SDK forwards
+// our deadline signal unchanged, so only discard failed listings we own.
+const listingSignals = new WeakSet<NonNullable<RequestInit['signal']>>()
+function listingDeadline(timeout: number): AbortSignal {
+  const signal = AbortSignal.timeout(timeout)
+  listingSignals.add(signal)
+  return signal
+}
+
 getPatcher().patch('fetch', async (url: unknown, options: unknown) => {
   // webdav's hot-patcher has no typed fetch boundary.
   const requestOptions = options as RequestInit
   const headers = new Headers(requestOptions.headers)
-  // Avoids a decompressor where the server honours it (a server that ignores
-  // it gets one, as on main). A compressed body is still capped by `size`,
-  // which node-fetch counts after decompression.
+  const listing = requestOptions.method?.toUpperCase() === 'PROPFIND'
+  const { signal } = requestOptions
+  const ownListing = listing && signal && listingSignals.has(signal)
+  // Decode our listings after grouping the incoming chunks. Leave other
+  // clients' decoding and login challenges to node-fetch and the SDK.
   headers.set('accept-encoding', 'identity')
   const response = await fetch(url as RequestInfo, {
     ...requestOptions,
+    ...(ownListing && { compress: false }),
     headers,
     size: MAX_WEBDAV_RESPONSE_BYTES,
   })
-  if (response.ok && requestOptions.method?.toUpperCase() === 'PROPFIND') {
-    const xml = await response.text()
+  if (listing) {
+    // The SDK treats any status below 400 as a listing, even a redirect
+    // without a destination. Only pass on a validated success body.
+    if (!response.ok) {
+      if (!ownListing) return response
+      ;(response.body as Readable | null)?.destroy()
+      throw Object.assign(new Error('WebDAV PROPFIND failed'), {
+        status: response.status,
+        statusCode: response.status,
+        response,
+      })
+    }
+    // response.text() keeps every chunk until the listing is complete.
+    const body = response.body as Readable | null
+    const coding = ownListing
+      ? response.headers.get('content-encoding')?.toLowerCase()
+      : undefined
+    const limit = { size: MAX_WEBDAV_RESPONSE_BYTES, headers: response.headers }
+    const decoded = body && batchBytes(body, coding)
+    const xml = await new Response(decoded, limit).text()
     validateResponseXml(xml)
     return new Response(xml, {
       status: response.status,
@@ -114,7 +279,9 @@ function redactUrls(err: unknown): unknown {
  * Found out once in simpleAuth() and kept in the session.
  */
 type WebdavUserSession = { webdavUrl?: string; ocis?: boolean }
-type WebdavClient = ReturnType<typeof createClient>
+type WebdavClient = ReturnType<typeof createClient> & {
+  getDownloadUrl: (path: string) => string
+}
 
 const isPublicLink = (webdavUrl: string) => /\/s\/([^/]+)/.test(webdavUrl)
 
@@ -194,17 +361,24 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
   override async simpleAuth({
     requestBody,
   }: ProviderSimpleAuthOptions): Promise<WebdavUserSession> {
+    if (!isRecord(requestBody) || !isRecord(requestBody['form'])) {
+      throw new ProviderUserError({ message: 'Invalid request body' })
+    }
+    const webdavUrl = requestBody['form']['webdavUrl']
+    // Building the client parses and checks the URL without a request, so
+    // what it rejects is the user's input, not a failure of the server.
     try {
-      if (!isRecord(requestBody) || !isRecord(requestBody['form'])) {
-        throw new Error('Invalid request body')
-      }
-      const webdavUrl = requestBody['form']['webdavUrl']
       if (typeof webdavUrl !== 'string' || webdavUrl.length === 0) {
-        throw new Error('Missing webdavUrl')
+        throw new Error('no URL')
       }
+      await this.getClient({ providerUserSession: { webdavUrl } })
+    } catch {
+      throw userError('WEBDAV_INVALID_URL', 'Enter a valid WebDAV URL')
+    }
 
+    try {
       // One deadline for every attempt, so a fallback can't extend it.
-      const signal = AbortSignal.timeout(this.requestTimeoutMs)
+      const signal = listingDeadline(this.requestTimeoutMs)
       // call the list operation as a way to validate the url
       const tryListing = async (providerUserSession: WebdavUserSession) => {
         const client = await this.getClient({ providerUserSession })
@@ -234,6 +408,15 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
         ['ECONNREFUSED', 'ENOTFOUND'].includes(code)
       ) {
         throw userError('WEBDAV_CANNOT_CONNECT', 'Cannot connect to server')
+      }
+      // No session exists yet, so a 401 here means wrong credentials, not an
+      // expired login: answered as an auth error, Uppy would silently show
+      // the login form again.
+      if (isRecord(err) && err['status'] === 401) {
+        throw userError(
+          'WEBDAV_LOGIN_FAILED',
+          'The WebDAV server rejected the login. Check the URL and password',
+        )
       }
       throw mapped
     }
@@ -280,10 +463,16 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
       allowLocalIPs: allowLocalUrls,
     })
 
-    return createClient(url, {
+    const client = createClient(url, {
       ...options,
       httpAgent: new HttpAgent(),
       httpsAgent: new HttpsAgent(),
+    })
+    // Use the SDK's path encoding without putting share credentials in the
+    // URL. The authenticated client supplies those in the request headers.
+    return Object.assign(client, {
+      getDownloadUrl: (path: string) =>
+        createClient(url).getFileDownloadLink(path),
     })
   }
 
@@ -303,7 +492,7 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
         (typeof query?.['directory'] === 'string'
           ? query?.['directory']
           : undefined) || '/',
-        { signal: AbortSignal.timeout(this.requestTimeoutMs) },
+        { signal: listingDeadline(this.requestTimeoutMs) },
       )
 
       for (const item of dir) {
@@ -357,37 +546,68 @@ export default class WebdavProvider extends Provider<WebdavUserSession> {
       async () => {
         const client = await this.getClient({ providerUserSession })
         const statResult = await client.stat(id, {
-          signal: AbortSignal.timeout(this.requestTimeoutMs),
+          details: true,
+          signal: listingDeadline(this.requestTimeoutMs),
         })
         const stat = 'data' in statResult ? statResult.data : statResult
-        // createReadStream() returns a PassThrough before the GET is answered
-        // and reports a refused GET as an 'error' event on it; nothing listens
-        // until the client's progress socket connects, so the event was fatal.
-        // Await the GET instead so a non-2xx rejects here and gets mapped.
-        // Bound only the wait for response headers: a server that accepts the
-        // connection and never answers must not pin the request. The body that
-        // follows is deliberately left unbounded (a real download may be slow),
-        // so clear the timer once headers are in.
+        // The SDK defaults a missing length to zero. A bodyless reply is
+        // sufficient only when the listing explicitly describes an empty file.
+        const emptyFile =
+          stat.type === 'file' &&
+          stat.size === 0 &&
+          /^0+$/.test(String(stat.props?.getcontentlength).trim())
+        // Read directly from the protected HTTP stream. node-fetch inserts a
+        // PassThrough with its own queues even while the upload is idle.
         const ac = new AbortController()
         const timer = setTimeout(() => ac.abort(), this.requestTimeoutMs)
-        let response: Awaited<ReturnType<typeof client.customRequest>>
         try {
-          response = await client.customRequest(`/${id}`, {
-            method: 'GET',
-            signal: ac.signal,
-          })
-        } catch (err) {
-          // A refused GET still has its body on the wire, and nothing reads
-          // it: drop the connection rather than let the server trickle on.
-          ac.abort()
-          throw err
+          const { stream, response } = await openProtectedStream(
+            client.getDownloadUrl(`/${id}`),
+            this.allowLocalUrls,
+            {
+              headers: client.getHeaders(),
+              request: requestWithEmptyQuery,
+              signal: ac.signal,
+              retry: { limit: 0 },
+            },
+            {
+              supportedEncodings: downloadEncodings,
+              allowEncodedNoContent: emptyFile,
+              // Signed downloads can exceed the usual browser URL limit.
+              maxRedirectLength: 16 * 1024,
+            },
+          )
+          const { statusCode, headers } = response
+          if (statusCode >= 300) {
+            stream.destroy()
+            throw Object.assign(new Error('WebDAV GET failed'), {
+              status: statusCode,
+              statusCode,
+              response,
+            })
+          }
+          // Neither status carries a body, even if a coding was announced.
+          if (statusCode === 204 || statusCode === 205) {
+            if (!emptyFile) {
+              stream.destroy()
+              throw new Error(
+                'WebDAV returned no content without a confirmed empty file',
+              )
+            }
+            return { stream: batchBytes(stream), size: stat.size, emptyFile }
+          }
+          // Some servers ignore Accept-Encoding: identity. Decode one
+          // supported coding only after accepting the final response.
+          const coding = headers['content-encoding']?.toLowerCase()
+          return {
+            stream: batchBytes(stream, coding, statusCode === 200 && emptyFile),
+            size: stat.size,
+            emptyFile,
+          }
         } finally {
+          // The deadline applies to the headers, not to the file transfer.
           clearTimeout(timer)
         }
-        // webdav types its Response minimally; under Node it is node-fetch's,
-        // whose body is a Readable.
-        const { body } = response as unknown as { body: Readable }
-        return { stream: body, size: stat.size }
       },
     )
   }

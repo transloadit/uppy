@@ -20,7 +20,7 @@ components.
   <TabItem value="npm" label="NPM" default>
 
 ```shell
-npm install @uppy/angular
+npm install @uppy/angular @uppy/core @uppy/dashboard @uppy/status-bar
 ```
 
   </TabItem>
@@ -28,7 +28,7 @@ npm install @uppy/angular
   <TabItem value="yarn" label="Yarn">
 
 ```shell
-yarn add @uppy/angular
+yarn add @uppy/angular @uppy/core @uppy/dashboard @uppy/status-bar
 ```
 
   </TabItem>
@@ -36,30 +36,20 @@ yarn add @uppy/angular
 
 `@uppy/angular` supports Angular 17, 18, 19, 20, 21 and 22.
 
-:::note
-
-You also need to install the UI plugin you want to use. For instance,
-`@uppy/dashboard`.
-
-:::
-
 To send files to Transloadit, follow the canonical
 [Angular + Uppy + Transloadit guide](/docs/guides/uppy-transloadit#angular). It
 includes the required server-side signing boundary.
 
 ## Use
 
-Instead of adding a UI plugin to an Uppy instance with `.use()`, the Uppy
-instance can be passed into components as a `props` prop.
+Pass your Uppy instance through the `uppy` input. Use the optional `props`
+input to configure the UI plugin.
 
-The following plugins are available as Angular component wrappers:
-
-- Import `UppyAngularDashboardModule` used as `<uppy-dashboard>` renders
-  [`@uppy/dashboard`](/docs/dashboard)
-- Import `UppyAngularDashboardModalModule` used as `<uppy-dashboard-modal>`
-  renders [`@uppy/dashboard`](/docs/dashboard) as a modal
-- Import `UppyAngularStatusBarModule` used as `<uppy-status-bar>` renders
-  [`@uppy/status-bar`](/docs/status-bar)
+| Standalone component | Selector |
+| --- | --- |
+| `DashboardComponent` | `<uppy-dashboard>` |
+| `DashboardModalComponent` | `<uppy-dashboard-modal>` |
+| `StatusBarComponent` | `<uppy-status-bar>` |
 
 :::note
 
@@ -69,59 +59,35 @@ can be used directly with `uppy.use(DragDrop, { target })`.
 
 :::
 
-Each component takes a `props` prop that will be passed to the UI Plugin.
+Import the Dashboard in the component that renders it:
 
-```typescript title="app.module.ts" showLineNumbers
-import { NgModule } from '@angular/core';
-import { UppyAngularDashboardModule } from '@uppy/angular';
-
-import { BrowserModule } from '@angular/platform-browser';
-import { AppComponent } from './app.component';
-
-@NgModule({
-  declarations: [AppComponent],
-  imports: [BrowserModule, UppyAngularDashboardModule],
-  providers: [],
-  bootstrap: [AppComponent],
-})
-class {}
-```
-
-```html title="app.component.html" showLineNumbers
-<uppy-dashboard [uppy]="uppy"> </uppy-dashboard>
-```
-
-You should initialize Uppy as a property of your component.
-
-```typescript title="app.component.ts" showLineNumbers
-import { Component } from '@angular/core'
-import { Uppy } from '@uppy/core'
+```typescript title="app.component.ts"
+import { Component, type OnDestroy } from '@angular/core'
+import { DashboardComponent } from '@uppy/angular'
+import Uppy from '@uppy/core'
 
 @Component({
   selector: 'app-root',
+  standalone: true,
+  imports: [DashboardComponent],
+  template: '<uppy-dashboard [uppy]="uppy"></uppy-dashboard>',
 })
-export class AppComponent {
-  uppy: Uppy = new Uppy({ debug: true, autoProceed: true })
+export class AppComponent implements OnDestroy {
+  readonly uppy = new Uppy()
+
+  ngOnDestroy() {
+    this.uppy.destroy()
+  }
 }
 ```
 
 ### CSS
 
-All components have their own styling and should be added to your component
-decorator. You can find the CSS import statements in the docs of the UI plugin
-you want to use. For instance, for `@uppy/dashboard`:
+Load the Dashboard styles in your application’s global stylesheet:
 
-```typescript
-import { Component, ViewEncapsulation } from '@angular/core';
-//...
-@Component({
-  // ...
-  encapsulation: ViewEncapsulation.None,
-  styleUrls: [
-    '../node_modules/@uppy/core/css/style.css',
-    '../node_modules/@uppy/dashboard/css/style.css',
-  ],
-})
+```css title="src/styles.css"
+@import '@uppy/core/css/style.css';
+@import '@uppy/dashboard/css/style.css';
 ```
 
-[angular]: https://angular.io
+[angular]: https://angular.dev

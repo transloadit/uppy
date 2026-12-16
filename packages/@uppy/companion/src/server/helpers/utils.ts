@@ -16,6 +16,11 @@ const nonceLength = 16
 const encryptionKeyLength = 32
 const ivLength = 12
 
+// URL.search cannot distinguish a bare question mark from no query.
+export function hasEmptyQuery(url: URL): boolean {
+  return !url.search && url.href.split('#', 1)[0]?.endsWith('?') === true
+}
+
 /**
  * Checks whether a URL matches a single `uploadUrls` allowlist entry.
  *
