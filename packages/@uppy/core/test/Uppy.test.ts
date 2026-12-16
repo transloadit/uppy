@@ -1976,6 +1976,27 @@ describe('src/Core', () => {
         expect(core.isUploadSessionComplete(result!)).toBe(true)
       })
 
+      it('is false for a retryAll() that had nothing to retry', async () => {
+        using core = new Core()
+        core.addUploader((fileIDs) => {
+          for (const id of fileIDs) {
+            core.emit('upload-success', core.getFile(id), { status: 200 })
+          }
+          return Promise.resolve()
+        })
+        core.addFile({
+          source: 'vi',
+          name: 'a.jpg',
+          type: 'image/jpeg',
+          data: await fetchTestImage(),
+        })
+        expect(core.isUploadSessionComplete((await core.upload())!)).toBe(true)
+
+        // The session already ended: nothing ran, so it doesn't end again.
+        const retried = await core.retryAll()
+        expect(core.isUploadSessionComplete(retried!)).toBe(false)
+      })
+
       it('is false while files failed or still wait', async () => {
         using core = new Core()
         core.addUploader(() => Promise.resolve())

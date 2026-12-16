@@ -1541,6 +1541,8 @@ export class Uppy<
 
     if (filesToRetry.length === 0) {
       const result = { successful: [], failed: [] }
+      // Nothing ran, so this does not end a session again.
+      this.#abandonedResults.add(result)
       onDone?.(result)
       return result
     }
