@@ -86,9 +86,14 @@ test.each(['[]', 'null', '"credential-value"', '{"secret":"credential-value"'])(
   (inline) => {
     vi.stubEnv('COMPANION_CONFIG_FILE', undefined)
     vi.stubEnv('COMPANION_CONFIG_JSON', inline)
-    expect(() => getCompanionOptions()).toThrow(
-      'Invalid Companion JSON configuration',
-    )
+    let message = ''
+    try {
+      getCompanionOptions()
+    } catch (err) {
+      message = (err as Error).message
+    }
+    expect(message).toBe('Invalid Companion JSON configuration')
+    expect(message).not.toContain('credential-value')
   },
 )
 

@@ -184,6 +184,12 @@ You can also pass in the path to your JSON config file, like so:
 companion --config /path/to/companion.json
 ```
 
+Instead of `--config` (or `-c`), you can set `COMPANION_CONFIG_FILE` to the
+file’s path, or `COMPANION_CONFIG_JSON` to the JSON itself, which suits
+containers. Use either a file or inline JSON, not both; a `--config` path wins
+over `COMPANION_CONFIG_FILE`. Options in the JSON configuration override the
+ones set through `COMPANION_*` environment variables.
+
 You may also want to run Companion in a process manager like
 [PM2](https://pm2.keymetrics.io/) to make sure it gets restarted on upon
 crashing as well as allowing scaling to many instances.
@@ -631,7 +637,8 @@ the Drive provider, because it only exposes files the app created or the user
 picked; use [`@uppy/google-drive-picker`](/docs/google-drive-picker) for that.
 
 There is no environment variable for this option: with standalone Companion,
-set it in the JSON configuration file (`companion --config`).
+set it in the JSON configuration (`companion --config`, `COMPANION_CONFIG_FILE`
+or `COMPANION_CONFIG_JSON`).
 
 ##### `providerOptions[provider].customParams`
 

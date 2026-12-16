@@ -406,7 +406,9 @@ const getConfigFromFile = () => {
     config = z.record(z.string(), z.unknown()).parse(JSON.parse(rawdata ?? ''))
   } catch {
     // Parser errors can contain values from the configuration.
-    throw new Error('Invalid Companion JSON configuration')
+    throw new Error(
+      `Invalid Companion JSON configuration${path ? ` in ${path}` : ''}`,
+    )
   }
 
   // JSON cannot hold a RegExp either, so patterns are resolved here too.

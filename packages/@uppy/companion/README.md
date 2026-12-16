@@ -98,13 +98,10 @@ Companion as a standalone server.
 $ companion
 ```
 
-Standalone configuration can also come from `COMPANION_CONFIG_JSON` (a JSON object),
-`COMPANION_CONFIG_FILE` (a JSON file path), or `companion --config path/to/config.json`
-(`-c` also works). A command-line path takes precedence over `COMPANION_CONFIG_FILE`.
-Empty or whitespace-only inline JSON is treated as unset. Choose either inline JSON
-or a file; setting both is an error. Configuration values
-override environment-derived options, and explicit options passed to `standalone()`
-override both.
+Besides environment variables, standalone Companion reads a JSON configuration
+from `companion --config path/to/config.json`, `COMPANION_CONFIG_FILE` or
+`COMPANION_CONFIG_JSON`; see the
+[standalone mode documentation](https://uppy.io/docs/companion/#standalone-mode).
 
 If you cloned the repo from GitHub and want to run it as a standalone server,
 you may also run the following command from within its directory
