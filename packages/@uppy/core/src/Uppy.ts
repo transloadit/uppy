@@ -1541,6 +1541,8 @@ export class Uppy<
 
     if (filesToRetry.length === 0) {
       const result = { successful: [], failed: [] }
+      // Nothing ran, so this does not end a session again.
+      this.#abandonedResults.add(result)
       onDone?.(result)
       return result
     }
@@ -1559,6 +1561,33 @@ export class Uppy<
     this.emit('complete', result)
   }
 
+  /** Results of uploads that were cancelled or superseded before they ended. */
+  #abandonedResults = new WeakSet<UploadResult<M, B>>()
+
+  /**
+   * Whether this upload result ends the upload session with every file
+   * uploaded. `complete` fires per upload, so a single-file retry can complete
+   * while other uploads still run.
+   *
+   * @experimental Added for Dashboard's `closeAfterFinish` and Form's
+   * `submitOnSuccess`: it may change incompatibly, also in minor releases.
+   */
+  isUploadSessionComplete(result: UploadResult<M, B>): boolean {
+    const uploaded = new Set(result.successful?.map((file) => file.id))
+    return (
+      !result.failed?.length &&
+      !this.#abandonedResults.has(result) &&
+      Object.keys(this.getState().currentUploads).length === 0 &&
+      this.getFiles().every(
+        (file) =>
+          // An uploader may resolve without emitting upload-success.
+          (file.progress.uploadComplete || uploaded.has(file.id)) &&
+          !file.error &&
+          !file.progress.postprocess,
+      )
+    )
+  }
+
   cancelAll(): void {
     this.emit('cancel-all')
 
@@ -1569,7 +1598,8 @@ export class Uppy<
       this.removeFiles(fileIDs)
     }
 
-    this.setState(defaultUploadState)
+    // Also ends uploads started with no files, which removing files does not.
+    this.setState({ ...defaultUploadState, currentUploads: {} })
   }
 
   /**
@@ -1586,30 +1616,14 @@ export class Uppy<
     const uploadID = this.#createUpload([fileID], {
       forceAllowNewUpload: true, // create new upload even if allowNewUpload: false
     })
-    let completed = false
     // Not async, so setup errors above (e.g. an unknown file ID) stay synchronous.
-    return this.#runUpload(uploadID, (result) => {
-      completed = true
-      this.#emitComplete(result)
-    }).catch((err) => {
-      const { files, currentUploads } = this.getState()
-      if (
-        !completed &&
-        (!files[fileID] ||
-          Object.values(currentUploads).some((upload) =>
-            upload.fileIDs.includes(fileID),
-          ))
-      ) {
-        // Cancelled, or retried again meanwhile: nothing to report.
-        throw err
-      }
+    return this.#runUpload(uploadID, this.#emitComplete, (err) => {
       const error = toError(err)
-      // The pipeline failed: mark the file failed, so a later completion of
-      // another upload does not count it as done.
-      if (!completed) this.setFileState(fileID, { error: error.message })
+      // Mark the file failed, so a later completion of another upload does
+      // not count it as done.
+      this.setFileState(fileID, { error: error.message })
       // Like upload(), so listeners waiting for this upload hear it ended.
       this.#informAndEmit([error])
-      throw err
     })
   }
 
@@ -2344,14 +2358,16 @@ export class Uppy<
 
   /**
    * Run an upload. This picks up where it left off in case the upload is being restored.
-   */
-  /**
+   *
    * @param onDone - Runs right after the upload leaves `currentUploads`, before
    * any other upload can finish, so `complete` listeners see what is still running.
+   * @param onFail - Runs when a step throws while this upload is still running,
+   * not when it was cancelled or superseded by a retry before.
    */
   async #runUpload(
     uploadID: string,
     onDone?: (result: UploadResult<M, B>) => void,
+    onFail?: (err: unknown) => void,
   ): Promise<UploadResult<M, B> | undefined> {
     const getCurrentUpload = (): CurrentUpload<M, B> => {
       const { currentUploads } = this.getState()
@@ -2395,7 +2411,9 @@ export class Uppy<
         }
       }
     } catch (err) {
+      const abandoned = getCurrentUpload() == null
       this.#removeUpload(uploadID)
+      if (!abandoned) onFail?.(err)
       throw err
     }
 
@@ -2444,6 +2462,7 @@ export class Uppy<
         failed: [],
         uploadID,
       }
+      this.#abandonedResults.add(result)
     }
     onDone?.(result)
     return result
@@ -2462,15 +2481,17 @@ export class Uppy<
     // retry any failed files from a previous upload() call
     const filesToRetry = this.#getFilesToRetry()
     if (filesToRetry.length > 0) {
-      const retryResult = await this.#doRetryAll() // we don't want the complete event to fire
-
-      const hasNewFiles =
-        this.getFiles().filter((file) => file.progress.uploadStarted == null)
-          .length > 0
+      let hasNewFiles = false
+      const retryResult = await this.#doRetryAll((result) => {
+        hasNewFiles = this.getFiles().some(
+          (file) => file.progress.uploadStarted == null,
+        )
+        // New files are uploaded next, and that upload reports completion.
+        if (!hasNewFiles) this.#emitComplete(result)
+      })
 
       // if no new files, make it idempotent and return
       if (!hasNewFiles) {
-        this.emit('complete', retryResult!)
         return retryResult
       }
       // reload files which might have  changed after retry

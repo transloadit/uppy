@@ -1829,15 +1829,86 @@ describe('src/Core', () => {
           data: await fetchTestImage(),
         })
         core.setFileState(b, { error: 'Upload failed' })
-        const running: number[] = []
-        core.on('complete', () =>
-          running.push(Object.keys(core.getState().currentUploads).length),
-        )
+        const sessionDone = vi.fn()
+        core.on('complete', (result) => {
+          if (core.isUploadSessionComplete(result)) sessionDone()
+        })
 
         const retries = Promise.all([core.retryUpload(a), core.retryUpload(b)])
         release()
         await retries
-        expect(running).toEqual([1, 0])
+        expect(sessionDone).toHaveBeenCalledTimes(1)
+      })
+
+      it('reports the session complete once when upload() retries during a retryUpload()', async () => {
+        using core = new Core()
+        const held = new Map<string, () => void>()
+        core.addUploader(async (fileIDs) => {
+          core.emit('upload-start', core.getFilesByIds(fileIDs))
+          await new Promise<void>((resolve) => held.set(fileIDs[0], resolve))
+          for (const fileID of fileIDs) {
+            core.emit('upload-success', core.getFile(fileID), {
+              status: 200,
+              body: {},
+              uploadURL: 'https://example.com',
+            })
+          }
+        })
+        const a = await addFailedFile(core)
+        const b = core.addFile({
+          source: 'vi',
+          name: 'retry-b.jpg',
+          type: 'image/jpeg',
+          data: await fetchTestImage(),
+        })
+        core.setFileState(b, { error: 'Upload failed' })
+        // Like Form's submitOnSuccess.
+        const submit = vi.fn()
+        core.on('complete', (result) => {
+          if (core.isUploadSessionComplete(result)) submit()
+        })
+
+        const retryB = core.retryUpload(b)
+        // The Upload button: retries a.
+        const upload = core.upload()
+        // Both settle in the same tick, a first.
+        held.get(a)!()
+        held.get(b)!()
+        await Promise.all([retryB, upload])
+        expect(submit).toHaveBeenCalledTimes(1)
+      })
+
+      it('leaves the file uploaded when a superseded retry rejects later', async () => {
+        using core = new Core()
+        let fail = (_err: Error) => {}
+        let calls = 0
+        core.addUploader((fileIDs) => {
+          if (calls++ === 0) {
+            return new Promise<void>((_resolve, reject) => {
+              fail = reject
+            })
+          }
+          for (const fileID of fileIDs) {
+            core.emit('upload-success', core.getFile(fileID), {
+              status: 200,
+              body: {},
+              uploadURL: 'https://example.com',
+            })
+          }
+          return Promise.resolve()
+        })
+        const id = await addFailedFile(core)
+        const onError = vi.fn()
+        core.on('error', onError)
+
+        const first = core.retryUpload(id)
+        await core.retryUpload(id)
+        fail(new Error('aborted'))
+        await expect(first).rejects.toThrow('aborted')
+
+        expect(core.getFile(id).progress.uploadComplete).toBe(true)
+        expect(core.getFile(id).error).toBeFalsy()
+        expect(onError).not.toHaveBeenCalled()
       })
 
       it('still throws synchronously for an unknown file', () => {
@@ -1847,6 +1918,103 @@ describe('src/Core', () => {
 
         expect(() => core.retryUpload('missing')).toThrow()
         expect(onUpload).not.toHaveBeenCalled()
+      })
+    })
+
+    describe('isUploadSessionComplete', () => {
+      it('is true for an empty upload unless it was cancelled', async () => {
+        using core = new Core()
+        let release = () => {}
+        core.addUploader(
+          () =>
+            new Promise<void>((resolve) => {
+              release = resolve
+            }),
+        )
+        const answers: boolean[] = []
+        core.on('complete', (result) =>
+          answers.push(core.isUploadSessionComplete(result)),
+        )
+
+        let upload = core.upload()
+        release()
+        await upload
+        upload = core.upload()
+        core.cancelAll()
+        release()
+        await upload
+
+        expect(answers).toEqual([true, false])
+      })
+
+      it('works outside a complete listener', async () => {
+        using core = new Core()
+        let release = () => {}
+        core.addUploader(
+          () =>
+            new Promise<void>((resolve) => {
+              release = resolve
+            }),
+        )
+
+        let upload = core.upload()
+        release()
+        expect(core.isUploadSessionComplete((await upload)!)).toBe(true)
+        upload = core.upload()
+        core.cancelAll()
+        release()
+        expect(core.isUploadSessionComplete((await upload)!)).toBe(false)
+      })
+
+      it('is true for a restored upload that had no files', async () => {
+        using core = new Core()
+        core.setState({
+          currentUploads: { restored: { fileIDs: [], step: 0, result: {} } },
+        })
+
+        const result = await core.restore('restored')
+        expect(core.isUploadSessionComplete(result!)).toBe(true)
+      })
+
+      it('is false for a retryAll() that had nothing to retry', async () => {
+        using core = new Core()
+        core.addUploader((fileIDs) => {
+          for (const id of fileIDs) {
+            core.emit('upload-success', core.getFile(id), { status: 200 })
+          }
+          return Promise.resolve()
+        })
+        core.addFile({
+          source: 'vi',
+          name: 'a.jpg',
+          type: 'image/jpeg',
+          data: await fetchTestImage(),
+        })
+        expect(core.isUploadSessionComplete((await core.upload())!)).toBe(true)
+
+        // The session already ended: nothing ran, so it doesn't end again.
+        const retried = await core.retryAll()
+        expect(core.isUploadSessionComplete(retried!)).toBe(false)
+      })
+
+      it('is false while files failed or still wait', async () => {
+        using core = new Core()
+        core.addUploader(() => Promise.resolve())
+        const id = core.addFile({
+          source: 'vi',
+          name: 'a.jpg',
+          type: 'image/jpeg',
+          data: await fetchTestImage(),
+        })
+        const file = core.getFile(id)
+
+        expect(core.isUploadSessionComplete({ successful: [file] })).toBe(true)
+        expect(
+          core.isUploadSessionComplete({ successful: [file], failed: [file] }),
+        ).toBe(false)
+        expect(core.isUploadSessionComplete({ successful: [] })).toBe(false)
+        core.setFileState(id, { error: 'nope' })
+        expect(core.isUploadSessionComplete({ successful: [file] })).toBe(false)
       })
     })
     describe('while the original upload is still running', () => {

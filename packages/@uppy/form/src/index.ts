@@ -81,9 +81,6 @@ export default class Form<M extends Meta, B extends Body> extends BasePlugin<
 
   #form!: HTMLFormElement
 
-  /** Uploads started with no files, which may submit the form empty. */
-  #emptyUploads = new Set<string>()
-
   constructor(uppy: Uppy<M, B>, opts?: FormOptions) {
     super(uppy, { ...defaultOptions, ...opts })
     this.type = 'acquirer'
@@ -91,21 +88,15 @@ export default class Form<M extends Meta, B extends Body> extends BasePlugin<
 
     this.handleFormSubmit = this.handleFormSubmit.bind(this)
     this.handleUploadStart = this.handleUploadStart.bind(this)
-    this.handleCancelAll = this.handleCancelAll.bind(this)
     this.handleSuccess = this.handleSuccess.bind(this)
     this.addResultToForm = this.addResultToForm.bind(this)
     this.getMetaFromForm = this.getMetaFromForm.bind(this)
   }
 
-  handleUploadStart(uploadID?: string, files?: unknown[]): void {
-    if (uploadID && files?.length === 0) this.#emptyUploads.add(uploadID)
+  handleUploadStart(): void {
     if (this.opts.getMetaFromForm) {
       this.getMetaFromForm()
     }
-  }
-
-  handleCancelAll(): void {
-    this.#emptyUploads.clear()
   }
 
   handleSuccess(result: Result<M, B>): void {
@@ -113,23 +104,9 @@ export default class Form<M extends Meta, B extends Body> extends BasePlugin<
       this.addResultToForm(result)
     }
 
-    const startedEmpty =
-      result.uploadID != null && this.#emptyUploads.delete(result.uploadID)
-    const uploaded = new Set(result.successful?.map((file) => file.id))
     if (
       this.opts.submitOnSuccess &&
-      !result.failed?.length &&
-      // Nothing uploaded: cancelled, or superseded by a retry.
-      (result.successful?.length || startedEmpty) &&
-      // Single-file retries complete on their own: wait for the rest.
-      Object.keys(this.uppy.getState().currentUploads).length === 0 &&
-      this.uppy.getFiles().every(
-        (file) =>
-          // An uploader may resolve without emitting upload-success.
-          (file.progress.uploadComplete || uploaded.has(file.id)) &&
-          !file.error &&
-          !file.progress.postprocess,
-      )
+      this.uppy.isUploadSessionComplete(result)
     ) {
       // Returns true if the element's child controls satisfy their validation constraints.
       // When false is returned, cancelable invalid events are fired for each invalid child
@@ -223,15 +200,12 @@ export default class Form<M extends Meta, B extends Body> extends BasePlugin<
 
     this.#form.addEventListener('submit', this.handleFormSubmit)
     this.uppy.on('upload', this.handleUploadStart)
-    this.uppy.on('cancel-all', this.handleCancelAll)
     this.uppy.on('complete', this.handleSuccess)
   }
 
   override uninstall(): void {
     this.#form.removeEventListener('submit', this.handleFormSubmit)
     this.uppy.off('upload', this.handleUploadStart)
-    this.uppy.off('cancel-all', this.handleCancelAll)
     this.uppy.off('complete', this.handleSuccess)
-    this.#emptyUploads.clear()
   }
 }
