@@ -1,8 +1,17 @@
 import type { OptionsInit, Response } from 'got'
 
 import type { S3ClientOptions } from '../../../schemas/companion.js'
+import type {
+  ProviderMoveItemOptions,
+  ProviderMoveItemResponse,
+} from '../Provider.js'
 import type { ParsedTransloaditStorageOptions } from './config.js'
-import type { ItemRef, ResolvedConfig, S3Session } from './index.js'
+import type {
+  ItemRef,
+  ResolvedConfig,
+  S3Session,
+  S3UserSession,
+} from './index.js'
 
 import { createHmac } from 'node:crypto'
 
@@ -174,8 +183,20 @@ export default class TransloaditStorageProvider extends S3Provider<ParsedTranslo
         ...config.clientOptions,
         key,
         secret,
+        sessionToken: undefined,
       }),
     }
+  }
+
+  /** The catalog uses NFC paths; normalize before the base session and move checks. */
+  override moveItem(
+    options: ProviderMoveItemOptions<S3UserSession>,
+  ): Promise<ProviderMoveItemResponse> {
+    return super.moveItem({
+      ...options,
+      id: options.id.normalize('NFC'),
+      destination: options.destination.normalize('NFC'),
+    })
   }
 
   /**
@@ -201,6 +222,7 @@ export default class TransloaditStorageProvider extends S3Provider<ParsedTranslo
       },
       source: id,
       destination,
+      file_library: true,
     })
     const signature = `sha256:${createHmac('sha256', secret).update(params, 'utf8').digest('hex')}`
     const response = await callApi(native.apiEndpoint, MOVE_PATH, {
