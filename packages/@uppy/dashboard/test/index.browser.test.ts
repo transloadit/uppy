@@ -1,9 +1,12 @@
 import '@uppy/core/css/style.css'
 import '@uppy/dashboard/css/style.css'
 
-import Uppy from '@uppy/core'
+import type { Meta, UIPluginOptions } from '@uppy/core'
+
+import Uppy, { UIPlugin } from '@uppy/core'
 import Dashboard from '@uppy/dashboard'
-import { expect, test } from 'vitest'
+import Url from '@uppy/url'
+import { expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
 // Normally you would use one of vitest's framework renderers, such as vitest-browser-react,
@@ -284,6 +287,63 @@ test('onDrop runs while the drop event is dispatched', async () => {
   // so onDrop must run before the handler awaits anything.
   expect(droppedFileCount).toBe(1)
   await expect.element(page.getByText('test.txt')).toBeVisible()
+})
+
+type NoBody = Record<string, never>
+
+class PanelDropPicker extends UIPlugin<UIPluginOptions, Meta, NoBody> {
+  acceptsFileDrops = true
+
+  handlePanelDrop = vi.fn((_event: DragEvent) => {})
+
+  constructor(uppy: Uppy, opts: UIPluginOptions) {
+    super(uppy, opts)
+    this.id = 'PanelDropPicker'
+    this.type = 'acquirer'
+    this.title = 'Panel drop picker'
+  }
+
+  override install(): void {
+    if (this.opts.target) this.mount(this.opts.target, this)
+  }
+
+  override render() {
+    return null
+  }
+}
+
+test('a picker panel that handles drops takes them instead of the Dashboard and URL import', async () => {
+  render('<div id="uppy"></div>')
+  using uppy = new Uppy()
+    .use(Dashboard, { target: '#uppy', inline: true })
+    .use(Url, { target: Dashboard, companionUrl: 'http://localhost:3020' })
+    .use(PanelDropPicker, { target: Dashboard })
+  const picker = uppy.getPlugin<PanelDropPicker>('PanelDropPicker')!
+  const urlDrop = vi.spyOn(
+    uppy.getPlugin<Url<Meta, NoBody>>('Url')!,
+    'handleRootDrop',
+  )
+  uppy.getPlugin<Dashboard<Meta, NoBody>>('Dashboard')!.showPanel(picker.id)
+  await expect
+    .element(page.getByText('Import from Panel drop picker'))
+    .toBeVisible()
+
+  // A web image dragged from a page: a file, and its URL.
+  const dataTransfer = new DataTransfer()
+  dataTransfer.items.add(new File(['image'], 'image.png'))
+  dataTransfer.setData('text/uri-list', 'https://example.com/image.png')
+  document
+    .querySelector(
+      '[data-uppy-panelType="PickerPanel"] .uppy-DashboardContent-panelBody',
+    )!
+    .dispatchEvent(
+      new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }),
+    )
+
+  expect(picker.handlePanelDrop).toHaveBeenCalledOnce()
+  expect(urlDrop).not.toHaveBeenCalled()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  expect(uppy.getFiles()).toEqual([])
 })
 
 test('Non-resumable upload controls identify the affected file', async () => {

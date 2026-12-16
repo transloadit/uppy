@@ -1,0 +1,186 @@
+---
+sidebar_position: 4
+---
+
+import BasicUploadDemo from '@site/src/components/BasicUploadDemo'
+
+# Building your own UI with Uppy
+
+To build an uploader in React, put a dropzone and an upload button anywhere
+inside the same `UppyContextProvider`. Add `FilesList` where you want the
+selected files to appear. For an existing file input, see how to
+[connect a plain HTML form](#upload-from-a-plain-html-form) to [Uppy Core](/docs/uppy/).
+
+## Build a React uploader with headless components
+
+This example uses the [tus plugin](/docs/tus/) for resumable uploads.
+
+```shell
+npm install @uppy/core @uppy/react @uppy/tus
+```
+
+Drop a test file into the preview. Its name appears in the list. Click
+**Upload** to send it to the public tus demo server.
+
+<div id="headless-upload-example">
+
+<section aria-label="Live preview">
+
+**Live preview**
+
+<BasicUploadDemo />
+
+</section>
+
+```tsx title="FileUploader.tsx"
+import Uppy from '@uppy/core'
+import {
+  Dropzone,
+  FilesList,
+  UploadButton,
+  UppyContextProvider,
+} from '@uppy/react'
+import Tus from '@uppy/tus'
+import { useEffect, useState } from 'react'
+
+import '@uppy/react/css/style.css'
+
+export default function FileUploader() {
+  const [uppy, setUppy] = useState<Uppy | null>(null)
+
+  useEffect(() => {
+    const instance = new Uppy().use(Tus, {
+      endpoint: 'https://tusd.tusdemo.net/files/',
+    })
+    setUppy(instance)
+    return () => instance.destroy()
+  }, [])
+
+  if (!uppy) return null
+
+  return (
+    <UppyContextProvider uppy={uppy}>
+      <Dropzone />
+      <FilesList />
+      <UploadButton />
+    </UppyContextProvider>
+  )
+}
+```
+
+</div>
+
+Save the component as `FileUploader.tsx` and render `<FileUploader />` in
+your app. Set `endpoint` to your own tus server before accepting user files.
+
+## Upload from a plain HTML form
+
+To send a file to an ordinary HTTP endpoint, install
+[XHR Upload](/docs/xhr-upload) alongside Uppy Core. This example uses a
+JavaScript bundler.
+
+```shell
+npm install @uppy/core @uppy/xhr-upload
+```
+
+Your `POST /upload` route should accept a multipart `file` field and return a
+2xx status with JSON. Return `{"url": "https://example.com/files/photo.jpg"}`
+if you have a URL for the uploaded file. Otherwise, `{}` is enough. For an
+empty `204` or another non-JSON response, supply
+[`getResponseData`](/docs/xhr-upload#getresponsedata) so XHR Upload can
+recognize a successful upload.
+
+By default the form posts to the same origin. To run it against the
+[Node XHR example](https://github.com/transloadit/uppy/tree/main/examples/xhr-node),
+follow its README to start the server and set `endpoint` to
+`http://localhost:3020/upload`. That server accepts cross-origin requests.
+
+Add the file input and a status line to your page.
+
+```html
+<form id="upload-form">
+  <label>
+    File <input name="file" type="file" required />
+  </label>
+  <button type="submit">Upload</button>
+  <p role="status"></p>
+</form>
+<script type="module" src="/src/upload.js"></script>
+```
+
+In `src/upload.js`, pass the selected `File` to Uppy and listen for
+`upload-progress` to update the status line. Check the result of `upload()`
+before resetting the form. The promise can resolve even if a file failed.
+
+```js
+import Uppy from '@uppy/core'
+import XHRUpload from '@uppy/xhr-upload'
+
+const form = document.querySelector('#upload-form')
+const button = form.querySelector('button')
+const status = form.querySelector('[role="status"]')
+
+const uppy = new Uppy().use(XHRUpload, {
+  endpoint: '/upload',
+  fieldName: 'file',
+  allowedMetaFields: false,
+})
+
+uppy.on('upload-progress', (_file, { bytesUploaded, bytesTotal }) => {
+  if (bytesTotal) {
+    status.textContent = `Uploading ${Math.round((bytesUploaded / bytesTotal) * 100)}%`
+  }
+})
+
+form.addEventListener('submit', async (event) => {
+  event.preventDefault()
+  const file = new FormData(form).get('file')
+  if (!(file instanceof File) || button.disabled) return
+
+  button.disabled = true
+  status.textContent = 'Uploading…'
+
+  try {
+    uppy.clear()
+    uppy.addFile({ name: file.name, type: file.type, data: file })
+    const result = await uppy.upload()
+    if (!result?.successful?.length) {
+      throw new Error(String(result?.failed?.[0]?.error ?? 'Upload failed'))
+    }
+    status.textContent = `Uploaded ${file.name}`
+    form.reset()
+  } catch (error) {
+    status.textContent = error instanceof Error ? error.message : 'Upload failed'
+  } finally {
+    button.disabled = false
+  }
+})
+```
+
+If your app removes the form without a page reload, call `uppy.destroy()` to
+cancel any active upload and uninstall the uploader.
+
+## Bundle size
+
+The Uppy JavaScript for the plain HTML form is **18.1 kB gzipped**. To
+reproduce the measurement, bundle the entry below with `@uppy/core@6.3.2`
+and `@uppy/xhr-upload@6.0.1`. The build used esbuild `0.28.2` in production
+mode, with minification and an ES2022 browser target, followed by gzip at level 9.
+
+```js
+import Uppy from '@uppy/core'
+import XHRUpload from '@uppy/xhr-upload'
+
+window.uppy = new Uppy().use(XHRUpload, { endpoint: '/upload' })
+```
+
+Budget separately for your controls, CSS, and other dependencies.
+
+## Use framework components and hooks
+
+Use a hook when you want to write the markup for a control yourself. Each
+framework guide covers its hooks and headless components.
+
+- [React guide](/docs/react/) · [React example](https://github.com/transloadit/uppy/tree/main/examples/react)
+- [Vue guide](/docs/vue/) · [Vue example](https://github.com/transloadit/uppy/tree/main/examples/vue)
+- [Svelte guide](/docs/svelte/) · [SvelteKit example](https://github.com/transloadit/uppy/tree/main/examples/sveltekit)

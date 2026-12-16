@@ -155,6 +155,29 @@ store references to large files.
 
 Voilà, that’s it. Happy retrieving!
 
+#### Without a bundler (CDN)
+
+The Uppy CDN bundle (`uppy.min.mjs` / `uppy.min.js`) does not include the
+service worker, and you can’t register it from the CDN either: browsers only
+register a service worker served from your own origin.
+
+The worker is a single self-contained file in the `@uppy/golden-retriever`
+package, `lib/ServiceWorker.js`, with no imports. It is an ES module (it ends
+with `export {}`), so register it with `{ type: 'module' }`. Copy it to your site, for
+example from `node_modules/@uppy/golden-retriever/lib/ServiceWorker.js` or from
+an npm CDN such as
+`https://cdn.jsdelivr.net/npm/@uppy/golden-retriever@6/lib/ServiceWorker.js`
+(use the version that matches your Uppy version). Serve it as `/sw.js` and
+register it as shown above:
+
+```js
+navigator.serviceWorker.register('/sw.js', { type: 'module' })
+```
+
+The service worker only controls pages within its scope, which by default is
+the folder it is served from, so serve it from your site root (or a folder that
+contains the page using Uppy).
+
 ## API
 
 ### Options

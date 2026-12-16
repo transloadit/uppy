@@ -1,9 +1,19 @@
 import nock from 'nock'
 import request from 'supertest'
-import { afterAll, afterEach, describe, expect, it, test, vi } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest'
 
 import * as tokenService from '../dist/server/helpers/jwt.js'
 import { isRecord } from '../dist/server/helpers/type-guards.js'
+import logger from '../dist/server/logger.js'
 import packageJson from '../package.json' with { type: 'json' }
 import * as defaults from './fixtures/constants.js'
 import { nockGoogleDownloadFile } from './fixtures/drive.js'
@@ -612,5 +622,39 @@ describe('provider mutations', () => {
       .set('Content-Type', 'application/json')
       .send({ id: 'some-file' })
       .expect(404)
+  })
+})
+
+describe('webdav simple-auth', () => {
+  const invalidUrl = {
+    code: 'WEBDAV_INVALID_URL',
+    message: 'Enter a valid WebDAV URL',
+  }
+  test.each([
+    { body: {}, error: { message: 'Invalid request body' } },
+    { body: { form: 'x' }, error: { message: 'Invalid request body' } },
+    { body: { form: {} }, error: invalidUrl },
+    { body: { form: { webdavUrl: '' } }, error: invalidUrl },
+    { body: { form: { webdavUrl: '   ' } }, error: invalidUrl },
+    { body: { form: { webdavUrl: 'example.com' } }, error: invalidUrl },
+    {
+      body: { form: { webdavUrl: 'https://example.com/dav/100%' } },
+      error: invalidUrl,
+    },
+    {
+      body: { form: { webdavUrl: 'https://example.com/s//s/token' } },
+      error: invalidUrl,
+    },
+  ])('a body of $body is a 400', async ({ body, error }) => {
+    const server = await getServerWithEnv()
+    const logError = vi.spyOn(logger, 'error')
+    onTestFinished(() => logError.mockRestore())
+    const res = await request(server)
+      .post('/webdav/simple-auth')
+      .set('Content-Type', 'application/json')
+      .send(body)
+      .expect(400)
+    expect(res.body).toEqual(error)
+    expect(logError).not.toHaveBeenCalled()
   })
 })
