@@ -1,5 +1,32 @@
 # @uppy/components
 
+## 2.2.0
+
+### Minor Changes
+
+- 3ca841b: `useRemoteSource` accepts an `onClose` option. `cancel` clears the selection and calls `onClose`. `done` calls `onClose` after it adds the files. When restrictions or `onBeforeFileAdded` reject every selected file, the picker stays open with the selection kept. A `done` that finishes after the consumer unmounted does not call `onClose`. The hook state also updates its `error` when files are added to or removed from Uppy, or when `uppy.setOptions()` changes restrictions or the locale, and upload progress no longer recomputes it. React no longer reopens the root folder when `onClose` is an inline function.
+  
+  `ProviderView#donePicking()` now resolves with whether the files were added, and `SearchProviderView#donePicking()` (Unsplash) returns it. When every selected file is rejected, the selection is kept instead of cleared, and the "Added N files" message only counts files that were added. Done no longer adds files when it is aborted while it still lists folders: by cancelling the selection, closing the Dashboard panel, or cancelling all uploads.
+  
+  `Thumbnail` no longer revokes the `preview` URL of remote files, which belongs to the caller.
+
+### Patch Changes
+
+- d229714: `FilesList`, `FilesGrid` and the `status` and `progress` from `UppyContextProvider` now reflect files that were added before they mounted. Before, the lists stayed empty and the status stayed `init` until the next file change, for example after being hidden and shown again.
+- 66db0f4: `useScreenCapture`'s submit button stops the capture and calls `onSubmit` again when used with `@uppy/screen-capture` 6.0.2 or older, whose `submit()` returns nothing.
+- 4955e1f: Fix several `useWebcam` lifecycle bugs.
+  
+  - Mounted components now show the stopped state after `stop()`.
+  - The snapshot and record buttons respect the Webcam `modes` option, and record is disabled when the browser has no `MediaRecorder`. The live preview respects `mirror: false`.
+  - Submit no longer stops the camera or calls `onSubmit` when restrictions reject the captured file. `Webcam#submit()` now returns whether the file was added.
+  - In React, passing a new inline `onSubmit` no longer recreates `start` and `stop`, so effects that depend on them no longer restart the camera.
+  - `useWebcam`'s `onSubmit` option is now optional in the types, as the docs already said.
+  - A snapshot can be retried after `onBeforeSnapshot` rejects.
+  - Closing the camera while it is starting no longer leaves it on. `Webcam#stop()` cancels pending `start()` calls, and a stream that arrives later is stopped. Closing the Dashboard panel during the permission prompt stops it too.
+  - Switching cameras while recording no longer loses the new camera.
+  - Switching cameras in the Dashboard no longer passes through a stopped state.
+- b2bb6f5: `Thumbnail` only creates object URLs for raster images (JPEG, PNG, GIF, BMP, WebP, AVIF), typed as the file's image type, so an SVG or HTML file can't run scripts when its preview is opened in a new tab. Local SVG files and other image types (e.g. TIFF, ICO, HEIC) now show the file icon instead of a preview.
+
 ## 2.1.1
 
 ### Patch Changes

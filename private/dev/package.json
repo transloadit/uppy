@@ -2,7 +2,7 @@
   "name": "@uppy-dev/dev",
   "version": "0.0.0",
   "devDependencies": {
-    "@transloadit/utils": "^4.6.0",
+    "@transloadit/utils": "^4.11.0",
     "@uppy-dev/tsconfig": "workspace:^",
     "typescript": "^7.0.2",
     "vite": "^8.3.5"

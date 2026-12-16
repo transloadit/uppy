@@ -46,8 +46,12 @@ function Uploader() {
 
 ## Installation
 
+Install the framework package for your app (`@uppy/react`, `@uppy/vue`, or
+`@uppy/svelte`), or install `@uppy/components` directly if you are building a
+custom wrapper:
+
 ```bash
-$ npm install @uppy/drop-target
+npm install @uppy/components
 ```
 
 ## Documentation

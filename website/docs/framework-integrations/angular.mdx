@@ -20,7 +20,7 @@ components.
   <TabItem value="npm" label="NPM" default>
 
 ```shell
-npm install @uppy/angular
+npm install @uppy/angular @uppy/core @uppy/dashboard @uppy/status-bar
 ```
 
   </TabItem>
@@ -28,7 +28,7 @@ npm install @uppy/angular
   <TabItem value="yarn" label="Yarn">
 
 ```shell
-yarn add @uppy/angular
+yarn add @uppy/angular @uppy/core @uppy/dashboard @uppy/status-bar
 ```
 
   </TabItem>
@@ -36,31 +36,20 @@ yarn add @uppy/angular
 
 `@uppy/angular` supports Angular 17, 18, 19, 20, 21 and 22.
 
-:::note
-
-You also need to install the UI plugin you want to use. For instance,
-`@uppy/dashboard`.
-
-:::
-
 To send files to Transloadit, follow the canonical
 [Angular + Uppy + Transloadit guide](/docs/guides/uppy-transloadit#angular). It
 includes the required server-side signing boundary.
 
 ## Use
 
-Instead of adding a UI plugin to an Uppy instance with `.use()`, the Uppy
-instance can be passed into components with the `uppy` input.
+Pass your Uppy instance through the `uppy` input. Use the optional `props`
+input to configure the UI plugin.
 
-The following plugins are available as standalone Angular components. Add them
-to the `imports` of your component (or of your `NgModule`):
-
-- `DashboardComponent`, used as `<uppy-dashboard>`, renders
-  [`@uppy/dashboard`](/docs/dashboard)
-- `DashboardModalComponent`, used as `<uppy-dashboard-modal>`, renders
-  [`@uppy/dashboard`](/docs/dashboard) as a modal
-- `StatusBarComponent`, used as `<uppy-status-bar>`, renders
-  [`@uppy/status-bar`](/docs/status-bar)
+| Standalone component | Selector |
+| --- | --- |
+| `DashboardComponent` | `<uppy-dashboard>` |
+| `DashboardModalComponent` | `<uppy-dashboard-modal>` |
+| `StatusBarComponent` | `<uppy-status-bar>` |
 
 :::note
 
@@ -70,22 +59,25 @@ can be used directly with `uppy.use(DragDrop, { target })`.
 
 :::
 
-Each component takes a `props` prop that will be passed to the UI Plugin. You
-should initialize Uppy as a property of your component.
+Import the Dashboard in the component that renders it:
 
-```typescript title="app.component.ts" showLineNumbers
-import { Component } from '@angular/core'
+```typescript title="app.component.ts"
+import { Component, type OnDestroy } from '@angular/core'
 import { DashboardComponent } from '@uppy/angular'
-import { Uppy } from '@uppy/core'
+import Uppy from '@uppy/core'
 
 @Component({
   selector: 'app-root',
   standalone: true,
   imports: [DashboardComponent],
-  template: `<uppy-dashboard [uppy]="uppy" />`,
+  template: '<uppy-dashboard [uppy]="uppy"></uppy-dashboard>',
 })
-export class AppComponent {
-  uppy = new Uppy({ debug: true, autoProceed: true })
+export class AppComponent implements OnDestroy {
+  readonly uppy = new Uppy()
+
+  ngOnDestroy() {
+    this.uppy.destroy()
+  }
 }
 ```
 
@@ -94,10 +86,10 @@ opens and closes the modal. To keep `open` in sync when the modal is closed from
 its own UI, pass an `onRequestCloseModal` prop that sets it to `false`. The
 modal then closes through `open`:
 
-```typescript title="app.component.ts" showLineNumbers
-import { Component, signal } from '@angular/core'
+```typescript title="app.component.ts"
+import { Component, type OnDestroy, signal } from '@angular/core'
 import { DashboardModalComponent } from '@uppy/angular'
-import { Uppy } from '@uppy/core'
+import Uppy from '@uppy/core'
 
 @Component({
   selector: 'app-root',
@@ -108,32 +100,26 @@ import { Uppy } from '@uppy/core'
     <uppy-dashboard-modal [uppy]="uppy" [open]="open()" [props]="props" />
   `,
 })
-export class AppComponent {
-  uppy = new Uppy()
-  open = signal(false)
-  props = {
+export class AppComponent implements OnDestroy {
+  readonly uppy = new Uppy()
+  readonly open = signal(false)
+  readonly props = {
     onRequestCloseModal: () => this.open.set(false),
+  }
+
+  ngOnDestroy() {
+    this.uppy.destroy()
   }
 }
 ```
 
 ### CSS
 
-All components have their own styling and should be added to your component
-decorator. You can find the CSS import statements in the docs of the UI plugin
-you want to use. For instance, for `@uppy/dashboard`:
+Load the Dashboard styles in your application’s global stylesheet:
 
-```typescript
-import { Component, ViewEncapsulation } from '@angular/core';
-//...
-@Component({
-  // ...
-  encapsulation: ViewEncapsulation.None,
-  styleUrls: [
-    '../node_modules/@uppy/core/css/style.css',
-    '../node_modules/@uppy/dashboard/css/style.css',
-  ],
-})
+```css title="src/styles.css"
+@import '@uppy/core/css/style.css';
+@import '@uppy/dashboard/css/style.css';
 ```
 
-[angular]: https://angular.io
+[angular]: https://angular.dev

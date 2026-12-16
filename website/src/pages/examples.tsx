@@ -7,8 +7,6 @@ import Link from '@docusaurus/Link'
 import Admonition from '@theme/Admonition'
 import Heading from '@theme/Heading'
 import Layout from '@theme/Layout'
-import TabItem from '@theme/TabItem'
-import Tabs from '@theme/Tabs'
 import { useLocalStorage } from '@uidotdev/usehooks'
 import Dashboard from '@uppy/react/dashboard'
 import { useCallback, useEffect, useState } from 'react'
@@ -31,6 +29,8 @@ import {
   Zoom,
 } from 'uppy'
 
+import HeadlessExampleTabs from '../components/HeadlessExampleTabs'
+import examples from '../examples.json'
 import locales from '../locales.js'
 import styles from './examples.module.css'
 
@@ -293,7 +293,7 @@ const Uppy = ({ state, locale }: UppyProps) => {
         disabled={state.disabled}
         note={
           state.restrictions
-            ? 'Images and video only, 2–3 files, up to 1 MB'
+            ? 'Images and video only, 2 to 3 files, up to 1 MB'
             : null
         }
         metaFields={
@@ -315,40 +315,21 @@ const googlePickerApiKey = 'AIzaSyC6m6CZEFiTtSkBfNf_-PvtCxmDMiAgfag'
 const googlePickerAppId = '458443975467'
 
 export default function Examples() {
-  // Silly trick to please Docusaurus with client-side hooks such as useLocalStorage
-  return <BrowserOnly>{() => <Page />}</BrowserOnly>
-}
-
-function Page() {
-  const [state, setPersistentState] = useLocalStorage(
-    'uppy-examples-state',
-    initialState,
-  )
-  const [locale, setLocale] = useState<Locale>()
-  const dispatch = useCallback(
-    (action: Action) => setPersistentState(reducer(state, action)),
-    [state, setPersistentState],
-  )
-
   return (
-    <Layout>
+    <Layout title={examples.title} description={examples.description}>
       <main className={styles.main}>
         <Heading className={styles.h1} as="h1">
-          Examples
+          {examples.title}
         </Heading>
         <Admonition type="note">
           Check out our{' '}
-          <Link
-            href="https://github.com/transloadit/uppy/tree/main/examples"
-            target="_blank"
-            rel="noopener"
-          >
+          <Link href={examples.repository} target="_blank" rel="noopener">
             GitHub examples
           </Link>{' '}
           folder for many more examples.
         </Admonition>
         <Admonition type="tip" title="Process uploads with Transloadit">
-          Use the canonical{' '}
+          Follow the{' '}
           <Link to="/docs/guides/uppy-transloadit">
             Uppy + Transloadit framework guide
           </Link>{' '}
@@ -361,16 +342,18 @@ function Page() {
             DragDrop. The downside is that you can’t customize the UI.
           </li>
           <li>
-            <b>Headless components.</b> Smaller componentes, easier to override
+            <b>Headless components.</b> Smaller components, easier to override
             the styles or compose them together with your own components.
           </li>
           <li>
-            <b>Hooks.</b> Attach our logic to your own components, no
-            restrictions, create a tailor-made UI.
+            <b>Hooks.</b> Attach Uppy’s logic to your own components and build
+            whatever UI you need.
           </li>
         </ul>
         <div className={styles['dashboard-docs-stackblitz']}>
-          <Heading as="h2">Dashboard</Heading>
+          <Heading as="h2" id="dashboard">
+            Dashboard
+          </Heading>
           <p>
             <Link to="/docs/dashboard">Docs</Link> •{' '}
             <Link
@@ -383,125 +366,147 @@ function Page() {
           </p>
         </div>
         <p>
-          Dashboard is the full-featured UI for Uppy that shows nice file
-          previews and upload progress, lets you edit metadata, and unites
-          acquire plugins, such as Google Drive and Webcam, under one roof.
+          Dashboard is Uppy’s full-featured UI. It shows file previews and
+          upload progress, lets you edit metadata, and puts acquire plugins such
+          as Google Drive and Webcam in one place.
         </p>
-        <section className={styles['options-and-uppy']}>
-          <div className={styles.options}>
-            {options.map((section) => {
-              return (
-                <div key={section.heading}>
-                  <Heading className={styles.h3} as="h3">
-                    {section.heading}
-                  </Heading>
-                  <div
-                    wrapper-for={section.heading}
-                    className={styles['options-inner']}
-                  >
-                    {section.options.map(
-                      ({ label, value, type, disabled, title }) => (
-                        <div key={label}>
-                          <input
-                            type="checkbox"
-                            id={label}
-                            value={type}
-                            title={title}
-                            checked={
-                              // Forgive me for this logic
-                              disabled
-                                ? false
-                                : Array.isArray(state[type])
-                                  ? state[type].includes(value!)
-                                  : type === 'theme'
-                                    ? state.theme === 'dark'
-                                    : Boolean(state[type])
-                            }
-                            disabled={disabled}
-                            onChange={(event) =>
-                              dispatch({
-                                type: type,
-                                checked: event.target.checked,
-                                value: value!,
-                              })
-                            }
-                          />
-                          <label title={title} htmlFor={label}>
-                            {label}
-                          </label>
-                        </div>
-                      ),
-                    )}
-                  </div>
-                </div>
-              )
-            })}
+        <BrowserOnly>{() => <DashboardExample />}</BrowserOnly>
+        <section>
+          <Heading as="h2" id="headless-components-and-hooks">
+            Headless components and hooks
+          </Heading>
+          <p>Use these when you want a more custom, flexible UI.</p>
 
-            <div className={styles['options-locale']}>
-              {/* The visible heading is the field's name, so it is pointed at
-                  rather than duplicated in an aria-label. */}
-              <Heading className={styles.h3} as="h3" id="locale-label">
-                Locale
-              </Heading>
-              <select
-                name="locale"
-                aria-labelledby="locale-label"
-                onChange={(e) => {
-                  setLocale(
-                    locales.find((locale) => locale.name === e.target.value)!
-                      .locale,
-                  )
-                }}
-              >
-                {locales.map(({ name }) => {
-                  return (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  )
-                })}
-              </select>
-            </div>
-          </div>
-          <div className={styles['dashboard-inner']}>
-            <BrowserOnly>
-              {() => <Uppy state={state} locale={locale} />}
-            </BrowserOnly>
-          </div>
+          <ExampleLinks entries={examples.headless} />
+          <HeadlessExampleTabs />
         </section>
-        <section className={styles['stackblitz-section']}>
-          <Heading as="h2">Headless components and hooks</Heading>
-          <p>For when you want a more custom, flexible UI.</p>
-
-          <div>
-            <Tabs>
-              {/* Each frame needs its own name — three untitled editors are
-                  three identical "frame" entries in a screen reader's list. */}
-              <TabItem value="react" label="React">
-                <iframe
-                  title="React headless components example on StackBlitz"
-                  style={{ width: '100%', height: '600px' }}
-                  src="https://stackblitz.com/github/transloadit/uppy/tree/main/examples/react?embed=1&view=editor&showSidebar=1&hideTerminal=1&ctl=1&file=src%2FApp.tsx"
-                ></iframe>
-              </TabItem>
-              <TabItem value="vue" label="Vue">
-                <iframe
-                  title="Vue headless components example on StackBlitz"
-                  style={{ width: '100%', height: '600px' }}
-                  src="https://stackblitz.com/github/transloadit/uppy/tree/main/examples/vue?embed=1&view=editor&showSidebar=1&hideTerminal=1&ctl=1&file=src%2FApp.vue"
-                ></iframe>
-              </TabItem>
-              <TabItem value="svelte" label="Svelte">
-                <iframe
-                  title="Svelte headless components example on StackBlitz"
-                  style={{ width: '100%', height: '600px' }}
-                  src="https://stackblitz.com/github/transloadit/uppy/tree/main/examples/sveltekit?embed=1&view=editor&showSidebar=1&hideTerminal=1&ctl=1&file=src%2Froutes%2F%2Bpage.svelte"
-                ></iframe>
-              </TabItem>
-            </Tabs>
-          </div>
+        <section>
+          <Heading as="h2">More examples</Heading>
+          <ExampleLinks entries={examples.more} />
         </section>
       </main>
     </Layout>
+  )
+}
+
+type Example = {
+  directory: string
+  title: string
+  description: string
+  guide?: { title: string; route: string }
+}
+
+function ExampleLinks({ entries }: { entries: Example[] }) {
+  return (
+    <ul>
+      {entries.map(({ directory, title, description, guide }) => (
+        <li key={directory}>
+          <Link href={`${examples.repository}/${directory}`}>{title}</Link>
+          {': '}
+          {description}
+          {guide && (
+            <>
+              {' '}
+              <Link to={guide.route}>{guide.title}</Link>.
+            </>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function DashboardExample() {
+  const [state, setPersistentState] = useLocalStorage(
+    'uppy-examples-state',
+    initialState,
+  )
+  const [locale, setLocale] = useState<Locale>()
+  const dispatch = useCallback(
+    (action: Action) => setPersistentState(reducer(state, action)),
+    [state, setPersistentState],
+  )
+
+  return (
+    <section className={styles['options-and-uppy']}>
+      <div className={styles.options}>
+        {options.map((section) => {
+          return (
+            <div key={section.heading}>
+              <Heading className={styles.h3} as="h3">
+                {section.heading}
+              </Heading>
+              <div
+                wrapper-for={section.heading}
+                className={styles['options-inner']}
+              >
+                {section.options.map(
+                  ({ label, value, type, disabled, title }) => (
+                    <div key={label}>
+                      <input
+                        type="checkbox"
+                        id={label}
+                        value={type}
+                        title={title}
+                        checked={
+                          // Forgive me for this logic
+                          disabled
+                            ? false
+                            : Array.isArray(state[type])
+                              ? state[type].includes(value!)
+                              : type === 'theme'
+                                ? state.theme === 'dark'
+                                : Boolean(state[type])
+                        }
+                        disabled={disabled}
+                        onChange={(event) =>
+                          dispatch({
+                            type: type,
+                            checked: event.target.checked,
+                            value: value!,
+                          })
+                        }
+                      />
+                      <label title={title} htmlFor={label}>
+                        {label}
+                      </label>
+                    </div>
+                  ),
+                )}
+              </div>
+            </div>
+          )
+        })}
+
+        <div className={styles['options-locale']}>
+          {/* The visible heading is the field's name, so it is pointed at
+              rather than duplicated in an aria-label. */}
+          <Heading className={styles.h3} as="h3" id="locale-label">
+            Locale
+          </Heading>
+          <select
+            name="locale"
+            aria-labelledby="locale-label"
+            onChange={(e) => {
+              setLocale(
+                locales.find((locale) => locale.name === e.target.value)!
+                  .locale,
+              )
+            }}
+          >
+            {locales.map(({ name }) => {
+              return (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              )
+            })}
+          </select>
+        </div>
+      </div>
+      <div className={styles['dashboard-inner']}>
+        <Uppy state={state} locale={locale} />
+      </div>
+    </section>
   )
 }

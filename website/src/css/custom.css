@@ -916,6 +916,187 @@ div[data-uppy-element='dropzone'] p {
   font-weight: 600;
 }
 
+/* Options, Methods and Events entries fold their h4 entries away
+   (src/theme/TOCItems/Tree.tsx). Same stroked chevron as the docs sidebar. */
+.docs-wrapper .toc-group__row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.docs-wrapper .toc-group__row > a {
+  flex: 1;
+  min-width: 0;
+}
+
+.docs-wrapper .toc-group__toggle {
+  /* Heavier than the sidebar's chevron: here it is the only sign the entry
+     opens, so it has to read at a glance. */
+  --toc-group-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5 10.5 8 6 12.5'/%3E%3C/svg%3E");
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--u-ink-700);
+}
+
+.docs-wrapper .toc-group__toggle::before {
+  content: '';
+  flex-shrink: 0;
+  width: 0.8125rem;
+  height: 0.8125rem;
+  background: currentColor;
+  opacity: 0.8;
+  -webkit-mask: var(--toc-group-chevron) center / contain no-repeat;
+  mask: var(--toc-group-chevron) center / contain no-repeat;
+  transition: transform 150ms ease;
+}
+
+.docs-wrapper .toc-group__toggle:hover::before {
+  opacity: 1;
+}
+
+.docs-wrapper .toc-group__toggle[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+
+/* A closed group stands in for the entry being read inside it. */
+.docs-wrapper
+  .toc-group:has(> [hidden] .table-of-contents__link--active)
+  > .toc-group__row
+  > a {
+  color: var(--u-pink-700);
+  font-weight: 600;
+}
+
+/* The phone TOC pads all its buttons, which left this one no room for the
+   arrow. */
+.docs-wrapper .theme-doc-toc-mobile .toc-group__toggle {
+  width: 2rem;
+  height: 2rem;
+  margin: -0.375rem 0;
+  padding: 0;
+}
+
+/* ----- Options index -----
+   The jump list under each "Options" heading (MDXComponents/OptionsToc.tsx).
+   Names flow into columns so 30+ options take a few lines rather than a
+   screen; plain monospace links instead of code chips, which turned 37
+   entries into a wall of boxes. */
+
+.docs-wrapper .options-index {
+  margin: 0 0 var(--ifm-spacing-vertical);
+  padding: 0.75rem 1rem 0.875rem;
+  background: var(--u-ink-50);
+  border: 1px solid var(--u-line);
+  border-radius: var(--u-radius-md);
+}
+
+.docs-wrapper .options-index__count {
+  margin: 0 0 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--u-ink-500);
+}
+
+.docs-wrapper .options-index__list {
+  columns: 11rem auto;
+  column-gap: 1.5rem;
+}
+
+.docs-wrapper .options-index__list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docs-wrapper .options-index__list li {
+  margin: 0;
+  break-inside: avoid;
+}
+
+/* Sub-options (Companion's `s3.*`, `server.*`) hang under their parent. */
+.docs-wrapper .options-index__list li ul {
+  margin: 0.125rem 0 0.25rem 0.25rem;
+  padding-left: 0.625rem;
+  border-left: 1px solid var(--u-line-strong);
+}
+
+/* The button only exists for phones; see the media query below. */
+.docs-wrapper .options-index__toggle {
+  display: none;
+}
+
+@media (max-width: 576px) {
+  .docs-wrapper p.options-index__count {
+    display: none;
+  }
+
+  .docs-wrapper .options-index__toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 2.75rem;
+    margin: -0.5rem 0;
+  }
+
+  .docs-wrapper .options-index__toggle::after {
+    content: '';
+    width: 0.8125rem;
+    height: 0.8125rem;
+    background: currentColor;
+    -webkit-mask: var(--u-chevron-right) center / contain no-repeat;
+    mask: var(--u-chevron-right) center / contain no-repeat;
+    transition: transform 150ms ease;
+  }
+
+  .docs-wrapper .options-index--open .options-index__toggle {
+    margin-bottom: 0.25rem;
+  }
+
+  .docs-wrapper .options-index--open .options-index__toggle::after {
+    transform: rotate(90deg);
+  }
+
+  .docs-wrapper .options-index:not(.options-index--open) .options-index__list {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .docs-wrapper .toc-group__toggle::before,
+  .docs-wrapper .options-index__toggle::after {
+    transition: none;
+  }
+}
+
+.docs-wrapper .options-index__list a {
+  display: inline-block;
+  padding: 0.125rem 0;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--u-ink-700);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.docs-wrapper .options-index__list a:focus-visible {
+  outline: 2px solid var(--u-pink-600);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.docs-wrapper .options-index__list a:hover {
+  color: var(--u-pink-700);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 /* ----- "On this page", mobile -----
    Docusaurus ships this as a grey block with the same heavy filled caret the
    sidebar used. Given a card and the stroked chevron it matches the rest of the
@@ -1297,4 +1478,92 @@ div[data-uppy-element='dropzone'] p {
 .docs-wrapper .theme-edit-this-page:hover {
   color: var(--u-ink-900);
   text-decoration: none;
+}
+
+#headless-upload-example {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  border: 1px solid var(--u-line);
+  border-radius: var(--u-radius-lg);
+  overflow: hidden;
+  margin-block: var(--ifm-leading);
+}
+
+#headless-upload-example > * {
+  grid-column: 1 / -1;
+}
+
+#headless-upload-example > section {
+  padding: 0 1rem 1rem;
+}
+
+#headless-upload-example > section > p,
+#headless-upload-example div[class*='codeBlockTitle'] {
+  padding: 0.55rem 1rem;
+  color: var(--u-ink-600);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.5;
+  border-bottom: 1px solid var(--u-line);
+}
+
+#headless-upload-example > section > p {
+  margin: 0 -1rem 1rem;
+}
+
+#headless-upload-example [data-uppy-element='files-list']:empty {
+  margin-block: 0.75rem;
+}
+
+#headless-upload-example [data-uppy-element='files-list'] {
+  padding: 0;
+  list-style: none;
+}
+
+#headless-upload-example li > div {
+  flex-wrap: wrap;
+}
+
+#headless-upload-example li p:first-of-type {
+  flex: 1 0 65%;
+  margin: 0;
+}
+
+#headless-upload-example li p:last-of-type {
+  flex: 1;
+  margin: 0;
+  text-align: start;
+}
+
+#headless-upload-example > .theme-code-block {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--u-line);
+  border-radius: 0;
+}
+
+#headless-upload-example pre code {
+  display: block;
+  float: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media screen {
+  #headless-upload-example pre {
+    max-height: 16rem;
+    font-size: 0.8125rem;
+  }
+}
+
+@container (min-width: 640px) {
+  #headless-upload-example > * {
+    grid-column: auto;
+  }
+
+  #headless-upload-example > .theme-code-block {
+    border-top: 0;
+    border-inline-start: 1px solid var(--u-line);
+  }
 }

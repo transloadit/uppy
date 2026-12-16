@@ -702,8 +702,35 @@ Sometimes you might need to add a remote file to Uppy. This can be achieved by
 
 Sometimes you might need to mark some files as “already uploaded”, so that the
 user sees them, but they won’t actually be uploaded by Uppy. This can be
-achieved by
-[looping through files and setting `uploadComplete: true, uploadStarted: true` on them](https://github.com/transloadit/uppy/issues/1112#issuecomment-432339569)
+achieved by adding them and then marking their upload as started and complete.
+Mark only the files you added this way, not everything in `uppy.getFiles()`, or
+files the user picks will be skipped too. `uploadStarted` is a timestamp, not a
+boolean:
+
+```js
+// `existingFiles` are the files your app already has, e.g. { name, type, data }.
+const alreadyUploaded = existingFiles.map((file) => uppy.addFile(file))
+
+for (const id of alreadyUploaded) {
+  const file = uppy.getFile(id)
+  uppy.setFileState(id, {
+    progress: {
+      ...file.progress,
+      uploadStarted: Date.now(),
+      uploadComplete: true,
+      complete: true,
+      bytesUploaded: file.progress.bytesTotal ?? 0,
+      percentage: 100,
+    },
+  })
+}
+// Uppy recalculates the total only on upload progress, so if these are the
+// only files, set it yourself or Dashboard won't show them as complete.
+const files = uppy.getFiles()
+if (files.length > 0 && files.every((file) => file.progress.uploadComplete)) {
+  uppy.setState({ totalProgress: 100 })
+}
+```
 
 :::
 
@@ -1005,7 +1032,9 @@ Add an uploader function. `fn` gets called with a list of file IDs when an
 upload should start. Uploader functions should do the actual uploading work,
 such as creating and sending an XMLHttpRequest or calling into some upload
 service SDK. `fn` should return a Promise that resolves once all files have been
-uploaded.
+uploaded. It also has to emit the
+[uploader events](/docs/guides/building-plugins#uploader-events) so Uppy can
+track the upload.
 
 :::tip
 
