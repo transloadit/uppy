@@ -2,13 +2,18 @@ import type { TransloaditStorageProviderOptions } from '../src/schemas/companion
 import type { CompanionLike } from '../src/server/provider/Provider.js'
 import type { GrantClaims } from './fixtures/s3.js'
 
-import { createHmac } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { createServer } from 'node:http'
 
+import express from 'express'
+import request from 'supertest'
 import { expect, onTestFinished, test, vi } from 'vitest'
+import { z } from 'zod'
 
 import { defaultOptions } from '../src/config/companion.js'
+import simpleAuth from '../src/server/controllers/simple-auth.js'
 import logger from '../src/server/logger.js'
+import { ProviderAuthError } from '../src/server/provider/error.js'
 import { userError } from '../src/server/provider/errorCodes.js'
 import { parseTransloaditStorageProviderOptions } from '../src/server/provider/s3/config.js'
 import TransloaditStorageProvider from '../src/server/provider/s3/transloadit-storage.js'
@@ -23,6 +28,7 @@ async function fixture(
     status?: number
     body?: unknown
     apiEndpoint?: string
+    contextMode?: boolean
     staticMode?: boolean
     uploadSessionToken?: string
   } = {},
@@ -30,19 +36,38 @@ async function fixture(
   const lookups: string[] = []
   const s3Keys: string[] = []
   const moves: URLSearchParams[] = []
+  const contexts: { workspace: string; grant: string; context: string }[] = []
   const s3Tokens: (string | string[] | undefined)[] = []
   const server = createServer(async (request, response) => {
     if (request.url === '/internal/file-library/credentials') {
       let body = ''
       for await (const chunk of request) body += chunk
-      const { workspace: requested } = JSON.parse(body)
+      const {
+        workspace: requested,
+        grant,
+        context,
+      } = z
+        .object({
+          workspace: z.string(),
+          grant: z.string().optional(),
+          context: z.string().optional(),
+        })
+        .parse(JSON.parse(body))
+      if (context !== undefined && grant !== undefined)
+        contexts.push({ workspace: requested, grant, context })
       lookups.push(requested)
       const authorization = request.headers.authorization ?? ''
       const [, timestamp, signature] =
         /^FileLibrary (\d+):([a-f0-9]{64})$/.exec(authorization) ?? []
       expect(signature).toBe(
         createHmac('sha256', secret)
-          .update(`file-library-credentials:v1:${timestamp}:${requested}`)
+          .update(
+            context !== undefined
+              ? `file-library-credentials:v2:${timestamp}:${createHash('sha256')
+                  .update(JSON.stringify([requested, grant, context]))
+                  .digest('hex')}`
+              : `file-library-credentials:v1:${timestamp}:${requested}`,
+          )
           .digest('hex'),
       )
       response.writeHead(options.status ?? 200, {
@@ -54,6 +79,10 @@ async function fixture(
             workspace: options.wrongWorkspace ? 'c'.repeat(32) : requested,
             authKey: `key-${requested}`,
             authSecret: 'local-workspace-secret',
+            ...(options.contextMode &&
+              context !== undefined && {
+                sessionToken: `session-token:${context}`,
+              }),
           },
         ),
       )
@@ -126,16 +155,40 @@ async function fixture(
     await new Promise<void>((resolve) => server.close(() => resolve()))
   })
   const provider = new TransloaditStorageProvider({ allowLocalUrls: true })
-  const grantSession = (overrides: GrantClaims = {}) =>
+  const grantSession = (
+    overrides: GrantClaims = {},
+    storageContext?: unknown,
+  ) =>
     provider.simpleAuth({
       companion,
       requestBody: {
         form: {
-          grant: mint(claims({ bucket: workspace, ...overrides }), secret),
+          grant: mint(
+            claims({
+              bucket: workspace,
+              ...(typeof storageContext === 'string' && {
+                storageContextHash: createHash('sha256')
+                  .update(storageContext)
+                  .digest('hex'),
+              }),
+              ...overrides,
+            }),
+            secret,
+          ),
+          ...(storageContext !== undefined && { storageContext }),
         },
       },
     })
-  return { companion, lookups, s3Keys, moves, s3Tokens, provider, grantSession }
+  return {
+    companion,
+    lookups,
+    s3Keys,
+    moves,
+    contexts,
+    s3Tokens,
+    provider,
+    grantSession,
+  }
 }
 
 test('new Workspaces need no credential map or restart and get separate S3 signing keys', async () => {
@@ -240,6 +293,8 @@ test('signs native moves with the cached Workspace key pair', async () => {
     auth: { key: `key-${workspace}` },
     file_library: true,
   })
+  // Only context sessions sign a context token into native moves.
+  expect(JSON.parse(params)).not.toHaveProperty('storage_context')
   expect(moves[0]?.get('signature')).toBe(
     `sha256:${createHmac('sha256', 'local-workspace-secret').update(params).digest('hex')}`,
   ) // The move reuses the S3 client's credentials: one resolver call in total.
@@ -369,3 +424,239 @@ test.each([
     else expect(parse).toThrow('credentialsSecret needs an https apiEndpoint')
   },
 )
+
+test('binds broker requests to the original grant and separates contexts in the same Workspace', async () => {
+  const { provider, companion, contexts, s3Tokens, grantSession } =
+    await fixture({ contextMode: true })
+  const alice = await grantSession({ sub: 'alice' }, 'alice-context')
+  const bob = await grantSession({ sub: 'bob' }, 'bob-context')
+  await provider.list({ companion, providerUserSession: alice })
+  await provider.list({ companion, providerUserSession: bob })
+  await provider.list({ companion, providerUserSession: alice })
+  expect(contexts).toEqual([
+    { workspace, grant: alice.nativeContext?.grant, context: 'alice-context' },
+    { workspace, grant: bob.nativeContext?.grant, context: 'bob-context' },
+  ])
+  expect(s3Tokens).toEqual([
+    'session-token:alice-context',
+    'session-token:bob-context',
+    'session-token:alice-context',
+  ])
+  expect(companion.s3ProviderClients.size).toBe(2)
+})
+
+test('includes the broker session token in the signed native move parameters', async () => {
+  const { provider, companion, moves, grantSession } = await fixture({
+    contextMode: true,
+  })
+  const session = await grantSession(
+    { scopes: ['read', 'write'] },
+    'alice-context',
+  )
+  await provider.moveItem({
+    companion,
+    providerUserSession: session,
+    id: 'tenant-1/a.jpg',
+    destination: 'tenant-1/b.jpg',
+  })
+  expect(JSON.parse(moves[0]?.get('params') ?? '{}')).toMatchObject({
+    storage_context: 'session-token:alice-context',
+  })
+})
+
+test('context requests fail closed when the broker returns only unscoped credentials', async () => {
+  const { provider, companion, grantSession, s3Keys } = await fixture()
+  const session = await grantSession({}, 'alice-context')
+  await expect(
+    provider.list({ companion, providerUserSession: session }),
+  ).rejects.toMatchObject(outage)
+  expect(s3Keys).toEqual([])
+})
+
+test.each(['', 'x'.repeat(8193), 123, null])(
+  'rejects malformed native context (%s)',
+  async (context) => {
+    const { grantSession, lookups } = await fixture()
+    await expect(grantSession({}, context)).rejects.toEqual(
+      userError('S3_INVALID_GRANT'),
+    )
+    expect(lookups).toEqual([])
+  },
+)
+
+test('retires expired context clients without interrupting in-flight downloads', async () => {
+  const { provider, companion, grantSession } = await fixture({
+    contextMode: true,
+  })
+  const session = await grantSession({}, 'alice-context')
+  await provider.list({ companion, providerUserSession: session })
+  const client = [...companion.s3ProviderClients.values()][0]
+  if (!client) throw new Error('Expected cached S3 client')
+  const destroy = vi.spyOn(client, 'destroy')
+  const originalNow = Date.now()
+  const fresh = await grantSession(
+    { exp: Math.floor(originalNow / 1000) + 1800 },
+    'new-context',
+  )
+  await provider.list({ companion, providerUserSession: fresh })
+  const now = vi.spyOn(Date, 'now').mockReturnValue(originalNow + 901_000)
+  onTestFinished(() => now.mockRestore())
+  // Cache hits also sweep expired entries.
+  await provider.list({ companion, providerUserSession: fresh })
+  expect(destroy).not.toHaveBeenCalled()
+  expect(companion.s3ProviderClients.size).toBe(1)
+})
+
+test('an expired native context is rejected before cached credentials or the broker are used', async () => {
+  const { provider, companion, lookups, grantSession } = await fixture({
+    contextMode: true,
+  })
+  const session = await grantSession({}, 'alice-context')
+  await provider.list({ companion, providerUserSession: session })
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 901_000)
+  onTestFinished(() => now.mockRestore())
+  await expect(
+    provider.list({ companion, providerUserSession: session }),
+  ).rejects.toBeInstanceOf(ProviderAuthError)
+  expect(lookups).toHaveLength(1)
+})
+
+test('native simple-auth acknowledges context retention without returning its contents', async () => {
+  const { provider, companion } = await fixture()
+  const app = express()
+  app.use(express.json())
+  app.use((req, _res, next) => {
+    Object.assign(req, {
+      id: 'context-ack-test',
+      companion: {
+        ...companion,
+        provider,
+        providerClass: TransloaditStorageProvider,
+      },
+    })
+    next()
+  })
+  app.post('/:providerName/simple-auth', simpleAuth)
+  const grant = mint(
+    claims({
+      bucket: workspace,
+      storageContextHash: createHash('sha256').update('context').digest('hex'),
+    }),
+    secret,
+  )
+  const accepted = await request(app)
+    .post('/transloadit-storage/simple-auth')
+    .send({ form: { grant, storageContext: 'context' } })
+    .expect(200)
+  expect(accepted.body).toEqual({
+    uppyAuthToken: expect.any(String),
+    storageContextAccepted: true,
+  })
+  const plain = await request(app)
+    .post('/transloadit-storage/simple-auth')
+    .send({ form: { grant: mint(claims({ bucket: workspace }), secret) } })
+    .expect(200)
+  expect(plain.body).toEqual({ uppyAuthToken: expect.any(String) })
+})
+
+test('refuses context at login when only static Workspace credentials are configured', async () => {
+  const { grantSession, lookups } = await fixture({ staticMode: true })
+  await expect(grantSession({}, 'context')).rejects.toEqual(
+    userError('S3_INVALID_GRANT'),
+  )
+  expect(lookups).toEqual([])
+})
+
+test.each([undefined, 'replaced-context'])(
+  'refuses a bound grant when its context is missing or replaced (%s)',
+  async (storageContext) => {
+    const { grantSession, lookups, companion } = await fixture()
+    await expect(
+      grantSession(
+        {
+          storageContextHash: createHash('sha256')
+            .update('original-context')
+            .digest('hex'),
+        },
+        storageContext,
+      ),
+    ).rejects.toEqual(userError('S3_INVALID_GRANT'))
+    expect(lookups).toEqual([])
+    expect(companion.s3ProviderClients.size).toBe(0)
+  },
+)
+
+test('requires a signed context binding when context is supplied', async () => {
+  const { grantSession, lookups } = await fixture()
+  await expect(
+    grantSession({ storageContextHash: undefined }, 'context'),
+  ).rejects.toEqual(userError('S3_INVALID_GRANT'))
+  expect(lookups).toEqual([])
+})
+
+test('broker refusals never accumulate cached context clients', async () => {
+  const { provider, companion, grantSession, lookups, s3Keys } = await fixture({
+    status: 403,
+  })
+  const handlers = new Set()
+  const getClient = vi.spyOn(provider, 'getClient')
+  for (let index = 0; index < 12; index++) {
+    const session = await grantSession({}, `refused-context-${index}`)
+    await expect(
+      provider.list({
+        companion: { ...companion },
+        providerUserSession: session,
+      }),
+    ).rejects.toEqual(userError('S3_REQUEST_FAILED'))
+    handlers.add(getClient.mock.results[index]?.value.config.requestHandler)
+    expect(companion.s3ProviderClients.size).toBe(0)
+  }
+  expect(lookups).toHaveLength(12)
+  expect(s3Keys).toEqual([])
+  expect(handlers.size).toBe(1)
+})
+
+test('contexts share browse socket capacity and keep downloads separate', async () => {
+  const { provider, companion, grantSession } = await fixture({
+    contextMode: true,
+  })
+  const alice = await grantSession({ sub: 'alice' }, 'alice-context')
+  const bob = await grantSession({ sub: 'bob' }, 'bob-context')
+  await Promise.all([
+    provider.list({ companion: { ...companion }, providerUserSession: alice }),
+    provider.list({ companion: { ...companion }, providerUserSession: bob }),
+  ])
+  const clients = [...companion.s3ProviderClients.values()]
+  expect(clients).toHaveLength(2)
+  expect(clients[0]?.config.requestHandler).toBe(
+    clients[1]?.config.requestHandler,
+  )
+  const plain = await grantSession()
+  await provider.list({
+    companion: { ...companion },
+    providerUserSession: plain,
+  })
+  const plainClient = companion.s3ProviderClients.get(
+    `transloadit-storage/${workspace}`,
+  )
+  expect(plainClient?.config.requestHandler).toBe(
+    clients[0]?.config.requestHandler,
+  )
+  // A queued file from another bucket is refused after resolving its download
+  // client, without issuing an S3 request.
+  await expect(
+    provider.download({
+      companion,
+      providerUserSession: alice,
+      id: 'tenant-1/a.jpg',
+      query: { bucket: 'other' },
+    }),
+  ).rejects.toEqual(userError('S3_SELECTED_IN_OTHER_SESSION'))
+  const downloadClient = [...companion.s3ProviderClients.entries()].find(
+    ([key]) => key.endsWith('/download'),
+  )?.[1]
+  expect(downloadClient).toBeDefined()
+  expect(downloadClient?.config.requestHandler).not.toBe(
+    clients[0]?.config.requestHandler,
+  )
+})
