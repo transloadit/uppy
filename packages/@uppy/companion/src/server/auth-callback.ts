@@ -22,6 +22,8 @@ async function bounded<T>(run: () => T | Promise<T>): Promise<T> {
       () => reject(new Error('OAuth Redis command timed out')),
       commandTimeoutMs,
     )
+    // Don't hold up shutdown.
+    timer.unref()
   })
   try {
     return await Promise.race([run(), timedOut])
@@ -55,8 +57,9 @@ export async function publishAuthCallback(
   const discard = () => {
     if (keepPending) return
     if (storage) {
-      // Queued after the SET on the same connection, so it runs after it, also
-      // when both are resent after a reconnect. Best effort: Redis may be gone.
+      // Queued after the SET on the same connection, so it normally runs after
+      // it, also when both are resent after a reconnect. Best effort: if it is
+      // lost, the result expires on its own.
       storage.del(key).catch(() => {})
     } else {
       clearTimeout(pending.get(key)?.timer)

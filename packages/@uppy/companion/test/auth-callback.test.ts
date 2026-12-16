@@ -9,7 +9,7 @@ import { createServer as createTcpServer } from 'node:net'
 
 import express from 'express'
 import session from 'express-session'
-import { Pipeline, Redis } from 'ioredis'
+import { Redis } from 'ioredis'
 import request from 'supertest'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { WebSocket } from 'ws'
@@ -258,6 +258,8 @@ describe.each(['memory', 'redis'] as const)('%s auth callback', (mode) => {
       const response = await flow.callback(500)
       // fail closed: no live delivery of a result that was not retained
       expect(emit).not.toHaveBeenCalled()
+      // the self-closing error page, not Express' default 500
+      expect(response.text).toContain('Authentication failed')
       expect(response.text).not.toContain(token)
       expect(response.text).not.toContain(flow.callbackToken)
       const output = log.mock.calls.flat().join(' ')
@@ -282,10 +284,12 @@ describe.each(['memory', 'redis'] as const)('%s auth callback', (mode) => {
         storage = new Redis({ host: '127.0.0.1', port: address.port })
         try {
           const started = Date.now()
-          await flow.callback(500)
+          const response = await flow.callback(500)
           const elapsed = Date.now() - started
+          expect(response.text).toContain('Authentication failed')
           expect(elapsed).toBeGreaterThanOrEqual(4900)
-          expect(elapsed).toBeLessThan(5500)
+          // well below ioredis' 10 s connect timeout, with room for slow CI
+          expect(elapsed).toBeLessThan(8000)
         } finally {
           storage.disconnect()
           for (const socket of connections) socket.destroy()
@@ -312,21 +316,24 @@ describe.each(['memory', 'redis'] as const)('%s auth callback', (mode) => {
       async (when) => {
         const flow = await start()
         vi.spyOn(console, 'log').mockImplementation(() => {})
-        const original = Pipeline.prototype.exec
-        const exec = vi.spyOn(Pipeline.prototype, 'exec')
+        const client = storage!
+        const original = client.multi.bind(client)
+        // a replay (MULTI GET+DEL) whose EXEC fails
+        const failing = () => {
+          const pipeline = original()
+          vi.spyOn(pipeline, 'exec').mockRejectedValue(new Error())
+          return pipeline
+        }
+        const multi = vi.spyOn(client, 'multi')
         const controller = new AbortController()
         let result: Promise<unknown>
         if (when === 'stored') {
           await flow.callback()
-          exec.mockRejectedValueOnce(new Error())
+          multi.mockImplementationOnce(failing)
           result = flow.connect(controller.signal)
         } else {
           // the replay after subscribing finds nothing; the live one fails
-          exec
-            .mockImplementationOnce(function (this: Pipeline, ...args) {
-              return original.apply(this, args)
-            })
-            .mockRejectedValueOnce(new Error())
+          multi.mockImplementationOnce(original).mockImplementationOnce(failing)
           ;({ result } = await connectSubscribed(flow, controller.signal))
           await flow.callback()
         }
