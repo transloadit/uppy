@@ -4,9 +4,10 @@
 
 import type { Response } from 'express'
 
+import type { CompanionInitOptions } from '../../schemas/companion.js'
 import type { Request } from '../../types/express.js'
 
-import emitter from '../emitter/index.js'
+import { publishAuthCallback } from '../auth-callback.js'
 import {
   authCallbackErrorHtml,
   legacyAuthCallbackHtml,
@@ -16,32 +17,32 @@ import * as oAuthState from '../helpers/oauth-state.js'
 import logger from '../logger.js'
 
 /**
- * Answer a failed login so the Uppy client waiting on this session's login
- * hears about it. Clients that set an authCallbackToken wait on a socket and
- * close the login window themselves; older ones get a postMessage. Returns
- * false, leaving the response to the caller, when the session has no state
- * of ours.
+ * Answer a failed login so the Uppy client waiting on it hears about it.
+ * Clients that set an authCallbackToken wait on a socket, which gets the error
+ * (retained for a socket that subscribes late), and close the login window
+ * themselves; older ones get a postMessage to `origin`, which carries only the
+ * error.
  */
-export function sendLoginFailed(
+export async function answerLoginFailed(
   req: Request,
   res: Response,
-  secret: string | Buffer,
-  status = 400,
-): boolean {
-  const { state } = oAuthState.getGrantDynamicFromRequest(req)
-  let decoded: oAuthState.OAuthState | undefined
-  try {
-    decoded = state ? oAuthState.decodeState(state, secret) : undefined
-  } catch {
-    // Grant stores a `state` passed to /connect as is, so it can be anything.
-    return false
-  }
-  if (!decoded) return false
-  if (decoded.authCallbackToken) {
-    emitter().emit(decoded.authCallbackToken, { error: true })
+  options: CompanionInitOptions,
+  {
+    authCallbackToken,
+    origin,
+  }: { authCallbackToken?: unknown; origin?: unknown },
+  status: number,
+): Promise<void> {
+  if (typeof authCallbackToken === 'string' && authCallbackToken) {
+    try {
+      await publishAuthCallback(authCallbackToken, { error: true }, options)
+    } catch (err) {
+      // Still answer: the error page closes the window, which the client
+      // notices even without the publication.
+      logger.error(err, 'callback.login-failed.publish.error', req.id)
+    }
     res.status(status).send(authCallbackErrorHtml())
   } else {
-    const { origin } = decoded
     res
       .status(status)
       .send(
@@ -51,18 +52,42 @@ export function sendLoginFailed(
         ),
       )
   }
+}
+
+/**
+ * Answer a failed login with `answerLoginFailed`, from the OAuth state in the
+ * session. Resolves to false, leaving the response to the caller, when the
+ * session has no state of ours.
+ */
+export async function sendLoginFailed(
+  req: Request,
+  res: Response,
+  options: CompanionInitOptions,
+  status = 400,
+): Promise<boolean> {
+  const { state } = oAuthState.getGrantDynamicFromRequest(req)
+  let decoded: oAuthState.OAuthState | undefined
+  try {
+    decoded = state ? oAuthState.decodeState(state, options.secret) : undefined
+  } catch {
+    // Grant stores a `state` passed to /connect as is, so it can be anything.
+    return false
+  }
+  if (!decoded) return false
+  await answerLoginFailed(req, res, options, decoded, status)
   return true
 }
 
-export default function callback(req: Request, res: Response): void {
+export default async function callback(
+  req: Request,
+  res: Response,
+): Promise<void> {
   const providerName = req.params['providerName']
 
   if (typeof providerName !== 'string' || providerName.length === 0) {
     res.sendStatus(400)
     return
   }
-  const secret = req.companion.options.secret
-
   const grantDynamic = oAuthState.getGrantDynamicFromRequest(req)
 
   const grant = req.session?.grant
@@ -80,7 +105,7 @@ export default function callback(req: Request, res: Response): void {
       req.id,
     )
     logger.debug(response, 'callback.oauth.resp', req.id)
-    if (!sendLoginFailed(req, res, secret)) {
+    if (!(await sendLoginFailed(req, res, req.companion.options))) {
       res.status(400).send(legacyAuthCallbackHtml({ error: true }, undefined))
     }
 
