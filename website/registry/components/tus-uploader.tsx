@@ -20,8 +20,9 @@ import { cn } from '@/lib/utils'
 export interface TusUploaderProps {
   /**
    * Tus server endpoint URL (for example `https://tusd.tusdemo.net/files/`).
-   * Changing `endpoint` starts a fresh Uppy session so credentials are never
-   * sent to a previous endpoint's persisted upload URL. For provider-specific
+   * Changing `endpoint` starts a fresh Uppy session, which drops the added
+   * files and any upload in progress, so credentials are never sent to a
+   * previous endpoint's persisted upload URL. For provider-specific
    * setups (such as Supabase Storage's 6 MiB chunks and bucket metadata),
    * customize this component after installing it.
    */
@@ -43,18 +44,20 @@ export interface TusUploaderProps {
   onBeforeRequest?: TusOptions<Meta, Body>['onBeforeRequest'] | undefined
   /**
    * Maximum chunk size in bytes. Defaults to `@uppy/tus`'s default
-   * (`Infinity`). Like `endpoint`, changing it starts a fresh Uppy session.
+   * (`Infinity`). Like `endpoint`, changing it starts a fresh Uppy session,
+   * dropping the added files and any upload in progress.
    */
   chunkSize?: number | undefined
   /**
    * Retry backoff delays in milliseconds, also used when the server rate
    * limits. Defaults to `@uppy/tus`'s default. Changing it starts a fresh
-   * Uppy session.
+   * Uppy session, dropping the added files and any upload in progress.
    */
   retryDelays?: number[] | undefined
   /**
    * Send cookies and credentials on cross-origin tus requests. Defaults to
-   * `false`. Changing it starts a fresh Uppy session.
+   * `false`. Changing it starts a fresh Uppy session, dropping the added
+   * files and any upload in progress.
    */
   withCredentials?: boolean | undefined
   /** Client-side UX restrictions (always enforce limits on the server too). */
