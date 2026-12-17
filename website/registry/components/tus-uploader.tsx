@@ -17,57 +17,12 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { UppyDropzone } from '@/components/uppy-dropzone'
 import { cn } from '@/lib/utils'
 
-const DEFAULT_RESTRICTIONS: Restrictions = {
-  maxFileSize: null,
-  minFileSize: null,
-  maxTotalFileSize: null,
-  maxNumberOfFiles: null,
-  minNumberOfFiles: null,
-  allowedFileTypes: null,
-  requiredMetaFields: [],
-}
-
-const DEFAULT_RETRY_DELAYS = [100, 1000, 3000, 5000]
-
-function mergeRestrictions(
-  restrictions?: Partial<Restrictions> | undefined,
-): Restrictions {
-  return {
-    maxFileSize:
-      restrictions?.maxFileSize !== undefined
-        ? restrictions.maxFileSize
-        : DEFAULT_RESTRICTIONS.maxFileSize,
-    minFileSize:
-      restrictions?.minFileSize !== undefined
-        ? restrictions.minFileSize
-        : DEFAULT_RESTRICTIONS.minFileSize,
-    maxTotalFileSize:
-      restrictions?.maxTotalFileSize !== undefined
-        ? restrictions.maxTotalFileSize
-        : DEFAULT_RESTRICTIONS.maxTotalFileSize,
-    maxNumberOfFiles:
-      restrictions?.maxNumberOfFiles !== undefined
-        ? restrictions.maxNumberOfFiles
-        : DEFAULT_RESTRICTIONS.maxNumberOfFiles,
-    minNumberOfFiles:
-      restrictions?.minNumberOfFiles !== undefined
-        ? restrictions.minNumberOfFiles
-        : DEFAULT_RESTRICTIONS.minNumberOfFiles,
-    allowedFileTypes:
-      restrictions?.allowedFileTypes !== undefined
-        ? restrictions.allowedFileTypes
-        : DEFAULT_RESTRICTIONS.allowedFileTypes,
-    requiredMetaFields:
-      restrictions?.requiredMetaFields ??
-      DEFAULT_RESTRICTIONS.requiredMetaFields,
-  }
-}
-
 export interface TusUploaderProps {
   /**
    * Tus server endpoint URL (for example `https://tusd.tusdemo.net/files/`).
-   * Changing `endpoint` starts a fresh Uppy session so credentials are never
-   * sent to a previous endpoint's persisted upload URL. For provider-specific
+   * Changing `endpoint` starts a fresh Uppy session, which drops the added
+   * files and any upload in progress, so credentials are never sent to a
+   * previous endpoint's persisted upload URL. For provider-specific
    * setups (such as Supabase Storage's 6 MiB chunks and bucket metadata),
    * customize this component after installing it.
    */
@@ -87,11 +42,23 @@ export interface TusUploaderProps {
   headers?: TusOptions<Meta, Body>['headers'] | undefined
   /** Hook called before every tus HTTP request (ideal for refreshing auth tokens). */
   onBeforeRequest?: TusOptions<Meta, Body>['onBeforeRequest'] | undefined
-  /** Maximum chunk size in bytes. Defaults to `@uppy/tus`'s default (`Infinity`). */
+  /**
+   * Maximum chunk size in bytes. Defaults to `@uppy/tus`'s default
+   * (`Infinity`). Like `endpoint`, changing it starts a fresh Uppy session,
+   * dropping the added files and any upload in progress.
+   */
   chunkSize?: number | undefined
-  /** Retry backoff delays in milliseconds. */
+  /**
+   * Retry backoff delays in milliseconds, also used when the server rate
+   * limits. Defaults to `@uppy/tus`'s default. Changing it starts a fresh
+   * Uppy session, dropping the added files and any upload in progress.
+   */
   retryDelays?: number[] | undefined
-  /** Send cookies and credentials on cross-origin tus requests. */
+  /**
+   * Send cookies and credentials on cross-origin tus requests. Defaults to
+   * `false`. Changing it starts a fresh Uppy session, dropping the added
+   * files and any upload in progress.
+   */
   withCredentials?: boolean | undefined
   /** Client-side UX restrictions (always enforce limits on the server too). */
   restrictions?: Partial<Restrictions> | undefined
@@ -123,7 +90,7 @@ export function TusUploader({
   onBeforeRequest,
   chunkSize,
   retryDelays,
-  withCredentials = false,
+  withCredentials,
   restrictions,
   autoProceed = false,
   label,
@@ -132,140 +99,65 @@ export function TusUploader({
   onComplete,
   onUploadError,
 }: TusUploaderProps) {
-  const rawId = useId()
-  const instanceId = id ?? `uppy-tus-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`
-
-  const normalizedRestrictions = mergeRestrictions(restrictions)
-  const resolvedChunkSize = chunkSize ?? Infinity
-  const resolvedRetryDelays = retryDelays ?? DEFAULT_RETRY_DELAYS
-
-  const optionsSignature = JSON.stringify({
-    autoProceed,
-    restrictions: normalizedRestrictions,
-  })
-  const transportSignature = JSON.stringify({
-    withCredentials,
-    chunkSize: Number.isFinite(resolvedChunkSize)
-      ? resolvedChunkSize
-      : 'Infinity',
-    retryDelays: resolvedRetryDelays,
-  })
-
-  const headersRef = useRef(headers)
-  const onBeforeRequestRef = useRef(onBeforeRequest)
-  const onCompleteRef = useRef(onComplete)
-  const onUploadErrorRef = useRef(onUploadError)
-  const initialConfigRef = useRef({
-    autoProceed,
-    restrictions: normalizedRestrictions,
-    withCredentials,
-    chunkSize: resolvedChunkSize,
-    retryDelays: resolvedRetryDelays,
-    optionsSignature,
-    transportSignature,
-  })
-  const lastOptionsSignatureRef = useRef<string | null>(null)
-  const lastTransportSignatureRef = useRef<string | null>(null)
-
-  useEffect(() => {
-    headersRef.current = headers
-    onBeforeRequestRef.current = onBeforeRequest
-    onCompleteRef.current = onComplete
-    onUploadErrorRef.current = onUploadError
-    initialConfigRef.current = {
-      autoProceed,
-      restrictions: normalizedRestrictions,
-      withCredentials,
-      chunkSize: resolvedChunkSize,
-      retryDelays: resolvedRetryDelays,
-      optionsSignature,
-      transportSignature,
-    }
-  })
-
+  const reactId = useId()
+  const uppyId = id ?? `uppy-tus-${reactId.replace(/[^\w-]/g, '')}`
   const [uppy, setUppy] = useState<Uppy<Meta, TusBody> | null>(null)
 
+  // Callbacks read the latest props without recreating the Uppy instance.
+  const latest = useRef({ headers, onBeforeRequest, onComplete, onUploadError })
   useEffect(() => {
-    const initial = initialConfigRef.current
-    lastOptionsSignatureRef.current = initial.optionsSignature
-    lastTransportSignatureRef.current = initial.transportSignature
+    latest.current = { headers, onBeforeRequest, onComplete, onUploadError }
+  })
 
-    const instance = new Uppy<Meta, TusBody>({
-      id: instanceId,
-      autoProceed: initial.autoProceed,
-      restrictions: initial.restrictions,
-    }).use(Tus, {
+  const defaultRestrictions = useRef<Restrictions | undefined>(undefined)
+  // @uppy/tus reads some options, such as `retryDelays`, only when it is
+  // created, so they are passed here. Only the ones that were set, so it
+  // keeps its own defaults.
+  const retryDelaysKey = JSON.stringify(retryDelays)
+  useEffect(() => {
+    const instance = new Uppy<Meta, TusBody>({ id: uppyId }).use(Tus, {
       endpoint,
-      withCredentials: initial.withCredentials,
-      chunkSize: initial.chunkSize,
-      retryDelays: initial.retryDelays,
+      ...(chunkSize !== undefined && { chunkSize }),
+      ...(withCredentials !== undefined && { withCredentials }),
+      ...(retryDelaysKey !== undefined && {
+        retryDelays: JSON.parse(retryDelaysKey),
+      }),
       headers: (file) => {
-        const current = headersRef.current
-        if (typeof current === 'function') return current(file)
-        return current ?? {}
+        const { headers } = latest.current
+        return typeof headers === 'function' ? headers(file) : (headers ?? {})
       },
-      onBeforeRequest: (req, file) => onBeforeRequestRef.current?.(req, file),
+      onBeforeRequest: (req, file) =>
+        latest.current.onBeforeRequest?.(req, file),
+    })
+    instance.on('complete', (result) => {
+      // Ignore empty batches, such as after "Cancel all".
+      if (result.successful?.length || result.failed?.length) {
+        latest.current.onComplete?.(result)
+      }
+    })
+    instance.on('upload-error', (...args) => {
+      latest.current.onUploadError?.(...args)
     })
 
+    defaultRestrictions.current = instance.opts.restrictions
     setUppy(instance)
-
     return () => {
       instance.destroy()
       setUppy(null)
     }
-  }, [instanceId, endpoint])
+  }, [uppyId, endpoint, chunkSize, withCredentials, retryDelaysKey])
 
+  // Restrictions are merged over Uppy's defaults, so a removed key reverts.
+  const restrictionsKey = JSON.stringify(restrictions ?? {})
   useEffect(() => {
-    if (!uppy) return
-    if (lastTransportSignatureRef.current === transportSignature) return
-    lastTransportSignatureRef.current = transportSignature
-    const tusPlugin = uppy.getPlugin('Tus')
-    tusPlugin?.setOptions({
-      withCredentials,
-      chunkSize: resolvedChunkSize,
-      retryDelays: resolvedRetryDelays,
-    })
-  }, [
-    uppy,
-    withCredentials,
-    resolvedChunkSize,
-    resolvedRetryDelays,
-    transportSignature,
-  ])
-
-  useEffect(() => {
-    if (!uppy) return
-    if (lastOptionsSignatureRef.current === optionsSignature) return
-    lastOptionsSignatureRef.current = optionsSignature
-    uppy.setOptions({
+    uppy?.setOptions({
       autoProceed,
-      restrictions: normalizedRestrictions,
+      restrictions: {
+        ...defaultRestrictions.current,
+        ...JSON.parse(restrictionsKey),
+      },
     })
-  }, [uppy, autoProceed, normalizedRestrictions, optionsSignature])
-
-  useEffect(() => {
-    if (!uppy) return
-
-    const handleComplete = (result: UploadResult<Meta, TusBody>) => {
-      if (!result.successful?.length && !result.failed?.length) return
-      onCompleteRef.current?.(result)
-    }
-    const handleUploadError: UppyEventMap<Meta, TusBody>['upload-error'] = (
-      file,
-      error,
-      response,
-    ) => {
-      onUploadErrorRef.current?.(file, error, response)
-    }
-
-    uppy.on('complete', handleComplete)
-    uppy.on('upload-error', handleUploadError)
-
-    return () => {
-      uppy.off('complete', handleComplete)
-      uppy.off('upload-error', handleUploadError)
-    }
-  }, [uppy])
+  }, [uppy, autoProceed, restrictionsKey])
 
   if (!uppy) {
     return (

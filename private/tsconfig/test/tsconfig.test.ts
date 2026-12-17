@@ -44,6 +44,7 @@ test('tsconfig.json', async () => {
       { path: './examples/xhr-python/tsconfig.json' },
       { path: './scripts/tsconfig.json' },
       { path: './website/tsconfig.json' },
+      { path: './website/registry/tsconfig.json' },
     ],
   })
 })

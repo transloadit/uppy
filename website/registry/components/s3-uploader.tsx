@@ -17,97 +17,6 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { UppyDropzone } from '@/components/uppy-dropzone'
 import { cn } from '@/lib/utils'
 
-const DEFAULT_RESTRICTIONS: Restrictions = {
-  maxFileSize: null,
-  minFileSize: null,
-  maxTotalFileSize: null,
-  maxNumberOfFiles: null,
-  minNumberOfFiles: null,
-  allowedFileTypes: null,
-  requiredMetaFields: [],
-}
-
-const DEFAULT_MULTIPART_THRESHOLD = 100 * 1024 * 1024
-
-function mergeRestrictions(
-  restrictions?: Partial<Restrictions> | undefined,
-): Restrictions {
-  return {
-    maxFileSize:
-      restrictions?.maxFileSize !== undefined
-        ? restrictions.maxFileSize
-        : DEFAULT_RESTRICTIONS.maxFileSize,
-    minFileSize:
-      restrictions?.minFileSize !== undefined
-        ? restrictions.minFileSize
-        : DEFAULT_RESTRICTIONS.minFileSize,
-    maxTotalFileSize:
-      restrictions?.maxTotalFileSize !== undefined
-        ? restrictions.maxTotalFileSize
-        : DEFAULT_RESTRICTIONS.maxTotalFileSize,
-    maxNumberOfFiles:
-      restrictions?.maxNumberOfFiles !== undefined
-        ? restrictions.maxNumberOfFiles
-        : DEFAULT_RESTRICTIONS.maxNumberOfFiles,
-    minNumberOfFiles:
-      restrictions?.minNumberOfFiles !== undefined
-        ? restrictions.minNumberOfFiles
-        : DEFAULT_RESTRICTIONS.minNumberOfFiles,
-    allowedFileTypes:
-      restrictions?.allowedFileTypes !== undefined
-        ? restrictions.allowedFileTypes
-        : DEFAULT_RESTRICTIONS.allowedFileTypes,
-    requiredMetaFields:
-      restrictions?.requiredMetaFields ??
-      DEFAULT_RESTRICTIONS.requiredMetaFields,
-  }
-}
-
-function isStringRecord(value: unknown): value is Record<string, string> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  return Object.values(value).every((entry) => typeof entry === 'string')
-}
-
-function parsePresignedResponse(payload: unknown) {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    throw new Error('Signing endpoint returned an invalid JSON payload.')
-  }
-  const data = payload as Record<string, unknown>
-  if (typeof data.error === 'string' && data.error.length > 0) {
-    throw new Error(data.error)
-  }
-  if (typeof data.url !== 'string' || data.url.length === 0) {
-    throw new Error('Signing endpoint response is missing a presigned "url".')
-  }
-
-  let parsedUrl: URL
-  try {
-    parsedUrl = new URL(data.url)
-  } catch {
-    throw new Error('Signing endpoint returned an invalid presigned URL.')
-  }
-  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-    throw new Error('Signing endpoint URL must use http: or https:.')
-  }
-
-  if (data.key !== undefined && typeof data.key !== 'string') {
-    throw new Error('Signing endpoint returned a non-string "key".')
-  }
-  if (data.headers !== undefined && !isStringRecord(data.headers)) {
-    throw new Error('Signing endpoint returned invalid "headers".')
-  }
-  if (data.fields !== undefined && !isStringRecord(data.fields)) {
-    throw new Error('Signing endpoint returned invalid "fields".')
-  }
-
-  return {
-    url: parsedUrl.toString(),
-    ...(data.key !== undefined ? { key: data.key } : {}),
-    ...(data.headers !== undefined ? { headers: data.headers } : {}),
-    ...(data.fields !== undefined ? { fields: data.fields } : {}),
-  }
-}
-
 export interface S3UploaderProps {
   /**
    * Optional stable Uppy instance ID. Defaults to a sanitized React `useId()`.
@@ -133,8 +42,8 @@ export interface S3UploaderProps {
     | (() => Record<string, string> | Promise<Record<string, string>>)
     | undefined
   /**
-   * Control when `@uppy/aws-s3` uses multipart uploads.
-   * Defaults to files larger than 100 MiB.
+   * Control when `@uppy/aws-s3` uses multipart uploads. Defaults to the
+   * plugin's default (files larger than 100 MiB).
    */
   shouldUseMultipart?:
     | AwsS3Options<Meta, Body>['shouldUseMultipart']
@@ -176,134 +85,78 @@ export function S3Uploader({
   onComplete,
   onUploadError,
 }: S3UploaderProps) {
-  const rawId = useId()
-  const instanceId = id ?? `uppy-s3-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`
-
-  const normalizedRestrictions = mergeRestrictions(restrictions)
-  const optionsSignature = JSON.stringify({
-    autoProceed,
-    restrictions: normalizedRestrictions,
-  })
-
-  const signEndpointRef = useRef(signEndpoint)
-  const signHeadersRef = useRef(signHeaders)
-  const shouldUseMultipartRef = useRef(shouldUseMultipart)
-  const onCompleteRef = useRef(onComplete)
-  const onUploadErrorRef = useRef(onUploadError)
-  const initialOptionsRef = useRef({
-    autoProceed,
-    restrictions: normalizedRestrictions,
-    signature: optionsSignature,
-  })
-  const lastOptionsSignatureRef = useRef<string | null>(null)
-
-  useEffect(() => {
-    signEndpointRef.current = signEndpoint
-    signHeadersRef.current = signHeaders
-    shouldUseMultipartRef.current = shouldUseMultipart
-    onCompleteRef.current = onComplete
-    onUploadErrorRef.current = onUploadError
-    initialOptionsRef.current = {
-      autoProceed,
-      restrictions: normalizedRestrictions,
-      signature: optionsSignature,
-    }
-  })
-
+  const reactId = useId()
+  const uppyId = id ?? `uppy-s3-${reactId.replace(/[^\w-]/g, '')}`
   const [uppy, setUppy] = useState<Uppy<Meta, AwsBody> | null>(null)
 
+  // Callbacks read the latest props without recreating the Uppy instance.
+  const latest = useRef({
+    signEndpoint,
+    signHeaders,
+    onComplete,
+    onUploadError,
+  })
+  useEffect(() => {
+    latest.current = { signEndpoint, signHeaders, onComplete, onUploadError }
+  })
+
+  const defaultRestrictions = useRef<Restrictions | undefined>(undefined)
   useEffect(() => {
     const abortController = new AbortController()
-    const initial = initialOptionsRef.current
-    lastOptionsSignatureRef.current = initial.signature
-
-    const instance = new Uppy<Meta, AwsBody>({
-      id: instanceId,
-      autoProceed: initial.autoProceed,
-      restrictions: initial.restrictions,
-    }).use(AwsS3, {
-      shouldUseMultipart: (file) => {
-        const option = shouldUseMultipartRef.current
-        if (typeof option === 'function') return option(file)
-        if (typeof option === 'boolean') return option
-        return (file.size ?? 0) > DEFAULT_MULTIPART_THRESHOLD
-      },
+    const instance = new Uppy<Meta, AwsBody>({ id: uppyId }).use(AwsS3, {
       async signRequest(request) {
-        const extraHeaders =
-          typeof signHeadersRef.current === 'function'
-            ? await signHeadersRef.current()
-            : signHeadersRef.current
-
-        const response = await fetch(signEndpointRef.current, {
+        const { signEndpoint, signHeaders } = latest.current
+        const res = await fetch(signEndpoint, {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json',
-            ...extraHeaders,
+            'content-type': 'application/json',
+            ...(typeof signHeaders === 'function'
+              ? await signHeaders()
+              : signHeaders),
           },
           body: JSON.stringify(request),
           signal: abortController.signal,
         })
-
-        if (!response.ok) {
-          const status = response.statusText
-            ? `${response.status} ${response.statusText}`
-            : String(response.status)
-          throw new Error(`Failed to sign S3 request (${status})`)
+        if (!res.ok) {
+          throw new Error(`Could not sign upload (${res.status})`)
         }
-
-        let payload: unknown
-        try {
-          payload = await response.json()
-        } catch {
-          throw new Error('Signing endpoint did not return valid JSON.')
-        }
-
-        return parsePresignedResponse(payload)
+        return res.json() // { url, key?, headers?, fields? }
       },
     })
+    instance.on('complete', (result) => {
+      // Ignore empty batches, such as after "Cancel all".
+      if (result.successful?.length || result.failed?.length) {
+        latest.current.onComplete?.(result)
+      }
+    })
+    instance.on('upload-error', (...args) => {
+      latest.current.onUploadError?.(...args)
+    })
 
+    defaultRestrictions.current = instance.opts.restrictions
     setUppy(instance)
-
     return () => {
       abortController.abort()
       instance.destroy()
       setUppy(null)
     }
-  }, [instanceId])
+  }, [uppyId])
 
+  // Restrictions are merged over Uppy's defaults, so a removed key reverts.
+  const restrictionsKey = JSON.stringify(restrictions ?? {})
   useEffect(() => {
-    if (!uppy) return
-    if (lastOptionsSignatureRef.current === optionsSignature) return
-    lastOptionsSignatureRef.current = optionsSignature
-    uppy.setOptions({
+    uppy?.setOptions({
       autoProceed,
-      restrictions: normalizedRestrictions,
+      restrictions: {
+        ...defaultRestrictions.current,
+        ...JSON.parse(restrictionsKey),
+      },
     })
-  }, [uppy, autoProceed, normalizedRestrictions, optionsSignature])
+  }, [uppy, autoProceed, restrictionsKey])
 
   useEffect(() => {
-    if (!uppy) return
-
-    const handleComplete = (result: UploadResult<Meta, AwsBody>) => {
-      if (!result.successful?.length && !result.failed?.length) return
-      onCompleteRef.current?.(result)
-    }
-    const handleUploadError: UppyEventMap<Meta, AwsBody>['upload-error'] = (
-      file,
-      error,
-      response,
-    ) => {
-      onUploadErrorRef.current?.(file, error, response)
-    }
-
-    uppy.on('complete', handleComplete)
-    uppy.on('upload-error', handleUploadError)
-
-    return () => {
-      uppy.off('complete', handleComplete)
-      uppy.off('upload-error', handleUploadError)
-    }
-  }, [uppy])
+    uppy?.getPlugin('AwsS3')?.setOptions({ shouldUseMultipart })
+  }, [uppy, shouldUseMultipart])
 
   if (!uppy) {
     return (

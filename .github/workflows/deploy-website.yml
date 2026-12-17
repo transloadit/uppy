@@ -55,9 +55,7 @@ jobs:
 
       - run: corepack yarn install --immutable
       - run: corepack yarn build
-      - run: corepack yarn workspace uppy-io typecheck:registry
       - run: corepack yarn workspace uppy-io build
-      - run: corepack yarn workspace uppy-io node scripts/verify-shadcn-registry.mjs
 
       - name: Restore IndexNow production state
         if: github.repository == 'transloadit/uppy' && github.ref ==
