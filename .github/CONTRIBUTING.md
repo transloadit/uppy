@@ -163,7 +163,7 @@ We trust each developer’s judgement. Default: self-review and merge. Ask a tea
 
 ### Hard rules
 
-- Every PR gets at least one AI agent review before merging (Dependabot patch/minor bumps and the changesets release PR are exempt).
+- Every PR gets at least one independent AI agent review before merging: a fresh agent that didn’t write the code (Dependabot patch/minor bumps and the changesets release PR are exempt).
 - Use frontier AI models by default (the latest top-tier model of a major provider, not mini/fast variants), both for writing and for reviewing code.
 - Companion must never ship breaking API changes, because it runs as a hosted Transloadit service. This covers HTTP endpoints, request/response shapes, config options/env vars, OAuth redirect URIs and compatibility with older `@uppy/companion-client` versions. Make changes additive and deprecate instead of removing.
 
@@ -174,7 +174,7 @@ We trust each developer’s judgement. Default: self-review and merge. Ask a tea
 - adds or changes Companion endpoints
 - touches security-sensitive code (auth, tokens, cookies, CORS, URL fetching in Companion)
 - adds runtime dependencies, bumps a major dependency version, or changes CI/release/deploy workflows
-- is a breaking change in any package
+- adds or changes public API in any package (breaking or not)
 
 ### Usually fine to merge after agent review and your own final review
 
@@ -183,8 +183,8 @@ We trust each developer’s judgement. Default: self-review and merge. Ask a tea
 - small, safe improvements that add little code or complexity
 - improvements to dev tooling (e.g. dev server, internal scripts, test setup, linting config), but not CI/release/deploy workflows (see above)
 
-### Before merging, evaluate (with the help of review agents)
+### Before merging, evaluate (with the help of independent review agents)
 
 - Is this change worth it?
-- Can it be achieved in a different or simpler way, even if it means refactoring existing code?
-- How clean is the implementation? DRY and simplify code where feasible.
+- Is this the right approach? Before judging the diff, have the agent sketch how it would solve the problem from scratch, including one fundamentally different approach, then say keep, adjust or redo. A redo only when it is clearly worth the switching cost.
+- What can be removed? Ask for a review only for unnecessary code: what can be deleted, inlined, or replaced by an existing helper, the standard library or an installed dependency, without losing behaviour, validation, error handling, security or accessibility. A skill such as `/ponytail-review` can do this pass.
