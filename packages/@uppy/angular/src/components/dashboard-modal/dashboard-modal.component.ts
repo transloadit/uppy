@@ -27,7 +27,7 @@ export class DashboardModalComponent<M extends Meta, B extends Body>
 
   // Left unset on purpose: the wrapper creates (and destroys) its own instance in
   // `onMount` when nothing is passed in, so we never build one just to throw it away.
-  @Input() uppy!: Uppy<M, B>
+  @Input() uppy: Uppy<M, B> | undefined | null
   @Input() props: DashboardOptions<M, B> = {}
   @Input() open: boolean = false
 
@@ -60,10 +60,11 @@ export class DashboardModalComponent<M extends Meta, B extends Body>
     // to talk to yet. Every input still carries `previousValue: undefined` at
     // that point, so nothing is lost by skipping it: `ngOnInit` mounts the
     // plugin with the current `props` and applies the current `open` value.
+    // There is also no plugin after installing on a new `uppy` failed.
     const previousPlugin = this.plugin
-    if (previousPlugin === undefined) return
-
     this.handleChanges(changes, Dashboard)
+    if (this.plugin === undefined) return
+
     if (this.plugin !== previousPlugin) {
       // A new `uppy` got a freshly installed plugin, which starts out closed.
       if (this.open) {
