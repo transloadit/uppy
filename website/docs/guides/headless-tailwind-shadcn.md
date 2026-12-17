@@ -17,6 +17,29 @@ two ways to put a Tailwind CSS or `shadcn/ui` interface on top of it:
 
 Neither installs `@uppy/dashboard` or its stylesheet.
 
+## Install with the shadcn CLI
+
+If your project already uses `shadcn/ui`, you can add a ready-made uploader,
+built on the hooks from [Option B](#option-b-copy-paste-shadcnui-uploader-with-hooks),
+with the `shadcn` CLI:
+
+```shell
+npx shadcn@latest add https://uppy.io/r/s3-uploader.json
+```
+
+- `dropzone`: `UppyDropzone`, a drop area with a file list, per-file progress,
+  and upload, pause/resume, retry, and cancel buttons. Pass it your own `Uppy`
+  instance.
+- `s3-uploader`: `S3Uploader` plus the dropzone, for direct uploads to S3 or
+  Cloudflare R2. It needs a [signing route](/docs/aws-s3#sign-on-your-server),
+  at `/api/s3/sign` by default.
+- `tus-uploader`: `TusUploader` plus the dropzone, for resumable uploads. It
+  needs a [tus server](/docs/tus) `endpoint`.
+
+Replace `s3-uploader` in the URL with the item you want. The CLI installs the
+npm dependencies and the `shadcn/ui` `Button` and `Progress` components, and
+copies the source into your project for you to edit.
+
 ## Install
 
 Install Uppy Core, the React bindings, and one uploader plugin. The examples
