@@ -77,6 +77,19 @@ class Restricter<M extends Meta, B extends Body> {
     }
   }
 
+  /**
+   * With `singleFile`, the existing files that a newly added file takes the
+   * place of. Empty unless exactly one file is being added: nothing to add
+   * replaces nothing, and several files cannot share the one slot.
+   */
+  getFilesToReplace<F extends ValidateableFile<M, B>>(
+    existingFiles: F[],
+    addingFiles: ValidateableFile<M, B>[],
+  ): F[] {
+    if (!this.getOpts().singleFile || addingFiles.length !== 1) return []
+    return existingFiles.filter((f) => !f.isGhost)
+  }
+
   // Because these operations are slow, we cannot run them for every file (if we are adding multiple files)
   validateAggregateRestrictions(
     existingFiles: ValidateableFile<M, B>[],
@@ -84,7 +97,18 @@ class Restricter<M extends Meta, B extends Body> {
   ): void {
     const { maxTotalFileSize, maxNumberOfFiles } = this.getOpts().restrictions
 
-    if (maxNumberOfFiles) {
+    const filesToReplace = new Set(
+      this.getFilesToReplace(existingFiles, addingFiles),
+    )
+    if (filesToReplace.size > 0) {
+      existingFiles = existingFiles.filter((f) => !filesToReplace.has(f))
+    }
+
+    // `singleFile` keeps the limit by replacing, so with nothing to add (for
+    // example a remote folder that is not listed yet) there is nothing to refuse
+    const nothingToFit = this.getOpts().singleFile && addingFiles.length === 0
+
+    if (maxNumberOfFiles && !nothingToFit) {
       const nonGhostFiles = existingFiles.filter((f) => !f.isGhost)
       if (nonGhostFiles.length + addingFiles.length > maxNumberOfFiles) {
         throw new RestrictionError(
