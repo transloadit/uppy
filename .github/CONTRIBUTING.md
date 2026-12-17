@@ -186,5 +186,5 @@ We trust each developer’s judgement. Default: self-review and merge. Ask a tea
 ### Before merging, evaluate (with the help of independent review agents)
 
 - Is this change worth it?
-- Is this the right approach? Before judging the diff, have the agent sketch how it would solve the problem from scratch, including one fundamentally different approach, then say keep, adjust or redo. A redo only when it is clearly worth the switching cost.
+- Is this the right approach? Before judging the diff, have the agent sketch how it would solve the problem from scratch, including one fundamentally different approach, then say keep, adjust or redo. A redo only when it’s worth the switching cost.
 - What can be removed? Ask for a review only for unnecessary code: what can be deleted, inlined, or replaced by an existing helper, the standard library or an installed dependency, without losing behaviour, validation, error handling, security or accessibility. A skill such as `/ponytail-review` can do this pass.
