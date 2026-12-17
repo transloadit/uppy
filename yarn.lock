@@ -8282,6 +8282,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@types/node@npm:^24.0.0":
+  version: 24.19.2
+  resolution: "@types/node@npm:24.19.2"
+  dependencies:
+    undici-types: "npm:>=7.24.0 <7.24.7"
+  checksum: 10/5bc31df093f2866db0a2f9df0a1e99c2a46c3154ca2dc62ee14bde7af216d6361e4737e1023880921007ccb326b8559980e239e18a6fa927cda507da9383225c
+  languageName: node
+  linkType: hard
+
 "@types/prismjs@npm:^1.26.0":
   version: 1.26.6
   resolution: "@types/prismjs@npm:1.26.6"
@@ -8344,7 +8353,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/react@npm:*, @types/react@npm:^19.3.3":
+"@types/react@npm:*, @types/react@npm:^19.3.0, @types/react@npm:^19.3.3":
   version: 19.3.3
   resolution: "@types/react@npm:19.3.3"
   dependencies:
@@ -9606,7 +9615,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@vitest/browser-playwright@npm:^5.1.2":
+"@vitest/browser-playwright@npm:^5.1.1, @vitest/browser-playwright@npm:^5.1.2":
   version: 5.1.2
   resolution: "@vitest/browser-playwright@npm:5.1.2"
   dependencies:
@@ -13499,6 +13508,30 @@ __metadata:
     react-dom: "npm:^19.3.1"
     tailwindcss: "npm:^4.3.3"
     typescript: "npm:^7.0.2"
+  languageName: unknown
+  linkType: soft
+
+"example-profile-picture@workspace:examples/profile-picture":
+  version: 0.0.0-use.local
+  resolution: "example-profile-picture@workspace:examples/profile-picture"
+  dependencies:
+    "@tailwindcss/vite": "npm:^4.3.3"
+    "@types/node": "npm:^24.0.0"
+    "@types/react": "npm:^19.3.0"
+    "@types/react-dom": "npm:^19.3.0"
+    "@uppy/core": "npm:*"
+    "@uppy/react": "npm:*"
+    "@uppy/xhr-upload": "npm:*"
+    "@vitejs/plugin-react": "npm:^6.1.2"
+    "@vitest/browser-playwright": "npm:^5.1.1"
+    playwright: "npm:1.65.1"
+    react: "npm:^19.3.1"
+    react-dom: "npm:^19.3.1"
+    tailwindcss: "npm:^4.3.3"
+    typescript: "npm:^6.0.3"
+    vite: "npm:^8.3.5"
+    vitest: "npm:^5.1.1"
+    vitest-browser-react: "npm:^2.3.0"
   languageName: unknown
   linkType: soft
 
@@ -19761,12 +19794,32 @@ __metadata:
   languageName: node
   linkType: hard
 
+"playwright-core@npm:1.65.1":
+  version: 1.65.1
+  resolution: "playwright-core@npm:1.65.1"
+  bin:
+    playwright-core: cli.js
+  checksum: 10/aa79963cd789367a2ad882cce60e74dd5006129651da8395106b8b1c1a718b95565501943dd35c9d71944698d4afd122f59a0a930635b634841a0b38fe66255d
+  languageName: node
+  linkType: hard
+
 "playwright-core@npm:1.65.2":
   version: 1.65.2
   resolution: "playwright-core@npm:1.65.2"
   bin:
     playwright-core: cli.js
   checksum: 10/e48bdde4e248473231283b530ab90e95fd671e6e63a71676d73ec686aa92d9760ba21381beb84548079c264d836863f3a047df8d9604e716ba8f819a24f45b56
+  languageName: node
+  linkType: hard
+
+"playwright@npm:1.65.1":
+  version: 1.65.1
+  resolution: "playwright@npm:1.65.1"
+  dependencies:
+    playwright-core: "npm:1.65.1"
+  bin:
+    playwright: cli.js
+  checksum: 10/41ffd721fe18ddc907abbe61479aa0c1ecb16719d7a6840f4f530a61e6c737f757d8ba0935dac10d9e80f308fd3f2eba47e2e9a0a8ceb8fdc0588af08d08fcba
   languageName: node
   linkType: hard
 
@@ -24496,6 +24549,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"undici-types@npm:>=7.24.0 <7.24.7":
+  version: 7.24.6
+  resolution: "undici-types@npm:7.24.6"
+  checksum: 10/defc9538b952e3c15b8526596c591f7c1f0c7605ad27a2b7feddbea7ef2e3003f3eda2cdb051a3cb1a2185e3893100fd9cb925c799db99d48131ea63b5233d10
+  languageName: node
+  linkType: hard
+
 "undici-types@npm:~6.21.0":
   version: 6.21.0
   resolution: "undici-types@npm:6.21.0"
@@ -25235,7 +25295,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"vitest@npm:^5.1.2":
+"vitest@npm:^5.1.1, vitest@npm:^5.1.2":
   version: 5.1.2
   resolution: "vitest@npm:5.1.2"
   dependencies:

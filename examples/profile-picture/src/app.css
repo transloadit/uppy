@@ -1,0 +1,52 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans:
+    'Bricolage Grotesque', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
+    sans-serif;
+
+  /* galvanised steel, workshop ink, enamel green, hi-vis yellow, brick */
+  --color-galv: #dbe2e5;
+  --color-panel: #fafbfb;
+  --color-ink: #17242a;
+  --color-steel: #566770;
+  --color-enamel: #1e6b58;
+  --color-hiviz: #f2c230;
+  --color-brick: #a83b27;
+}
+
+body {
+  background: var(--color-galv);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-variation-settings: 'opsz' 14;
+}
+
+/* The pegboard the lending card hangs on. */
+.pegboard {
+  background-color: var(--color-galv);
+  background-image: radial-gradient(
+    circle at center,
+    color-mix(in srgb, var(--color-ink) 28%, transparent) 2px,
+    transparent 2.5px
+  );
+  background-size: 22px 22px;
+  background-position: 11px 11px;
+}
+
+.display {
+  font-variation-settings: 'opsz' 96;
+  letter-spacing: -0.02em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}
