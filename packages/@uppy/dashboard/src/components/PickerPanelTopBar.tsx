@@ -126,7 +126,8 @@ function PanelTopBar<M extends Meta, B extends Body>(
   } = props
   let { allowNewUpload } = props
   // TODO maybe this should be done in ../Dashboard.js, then just pass that down as `allowNewUpload`
-  if (allowNewUpload && maxNumberOfFiles) {
+  // with `singleFile` the one slot is never full: a new file replaces the current one
+  if (allowNewUpload && maxNumberOfFiles && !uppy.opts.singleFile) {
     allowNewUpload = totalFileCount < maxNumberOfFiles
   }
 

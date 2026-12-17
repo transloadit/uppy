@@ -952,6 +952,12 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
     }
   }
 
+  // With `singleFile` a removal leaves no file, or it is a replacement, and then
+  // `files-added` follows and asks for the thumbnail.
+  #generateLargeThumbnailAfterRemoval = () => {
+    if (!this.uppy.opts.singleFile) this.#generateLargeThumbnailIfSingleFile()
+  }
+
   #generateLargeThumbnailIfSingleFile = () => {
     if (this.opts.disableThumbnailGenerator) {
       return
@@ -1014,7 +1020,7 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
     this.uppy.on('complete', this.handleComplete)
 
     this.uppy.on('files-added', this.#generateLargeThumbnailIfSingleFile)
-    this.uppy.on('file-removed', this.#generateLargeThumbnailIfSingleFile)
+    this.uppy.on('file-removed', this.#generateLargeThumbnailAfterRemoval)
 
     // ___Why fire on capture?
     //    Because this.ifFocusedOnUppyRecently needs to change before onUpdate() fires.
@@ -1050,7 +1056,7 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
     this.uppy.off('complete', this.handleComplete)
 
     this.uppy.off('files-added', this.#generateLargeThumbnailIfSingleFile)
-    this.uppy.off('file-removed', this.#generateLargeThumbnailIfSingleFile)
+    this.uppy.off('file-removed', this.#generateLargeThumbnailAfterRemoval)
 
     document.removeEventListener(
       'focus',
