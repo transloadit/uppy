@@ -7,6 +7,7 @@ import {
   UppyContextProvider,
   useDropzone,
   useUppyContext,
+  useUppyEvent,
   useUppyState,
 } from '@uppy/react'
 import {
@@ -19,7 +20,7 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
@@ -76,11 +77,13 @@ function DropzoneSurface({
   const rawId = useId()
   const inputId = `uppy-dropzone-input-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`
   const inputRef = useRef<HTMLInputElement>(null)
-  const activeUppyRef = useRef(uppy)
   const dragDepth = useRef(0)
   const [isDragging, setIsDragging] = useState(false)
-  const [restrictionError, setRestrictionError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [restrictionEvent, clearRestriction] = useUppyEvent(
+    uppy,
+    'restriction-failed',
+  )
 
   const filesMap = useUppyState(uppy, (state) => state.files)
   const currentUploads = useUppyState(uppy, (state) => state.currentUploads)
@@ -90,77 +93,50 @@ function DropzoneSurface({
   const files = Object.values(filesMap)
 
   useEffect(() => {
-    activeUppyRef.current = uppy
-    setRestrictionError(null)
-    setActionError(null)
-
-    const handleRestrictionFailed = (_file: unknown, error: Error) => {
-      setRestrictionError(error.message)
-    }
-
-    uppy.on('restriction-failed', handleRestrictionFailed)
-    return () => {
-      uppy.off('restriction-failed', handleRestrictionFailed)
-    }
-  }, [uppy])
-
-  useEffect(() => {
     if (disabled) {
       dragDepth.current = 0
       setIsDragging(false)
     }
   }, [disabled])
 
-  const clearErrors = useCallback(() => {
-    setRestrictionError(null)
+  const clearErrors = () => {
+    clearRestriction()
     setActionError(null)
-  }, [])
+  }
 
-  const dropzoneOptions = useMemo(
-    () => ({
-      noClick: true,
-      onDragEnter() {
-        if (disabled) return
-        dragDepth.current += 1
-        setIsDragging(true)
-      },
-      onDragLeave() {
-        if (disabled) return
-        dragDepth.current = Math.max(0, dragDepth.current - 1)
-        if (dragDepth.current === 0) setIsDragging(false)
-      },
-      onDrop() {
-        clearErrors()
-      },
-      onFileInputChange() {
-        clearErrors()
-      },
-    }),
-    [clearErrors, disabled],
-  )
-
-  const { getRootProps, getInputProps } = useDropzone(dropzoneOptions)
+  const { getRootProps, getInputProps } = useDropzone({
+    noClick: true,
+    onDragEnter() {
+      if (disabled) return
+      dragDepth.current += 1
+      setIsDragging(true)
+    },
+    onDragLeave() {
+      if (disabled) return
+      dragDepth.current = Math.max(0, dragDepth.current - 1)
+      if (dragDepth.current === 0) setIsDragging(false)
+    },
+    onDrop: clearErrors,
+    onFileInputChange: clearErrors,
+  })
   const rootProps = getRootProps()
   const inputProps = getInputProps()
 
-  const openFileDialog = useCallback(() => {
+  const openFileDialog = () => {
     if (disabled) return
     inputRef.current?.click()
-  }, [disabled])
+  }
 
-  const handleKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLDivElement>) => {
-      if (disabled) return
-      if (
-        event.target === event.currentTarget &&
-        (event.key === 'Enter' || event.key === ' ')
-      ) {
-        event.preventDefault()
-        openFileDialog()
-      }
-    },
-    [disabled, openFileDialog],
-  )
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (disabled) return
+    if (
+      event.target === event.currentTarget &&
+      (event.key === 'Enter' || event.key === ' ')
+    ) {
+      event.preventDefault()
+      openFileDialog()
+    }
+  }
 
   const isUploading = Object.keys(currentUploads).length > 0
   const pausableFiles = files.filter(
@@ -184,55 +160,26 @@ function DropzoneSurface({
     pausableFiles.length > 0
   const canCancel = isUploading
 
-  const handleUpload = useCallback(() => {
+  const runAction = (action: () => Promise<unknown>, fallback: string) => {
     clearErrors()
-    const targetUppy = uppy
-    targetUppy.upload().catch((error: unknown) => {
-      if (activeUppyRef.current !== targetUppy) return
+    action().catch((error: unknown) => {
       setActionError(
-        error instanceof Error && error.message
-          ? error.message
-          : 'Upload could not be started.',
+        error instanceof Error && error.message ? error.message : fallback,
       )
     })
-  }, [clearErrors, uppy])
+  }
 
-  const handleRetry = useCallback(() => {
-    clearErrors()
-    const targetUppy = uppy
-    targetUppy.retryAll().catch((error: unknown) => {
-      if (activeUppyRef.current !== targetUppy) return
-      setActionError(
-        error instanceof Error && error.message
-          ? error.message
-          : 'Failed uploads could not be retried.',
-      )
-    })
-  }, [clearErrors, uppy])
-
-  const handlePauseResume = useCallback(() => {
+  const handlePauseResume = () => {
     // Pause/resume only actively uploading, non-errored files so failed files
     // in a mixed batch are never cleared and misreported as successful.
-    const shouldResume = isPaused
     for (const file of pausableFiles) {
-      if (Boolean(file.isPaused) === shouldResume) {
+      if (Boolean(file.isPaused) === isPaused) {
         uppy.pauseResume(file.id)
       }
     }
-  }, [isPaused, pausableFiles, uppy])
+  }
 
-  const handleCancel = useCallback(() => {
-    clearErrors()
-    uppy.cancelAll()
-  }, [clearErrors, uppy])
-
-  const handleClear = useCallback(() => {
-    if (isUploading) return
-    clearErrors()
-    uppy.clear()
-  }, [clearErrors, isUploading, uppy])
-
-  const alertMessage = restrictionError ?? actionError
+  const alertMessage = restrictionEvent[1]?.message ?? actionError
   const showDragging = isDragging && !disabled
   const showUploadAction =
     (showUploadButton || (!isUploading && pendingCount > 0)) &&
@@ -302,6 +249,12 @@ function DropzoneSurface({
           ) : null}
         </div>
       </div>
+
+      <p role="status" className="sr-only">
+        {hasFailed && !isUploading
+          ? `${failedCount} ${failedCount === 1 ? 'upload' : 'uploads'} failed`
+          : ''}
+      </p>
 
       {alertMessage ? (
         <div
@@ -382,9 +335,7 @@ function DropzoneSurface({
                 </div>
 
                 {hasError ? (
-                  <p role="alert" className="text-xs text-destructive">
-                    {file.error}
-                  </p>
+                  <p className="text-xs text-destructive">{file.error}</p>
                 ) : (
                   <Progress
                     value={pct}
@@ -400,7 +351,16 @@ function DropzoneSurface({
       {showFooter ? (
         <div className="flex flex-wrap items-center gap-2">
           {hasFailed && !isUploading ? (
-            <Button type="button" className="flex-1" onClick={handleRetry}>
+            <Button
+              type="button"
+              className="flex-1"
+              onClick={() =>
+                runAction(
+                  () => uppy.retryAll(),
+                  'Failed uploads could not be retried.',
+                )
+              }
+            >
               <RotateCcw
                 data-icon="inline-start"
                 className="size-4"
@@ -416,7 +376,9 @@ function DropzoneSurface({
               variant={hasFailed && !isUploading ? 'outline' : 'default'}
               className={hasFailed && !isUploading ? undefined : 'flex-1'}
               disabled={isUploading || allUploaded}
-              onClick={handleUpload}
+              onClick={() =>
+                runAction(() => uppy.upload(), 'Upload could not be started.')
+              }
             >
               {isUploading
                 ? 'Uploading...'
@@ -451,13 +413,27 @@ function DropzoneSurface({
           ) : null}
 
           {canCancel ? (
-            <Button type="button" variant="outline" onClick={handleCancel}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                clearErrors()
+                uppy.cancelAll()
+              }}
+            >
               Cancel all
             </Button>
           ) : null}
 
           {!isUploading ? (
-            <Button type="button" variant="outline" onClick={handleClear}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                clearErrors()
+                uppy.clear()
+              }}
+            >
               Clear
             </Button>
           ) : null}
