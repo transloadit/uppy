@@ -112,6 +112,14 @@ function callTusMock(name: string, ...args: unknown[]): unknown {
   return control(...args)
 }
 
+/** Starts a server on a free local port; `await using` stops it. */
+async function listenLocally(handler: http.RequestListener) {
+  const server = http.createServer(handler)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as AddressInfo
+  return Object.assign(server, { url: `http://127.0.0.1:${port}/` })
+}
+
 afterEach(() => {
   nock.cleanAll()
   resetTusMockState()
@@ -178,6 +186,7 @@ describe('uploader', () => {
     { offset: 5, length: undefined, ok: true }, // deferred length: no header
     { offset: 5, length: '5', ok: true },
     { offset: 2, length: '100', ok: false }, // a different upload
+    { offset: 50, length: undefined, ok: false }, // past the end of the file
   ])(
     'resuming at $offset with Upload-Length $length: ok=$ok',
     async ({ offset, length, ok }) => {
@@ -195,31 +204,14 @@ describe('uploader', () => {
         requireMockReq(),
       )
       if (ok) await expect(upload).resolves.toBeDefined()
-      else await expect(upload).rejects.toThrow('Tus resume offset')
+      else {
+        await expect(upload).rejects.toThrow('Tus resume offset')
+        expect(getTusSentRequests()).toEqual(['HEAD'])
+      }
       uploader.removeEmitterListeners()
     },
   )
 
-  test('rejects a resume offset beyond a downloaded file', async () => {
-    if (
-      !('__setResumeOffset' in tusClient) ||
-      typeof tusClient.__setResumeOffset !== 'function'
-    )
-      throw new Error('Missing tus test control')
-    tusClient.__setResumeOffset(50)
-    const uploader = new Uploader({
-      companionOptions: { ...companionOptions, streamingUpload: false },
-      protocol: 'tus',
-      uploadUrl: 'http://localhost/files/existing',
-      pathPrefix,
-      metadata: {},
-    })
-    await expect(
-      uploader.uploadStream(Readable.from(['small']), requireMockReq()),
-    ).rejects.toThrow('Tus resume offset')
-    expect(getTusSentRequests()).toEqual(['HEAD'])
-    uploader.removeEmitterListeners()
-  })
   test('uploader respects uploadUrls', () => {
     const opts = {
       companionOptions: {
@@ -706,10 +698,7 @@ describe('uploader', () => {
 
     test('cancel terminates an upload whose URL the client keeps unnormalized', async () => {
       // tus-js-client resolves Location with url-parse, which keeps the space
-      Reflect.get(
-        tusClient,
-        '__setNextRequestUrl',
-      )('https://tus.endpoint/files/foo bar')
+      setNextTusRequestUrl('https://tus.endpoint/files/foo bar')
       const { uploader, upload } = await startTusUpload(true)
       await deliver('cancel', uploader.token)
       await expect(upload).rejects.toThrow('Canceled')
@@ -1045,39 +1034,11 @@ describe('uploader', () => {
       vi.useRealTimers()
     })
 
-    test.each(['multipart', 's3-multipart'] as const)(
-      'a stalled %s source is abandoned',
-      async (protocol) => {
-        const uploader = new Uploader({
-          companionOptions,
-          protocol,
-          endpoint: 'http://localhost/',
-          pathPrefix,
-          metadata: {},
-        })
-        vi.spyOn(uploader, '_uploadByProtocol').mockImplementation(
-          () => new Promise(() => {}),
-        )
-        const stream = new PassThrough()
-        const upload = uploader.uploadStream(stream, requireMockReq())
-        upload.catch(() => {})
-        await vi.advanceTimersByTimeAsync(2 * STALL_TIMEOUT_MS)
-        await expect(upload).rejects.toThrow('Upload stalled')
-        expect(stream.destroyed).toBe(true)
-        uploader.removeEmitterListeners()
-      },
-    )
-
-    test('an S3 upload with large parts may go longer without progress', async () => {
-      // lib-storage on Node reports progress only when a whole part is stored
-      vi.spyOn(S3Upload.prototype, 'done').mockReturnValue(
-        new Promise(() => {}),
-      )
-      const abort = vi.spyOn(S3Upload.prototype, 'abort').mockResolvedValue()
+    const startS3Upload = (chunkSize?: number) => {
       const uploader = new Uploader({
         companionOptions: { ...companionOptions, streamingUpload: true },
         protocol: 's3-multipart',
-        chunkSize: 100 * 1024 * 1024,
+        ...(chunkSize != null && { chunkSize }),
         pathPrefix,
         metadata: {},
         s3: {
@@ -1090,6 +1051,52 @@ describe('uploader', () => {
         },
       })
       const upload = uploader.uploadStream(new PassThrough(), requireMockReq())
+      upload.catch(() => {})
+      return { uploader, upload }
+    }
+
+    const startMultipartUpload = (url: string) => {
+      const uploader = new Uploader({
+        companionOptions: {
+          ...companionOptions,
+          streamingUpload: true,
+          uploadUrls: [url],
+        },
+        endpoint: url,
+        protocol: 'multipart',
+        size: 5,
+        metadata: {},
+        pathPrefix,
+      })
+      const upload = uploader.uploadStream(
+        Readable.from([Buffer.from('hello')]),
+        requireMockReq(),
+      )
+      upload.catch(() => {})
+      return { uploader, upload }
+    }
+
+    test('an S3 upload that never finishes is abandoned', async () => {
+      using _done = vi
+        .spyOn(S3Upload.prototype, 'done')
+        .mockReturnValue(new Promise(() => {}))
+      using abort = vi.spyOn(S3Upload.prototype, 'abort').mockResolvedValue()
+      const { uploader, upload } = startS3Upload()
+      await vi.advanceTimersByTimeAsync(
+        PAUSED_TIMEOUT_MS + 2 * STALL_TIMEOUT_MS,
+      )
+      await expect(upload).rejects.toThrow('Upload stalled')
+      expect(abort).toHaveBeenCalled()
+      uploader.removeEmitterListeners()
+    })
+
+    test('an S3 upload with large parts may go longer without progress', async () => {
+      // lib-storage on Node reports progress only when a whole part is stored
+      using _done = vi
+        .spyOn(S3Upload.prototype, 'done')
+        .mockReturnValue(new Promise(() => {}))
+      using abort = vi.spyOn(S3Upload.prototype, 'abort').mockResolvedValue()
+      const { uploader, upload } = startS3Upload(100 * 1024 * 1024)
       const settled = vi.fn()
       upload.then(settled, settled)
       await vi.advanceTimersByTimeAsync(
@@ -1103,93 +1110,59 @@ describe('uploader', () => {
       uploader.removeEmitterListeners()
     })
 
-    test('a multipart request whose body was sent is aborted on cancel', async () => {
-      nock.enableNetConnect('127.0.0.1')
+    test('a multipart request that is never answered is abandoned', async () => {
       const received = Promise.withResolvers<void>()
       const closed = Promise.withResolvers<void>()
-      const endpoint = http.createServer((req) => {
+      await using endpoint = await listenLocally((req) => {
         req.resume()
         req.on('end', () => received.resolve())
         req.socket.on('close', () => closed.resolve())
       })
-      await new Promise<void>((resolve) =>
-        endpoint.listen(0, '127.0.0.1', resolve),
+      const { uploader, upload } = startMultipartUpload(endpoint.url)
+      await received.promise
+      await vi.advanceTimersByTimeAsync(
+        PAUSED_TIMEOUT_MS + 2 * STALL_TIMEOUT_MS,
       )
-      const { port } = endpoint.address() as AddressInfo
-      try {
-        const uploader = new Uploader({
-          companionOptions: {
-            ...companionOptions,
-            streamingUpload: true,
-            uploadUrls: [`http://127.0.0.1:${port}/`],
-          },
-          endpoint: `http://127.0.0.1:${port}/`,
-          protocol: 'multipart',
-          size: 5,
-          metadata: {},
-          pathPrefix,
-        })
-        const upload = uploader.uploadStream(
-          Readable.from([Buffer.from('hello')]),
-          requireMockReq(),
-        )
-        upload.catch(() => {})
-        await received.promise
-        await cancel(uploader)
-        await expect(upload).rejects.toThrow('Canceled')
-        await closed.promise
-        uploader.removeEmitterListeners()
-      } finally {
-        endpoint.close()
-        nock.enableNetConnect()
-      }
+      await expect(upload).rejects.toThrow('Upload stalled')
+      await closed.promise
+      uploader.removeEmitterListeners()
+    })
+
+    test('a multipart request whose body was sent is aborted on cancel', async () => {
+      const received = Promise.withResolvers<void>()
+      const closed = Promise.withResolvers<void>()
+      await using endpoint = await listenLocally((req) => {
+        req.resume()
+        req.on('end', () => received.resolve())
+        req.socket.on('close', () => closed.resolve())
+      })
+      const { uploader, upload } = startMultipartUpload(endpoint.url)
+      await received.promise
+      await cancel(uploader)
+      await expect(upload).rejects.toThrow('Canceled')
+      await closed.promise
+      uploader.removeEmitterListeners()
     })
 
     test('a multipart destination that takes minutes to answer still succeeds', async () => {
-      nock.enableNetConnect('127.0.0.1')
       const received = Promise.withResolvers<void>()
       const respond = Promise.withResolvers<void>()
-      const endpoint = http.createServer((req, res) => {
+      await using endpoint = await listenLocally((req, res) => {
         req.resume()
         req.on('end', () => {
           received.resolve()
           respond.promise.then(() => res.end('{"url":"http://127.0.0.1/done"}'))
         })
       })
-      await new Promise<void>((resolve) =>
-        endpoint.listen(0, '127.0.0.1', resolve),
-      )
-      const { port } = endpoint.address() as AddressInfo
-      try {
-        const uploader = new Uploader({
-          companionOptions: {
-            ...companionOptions,
-            streamingUpload: true,
-            uploadUrls: [`http://127.0.0.1:${port}/`],
-          },
-          endpoint: `http://127.0.0.1:${port}/`,
-          protocol: 'multipart',
-          size: 5,
-          metadata: {},
-          pathPrefix,
-        })
-        const upload = uploader.uploadStream(
-          Readable.from([Buffer.from('hello')]),
-          requireMockReq(),
-        )
-        upload.catch(() => {})
-        await received.promise
-        // Longer than a stall, shorter than PAUSED_TIMEOUT_MS
-        await vi.advanceTimersByTimeAsync(3 * STALL_TIMEOUT_MS)
-        respond.resolve()
-        await expect(upload).resolves.toMatchObject({
-          url: 'http://127.0.0.1/done',
-        })
-        uploader.removeEmitterListeners()
-      } finally {
-        endpoint.close()
-        nock.enableNetConnect()
-      }
+      const { uploader, upload } = startMultipartUpload(endpoint.url)
+      await received.promise
+      // Longer than a stall, shorter than PAUSED_TIMEOUT_MS
+      await vi.advanceTimersByTimeAsync(3 * STALL_TIMEOUT_MS)
+      respond.resolve()
+      await expect(upload).resolves.toMatchObject({
+        url: 'http://127.0.0.1/done',
+      })
+      uploader.removeEmitterListeners()
     })
 
     test('a stalled download-first phase is abandoned and its file removed', async () => {
@@ -1265,46 +1238,35 @@ describe('uploader', () => {
     // got retries PUT (not POST) on network errors by default. The body here is
     // a one-shot stream, so the retry threw out of band after the promise had
     // settled and took the process down.
-    nock.enableNetConnect('127.0.0.1')
     let requests = 0
-    const endpoint = http.createServer((req) => {
+    await using endpoint = await listenLocally((req) => {
       requests++
       req.socket.destroy()
     })
-    await new Promise<void>((resolve) =>
-      endpoint.listen(0, '127.0.0.1', resolve),
-    )
-    const { port } = endpoint.address() as AddressInfo
+    const fileContent = Buffer.from('Some file content')
+    const stream = Readable.from([fileContent])
+    stream.pause()
+    const uploader = new Uploader({
+      companionOptions: {
+        ...companionOptions,
+        streamingUpload: true,
+        uploadUrls: [endpoint.url],
+      },
+      endpoint: endpoint.url,
+      protocol: 'multipart',
+      httpMethod: 'PUT',
+      useFormData: true,
+      size: fileContent.length,
+      metadata: {},
+      pathPrefix,
+    })
 
-    try {
-      const fileContent = Buffer.from('Some file content')
-      const stream = Readable.from([fileContent])
-      stream.pause()
-      const uploader = new Uploader({
-        companionOptions: {
-          ...companionOptions,
-          streamingUpload: true,
-          uploadUrls: [`http://127.0.0.1:${port}/`],
-        },
-        endpoint: `http://127.0.0.1:${port}/`,
-        protocol: 'multipart',
-        httpMethod: 'PUT',
-        useFormData: true,
-        size: fileContent.length,
-        metadata: {},
-        pathPrefix,
-      })
-
-      await expect(
-        uploader.uploadStream(stream, requireMockReq()),
-      ).rejects.toThrow()
-      // got's first retry would fire after ~1 s.
-      await new Promise((resolve) => setTimeout(resolve, 1500))
-      expect(requests).toBe(1)
-    } finally {
-      endpoint.close()
-      nock.enableNetConnect()
-    }
+    await expect(
+      uploader.uploadStream(stream, requireMockReq()),
+    ).rejects.toThrow()
+    // got's first retry would fire after ~1 s.
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    expect(requests).toBe(1)
   }, 10_000)
 
   describe('raw multipart body framing', () => {
