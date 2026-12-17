@@ -81,6 +81,38 @@ export class AppComponent implements OnDestroy {
 }
 ```
 
+`<uppy-dashboard-modal>` also takes an `open` input (`false` by default) that
+opens and closes the modal. To keep `open` in sync when the modal is closed from
+its own UI, pass an `onRequestCloseModal` prop that sets it to `false`. The
+modal then closes through `open`:
+
+```typescript title="app.component.ts"
+import { Component, type OnDestroy, signal } from '@angular/core'
+import { DashboardModalComponent } from '@uppy/angular'
+import Uppy from '@uppy/core'
+
+@Component({
+  selector: 'app-root',
+  standalone: true,
+  imports: [DashboardModalComponent],
+  template: `
+    <button type="button" (click)="open.set(true)">Upload files</button>
+    <uppy-dashboard-modal [uppy]="uppy" [open]="open()" [props]="props" />
+  `,
+})
+export class AppComponent implements OnDestroy {
+  readonly uppy = new Uppy()
+  readonly open = signal(false)
+  readonly props = {
+    onRequestCloseModal: () => this.open.set(false),
+  }
+
+  ngOnDestroy() {
+    this.uppy.destroy()
+  }
+}
+```
+
 ### CSS
 
 Load the Dashboard styles in your application’s global stylesheet:
