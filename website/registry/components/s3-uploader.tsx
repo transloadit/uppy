@@ -100,6 +100,7 @@ export function S3Uploader({
     latest.current = { signEndpoint, signHeaders, onComplete, onUploadError }
   })
 
+  const defaultRestrictions = useRef<Restrictions | undefined>(undefined)
   useEffect(() => {
     const abortController = new AbortController()
     const instance = new Uppy<Meta, AwsBody>({ id: uppyId }).use(AwsS3, {
@@ -132,6 +133,7 @@ export function S3Uploader({
       latest.current.onUploadError?.(...args)
     })
 
+    defaultRestrictions.current = instance.opts.restrictions
     setUppy(instance)
     return () => {
       abortController.abort()
@@ -140,9 +142,16 @@ export function S3Uploader({
     }
   }, [uppyId])
 
+  // Restrictions are merged over Uppy's defaults, so a removed key reverts.
   const restrictionsKey = JSON.stringify(restrictions ?? {})
   useEffect(() => {
-    uppy?.setOptions({ autoProceed, restrictions: JSON.parse(restrictionsKey) })
+    uppy?.setOptions({
+      autoProceed,
+      restrictions: {
+        ...defaultRestrictions.current,
+        ...JSON.parse(restrictionsKey),
+      },
+    })
   }, [uppy, autoProceed, restrictionsKey])
 
   useEffect(() => {

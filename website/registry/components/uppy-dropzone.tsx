@@ -104,6 +104,14 @@ function DropzoneSurface({
     setActionError(null)
   }
 
+  // Errors belong to the Uppy instance they came from.
+  const currentUppy = useRef(uppy)
+  useEffect(() => {
+    if (currentUppy.current === uppy) return
+    currentUppy.current = uppy
+    clearErrors()
+  })
+
   const { getRootProps, getInputProps } = useDropzone({
     noClick: true,
     onDragEnter() {
@@ -162,7 +170,9 @@ function DropzoneSurface({
 
   const runAction = (action: () => Promise<unknown>, fallback: string) => {
     clearErrors()
+    const startedOn = uppy
     action().catch((error: unknown) => {
+      if (currentUppy.current !== startedOn) return
       setActionError(
         error instanceof Error && error.message ? error.message : fallback,
       )

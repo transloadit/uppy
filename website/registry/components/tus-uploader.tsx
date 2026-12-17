@@ -41,13 +41,20 @@ export interface TusUploaderProps {
   headers?: TusOptions<Meta, Body>['headers'] | undefined
   /** Hook called before every tus HTTP request (ideal for refreshing auth tokens). */
   onBeforeRequest?: TusOptions<Meta, Body>['onBeforeRequest'] | undefined
-  /** Maximum chunk size in bytes. Defaults to `@uppy/tus`'s default (`Infinity`). */
+  /**
+   * Maximum chunk size in bytes. Defaults to `@uppy/tus`'s default
+   * (`Infinity`). Like `endpoint`, changing it starts a fresh Uppy session.
+   */
   chunkSize?: number | undefined
-  /** Retry backoff delays in milliseconds. Defaults to `@uppy/tus`'s default. */
+  /**
+   * Retry backoff delays in milliseconds, also used when the server rate
+   * limits. Defaults to `@uppy/tus`'s default. Changing it starts a fresh
+   * Uppy session.
+   */
   retryDelays?: number[] | undefined
   /**
    * Send cookies and credentials on cross-origin tus requests. Defaults to
-   * `false`.
+   * `false`. Changing it starts a fresh Uppy session.
    */
   withCredentials?: boolean | undefined
   /** Client-side UX restrictions (always enforce limits on the server too). */
@@ -99,9 +106,19 @@ export function TusUploader({
     latest.current = { headers, onBeforeRequest, onComplete, onUploadError }
   })
 
+  const defaultRestrictions = useRef<Restrictions | undefined>(undefined)
+  // @uppy/tus reads some options, such as `retryDelays`, only when it is
+  // created, so they are passed here. Only the ones that were set, so it
+  // keeps its own defaults.
+  const retryDelaysKey = JSON.stringify(retryDelays)
   useEffect(() => {
     const instance = new Uppy<Meta, TusBody>({ id: uppyId }).use(Tus, {
       endpoint,
+      ...(chunkSize !== undefined && { chunkSize }),
+      ...(withCredentials !== undefined && { withCredentials }),
+      ...(retryDelaysKey !== undefined && {
+        retryDelays: JSON.parse(retryDelaysKey),
+      }),
       headers: (file) => {
         const { headers } = latest.current
         return typeof headers === 'function' ? headers(file) : (headers ?? {})
@@ -119,29 +136,25 @@ export function TusUploader({
       latest.current.onUploadError?.(...args)
     })
 
+    defaultRestrictions.current = instance.opts.restrictions
     setUppy(instance)
     return () => {
       instance.destroy()
       setUppy(null)
     }
-  }, [uppyId, endpoint])
+  }, [uppyId, endpoint, chunkSize, withCredentials, retryDelaysKey])
 
+  // Restrictions are merged over Uppy's defaults, so a removed key reverts.
   const restrictionsKey = JSON.stringify(restrictions ?? {})
   useEffect(() => {
-    uppy?.setOptions({ autoProceed, restrictions: JSON.parse(restrictionsKey) })
-  }, [uppy, autoProceed, restrictionsKey])
-
-  // Only pass the options that were set, so @uppy/tus keeps its own defaults.
-  const retryDelaysKey = JSON.stringify(retryDelays)
-  useEffect(() => {
-    uppy?.getPlugin('Tus')?.setOptions({
-      ...(chunkSize !== undefined && { chunkSize }),
-      ...(withCredentials !== undefined && { withCredentials }),
-      ...(retryDelaysKey !== undefined && {
-        retryDelays: JSON.parse(retryDelaysKey),
-      }),
+    uppy?.setOptions({
+      autoProceed,
+      restrictions: {
+        ...defaultRestrictions.current,
+        ...JSON.parse(restrictionsKey),
+      },
     })
-  }, [uppy, chunkSize, withCredentials, retryDelaysKey])
+  }, [uppy, autoProceed, restrictionsKey])
 
   if (!uppy) {
     return (
