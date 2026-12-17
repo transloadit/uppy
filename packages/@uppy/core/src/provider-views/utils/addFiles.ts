@@ -40,7 +40,9 @@ const addFiles = <M extends Meta, B extends Body>(
 
   if (filesAlreadyAdded.length > 0) {
     plugin.uppy.info(
-      `Not adding ${filesAlreadyAdded.length} files because they already exist`,
+      plugin.uppy.i18n('filesAlreadyExist', {
+        smart_count: filesAlreadyAdded.length,
+      }),
     )
   }
   // `uppy.addFiles` reports files rejected by restrictions or

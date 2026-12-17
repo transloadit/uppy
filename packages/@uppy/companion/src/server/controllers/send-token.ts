@@ -5,13 +5,13 @@ import type { Request } from '../../types/express.js'
 import { timingSafeEqual } from 'node:crypto'
 
 import { publishAuthCallback } from '../auth-callback.js'
-import emitter from '../emitter/index.js'
+import { corsAllows, isOriginAllowed } from '../helpers/cors-origins.js'
 import {
   authCallbackSuccessHtml,
   legacyAuthCallbackHtml,
 } from '../helpers/html.js'
 import * as oAuthState from '../helpers/oauth-state.js'
-import { isOriginAllowed } from './connect.js'
+import { answerLoginFailed } from './callback.js'
 
 export default async function sendToken(
   req: Request,
@@ -47,42 +47,34 @@ export default async function sendToken(
     next()
     return
   }
-  const allowedOrigins = companion.options.corsOrigins ?? true
-  const currentlyAllowed =
-    typeof allowedOrigins === 'function'
-      ? await new Promise<boolean>((resolve, reject) => {
-          allowedOrigins(clientOrigin, (err, finalOrigins) => {
-            if (err) {
-              reject(err)
-              return
-            }
-            resolve(isOriginAllowed(clientOrigin, finalOrigins))
-          })
-        })
-      : isOriginAllowed(clientOrigin, allowedOrigins)
+  const currentlyAllowed = await corsAllows(
+    clientOrigin,
+    companion.options.corsOrigins,
+  )
   const authCallbackToken = oAuthState.getFromState(
     state,
     'authCallbackToken',
     secret,
   )
-  if (!currentlyAllowed) {
-    // The pending token is gone: tell a waiting client the login failed.
-    if (authCallbackToken) emitter().emit(authCallbackToken, { error: true })
-    res.sendStatus(403)
-    return
-  }
   const customerDefinedAllowedOrigins = oAuthState.getFromState(
     state,
     'customerDefinedAllowedOrigins',
     secret,
   )
-
   if (
-    customerDefinedAllowedOrigins &&
-    !isOriginAllowed(clientOrigin, customerDefinedAllowedOrigins)
+    !currentlyAllowed ||
+    (customerDefinedAllowedOrigins &&
+      !isOriginAllowed(clientOrigin, customerDefinedAllowedOrigins))
   ) {
-    if (authCallbackToken) emitter().emit(authCallbackToken, { error: true })
-    next()
+    // The pending token is gone: tell the waiting client the login failed.
+    // Only the error goes to the refused origin, never the token.
+    await answerLoginFailed(
+      req,
+      res,
+      companion.options,
+      { authCallbackToken, origin: clientOrigin },
+      403,
+    )
     return
   }
 

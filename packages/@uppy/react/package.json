@@ -1,7 +1,7 @@
 {
   "name": "@uppy/react",
   "description": "React component wrappers around Uppy's official UI plugins.",
-  "version": "6.1.1",
+  "version": "6.2.0",
   "license": "MIT",
   "type": "module",
   "sideEffects": [
@@ -43,18 +43,18 @@
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/use-sync-external-store": "^1.5.0",
     "@uppy-dev/tsconfig": "workspace:^",
     "@uppy/core": "workspace:^",
     "@uppy/dropbox": "workspace:^",
     "@uppy/unsplash": "workspace:^",
-    "@vitest/browser-playwright": "^5.1.1",
-    "playwright": "1.65.1",
+    "@vitest/browser-playwright": "^5.1.2",
+    "playwright": "1.65.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "exports": {
     ".": "./lib/index.js",

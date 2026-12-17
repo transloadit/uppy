@@ -27,7 +27,7 @@
     "test": "turbo run test --concurrency=1 --filter='./packages/@uppy/*' --filter='./packages/uppy' --filter='./private/tsconfig' --filter='./examples/{react,vue,sveltekit}' -- --browser.headless",
     "test:e2e": "turbo run test:e2e --concurrency=1 --filter='./packages/@uppy/*' --filter='./packages/uppy' --filter='./examples/{react,vue,sveltekit}' -- --browser.headless",
     "test:watch": "turbo watch test --filter='./packages/@uppy/*' --filter='./packages/uppy'",
-    "typecheck": "tsc --build && yarn workspace @uppy/svelte typecheck",
+    "typecheck": "tsc --build && yarn workspace @uppy/svelte typecheck && yarn workspace @uppy/angular typecheck",
     "version": "changeset version && corepack yarn install --mode=update-lockfile && node scripts/update-readme-versions.mjs",
     "release": "node scripts/check-companion-compat.ts --release && changeset publish"
   },
@@ -57,5 +57,8 @@
   "packageManager": "yarn@4.18.1+sha512.b2e1e7524f654f2749d32b4ebcb4622473cb5bcbc485df2007e12a154e50162a4d795526768bc5f5b8f81717bfd79deb2472813d86fb5ae2eb551fa9c872b08f",
   "engines": {
     "node": "^22.18.0 || >=23.6.0"
+  },
+  "resolutions": {
+    "@vitest/browser@npm:5.1.2": "patch:@vitest/browser@npm%3A5.1.2#~/.yarn/patches/@vitest-browser-npm-5.1.2-f7b2cecc75.patch"
   }
 }

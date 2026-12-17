@@ -1,5 +1,16 @@
 # @uppy/dashboard
 
+## 6.0.4
+
+### Patch Changes
+
+- 31a49e4: Give upload action buttons more specific screen reader labels. The per-file remove, pause, resume and cancel buttons now include the file name (for example "Pause upload photo.jpg"), and the cancel, pause and resume buttons that act on every file now say "Cancel all uploads", "Pause all uploads" and "Resume all uploads". Visible text and tooltips are unchanged. Adds the `removeFileWithFilename`, `pauseUploadWithFilename`, `resumeUploadWithFilename`, `cancelUploadWithFilename`, `cancelAllUploads`, `pauseAllUploads` and `resumeAllUploads` strings.
+- ff37e33: Show "Error" in the Dashboard heading when all uploads have failed, instead of "Uploading X files", and keep a failed file's retry button visible when it failed before its first progress event.
+- 808cc50: A picker panel can take the files dropped on it itself (experimental `handlePanelDrop`, used by Transloadit Storage). Such a drop is no longer also imported as a URL by `@uppy/url`.
+- ab9d379: Render the Informer once. Since the status bar moved into the Dashboard, every message was rendered twice, one on top of the other.
+- Updated dependencies [05a41ca]
+  - @uppy/thumbnail-generator@6.0.3
+
 ## 6.0.3
 
 ### Patch Changes

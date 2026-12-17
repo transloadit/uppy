@@ -9,7 +9,6 @@ import type SearchProvider from './companion-client/SearchProvider.js'
 import type ProviderView from './provider-views/ProviderView/ProviderView.js'
 import type { Restrictions, ValidateableFile } from './Restricter.js'
 import type { Store } from './store/index.js'
-import type { default as UIPlugin, UIPluginOptions } from './UIPlugin.js'
 import type {
   Body,
   CompanionFile,
@@ -50,6 +49,7 @@ import {
   Translator,
   toError,
 } from './utils/index.js'
+import { NETWORK_ERROR_MESSAGE } from './utils/NetworkError.js'
 
 export type Processor = (
   fileIDs: string[],
@@ -230,9 +230,6 @@ export type UnknownProviderPlugin<
   M extends Meta,
   B extends Body,
 > = UnknownPlugin<M, B, UnknownProviderPluginState> &
-  Partial<
-    Pick<UIPlugin<UIPluginOptions, M, B>, 'beginAddingFiles' | 'isNavigating'>
-  > &
   BaseProviderPlugin & {
     rootFolderId: string | null
     files: UppyFile<M, B>[]
@@ -758,7 +755,7 @@ export class Uppy<
       )
     }
 
-    this.setState({ ...defaultUploadState, files: {} })
+    this.setState({ ...defaultUploadState, files: {}, currentUploads: {} })
   }
 
   addPreProcessor(fn: Processor): void {
@@ -926,6 +923,15 @@ export class Uppy<
       isUploadInProgress: inProgressFiles.length > 0,
       isSomeGhost: files.some((file) => file.isGhost),
     }
+  }
+
+  // NetworkError's message is fixed English; its original stays in the logs.
+  // Only the default message is replaced: a wrapper ("Could not post <url>")
+  // or a message an onError callback rewrote is shown as it is.
+  #userFacingMessage(error: { message: string; isNetworkError?: boolean }) {
+    return error.isNetworkError && error.message === NETWORK_ERROR_MESSAGE
+      ? this.i18n('networkError')
+      : error.message
   }
 
   #informAndEmit(
@@ -1184,17 +1190,25 @@ export class Uppy<
           )
         }
 
-        const onBeforeFileAddedResult = this.opts.onBeforeFileAdded(
-          newFile,
-          nextFilesState,
-        )
-
-        // onBeforeFileAdded may have called setState; if so, merge in its changes.
-        // Only merge when state.files actually changed, to keep this loop linear.
-        const filesAfterHook = this.getState().files
-        if (filesAfterHook !== existingFiles) {
-          existingFiles = filesAfterHook
-          nextFilesState = { ...existingFiles, ...nextFilesState }
+        let onBeforeFileAddedResult: ReturnType<
+          typeof this.opts.onBeforeFileAdded
+        >
+        try {
+          onBeforeFileAddedResult = this.opts.onBeforeFileAdded(
+            newFile,
+            nextFilesState,
+          )
+        } finally {
+          // onBeforeFileAdded may have called setState, even if it then threw; if
+          // so, rebuild from its state plus this batch, so files the hook removed or
+          // changed are not restored. Only rebuild when state.files actually
+          // changed, to keep this loop linear.
+          const filesAfterHook = this.getState().files
+          if (filesAfterHook !== existingFiles) {
+            existingFiles = filesAfterHook
+            nextFilesState = { ...existingFiles }
+            for (const file of validFilesToAdd) nextFilesState[file.id] = file
+          }
         }
 
         if (
@@ -1743,7 +1757,7 @@ export class Uppy<
       file,
       response,
     ) => {
-      let errorMsg = error.message || 'Unknown error'
+      let errorMsg = this.#userFacingMessage(error) || 'Unknown error'
       if (error.details) {
         errorMsg += ` ${error.details}`
       }
@@ -1769,7 +1783,7 @@ export class Uppy<
           this.i18n('failedToUpload', { file: file?.name ?? '' }),
         ) as any // we may want a new custom error here
         newError.isUserFacing = true // todo maybe don't do this with all errors?
-        newError.details = error.message
+        newError.details = this.#userFacingMessage(error)
         if (error.details) {
           newError.details += ` ${error.details}`
         }
@@ -2386,6 +2400,10 @@ export class Uppy<
         }
       }
 
+      // A postprocess-complete listener may have cleared the upload.
+      currentUpload = getCurrentUpload()
+    }
+    if (currentUpload) {
       const files = currentUpload.fileIDs.map((fileID) => this.getFile(fileID))
       const successful = files.filter((file) => !file.error)
       const failed = files.filter((file) => file.error)
@@ -2402,6 +2420,18 @@ export class Uppy<
     if (currentUpload) {
       result = currentUpload.result
       this.#removeUpload(uploadID)
+    }
+    // The `upload` listener cleared the error when this upload started. If it
+    // only retried some files, others may still have failed: report them again
+    // once no other upload is running. Files missing required metadata are
+    // validation errors, not failed uploads, so they don't count.
+    const { currentUploads, error } = this.getState()
+    const [stillFailedID] = this.#getFilesToRetry()
+    if (stillFailedID && !error && Object.keys(currentUploads).length === 0) {
+      const stillFailed = this.getFile(stillFailedID)
+      this.setState({
+        error: `${this.i18n('failedToUpload', { file: stillFailed.name ?? '' })} ${stillFailed.error}`,
+      })
     }
     if (result == null) {
       this.log(

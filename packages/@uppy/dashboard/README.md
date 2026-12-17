@@ -3,13 +3,10 @@
 <img src="https://uppy.io/img/logo.svg" width="120" alt="Uppy logo: a smiling puppy above a pink upwards arrow" align="right">
 
 [![npm version](https://img.shields.io/npm/v/@uppy/dashboard.svg?style=flat-square)](https://www.npmjs.com/package/@uppy/dashboard)
-![CI status for Uppy tests](https://github.com/transloadit/uppy/workflows/CI/badge.svg)
-![CI status for Companion tests](https://github.com/transloadit/uppy/workflows/Companion/badge.svg)
-![CI status for browser tests](https://github.com/transloadit/uppy/workflows/End-to-end%20tests/badge.svg)
 
 Dashboard is a universal UI plugin for Uppy:
 
-- Drag and Drop, paste, select from local disk / my device
+- Drag and drop, paste, select from local disk / my device
 - UI for Webcam and remote sources: Google Drive, Dropbox (all optional, added
   via plugins)
 - File previews and info
@@ -19,7 +16,7 @@ Dashboard is a universal UI plugin for Uppy:
   all files
 
 **[Read the docs](https://uppy.io/docs/dashboard/)** |
-**[Try it](https://uppy.io/examples/dashboard/)**
+**[Try it](https://uppy.io/examples/)**
 
 Uppy is being developed by the folks at [Transloadit](https://transloadit.com),
 a versatile file encoding service.
@@ -30,8 +27,10 @@ a versatile file encoding service.
 import Uppy from '@uppy/core'
 import Dashboard from '@uppy/dashboard'
 
-const uppy = new Uppy()
-uppy.use(Dashboard, {
+import '@uppy/core/css/style.min.css'
+import '@uppy/dashboard/css/style.min.css'
+
+const uppy = new Uppy().use(Dashboard, {
   target: 'body',
   inline: true,
 })
@@ -40,18 +39,17 @@ uppy.use(Dashboard, {
 ## Installation
 
 ```bash
-$ npm install @uppy/dashboard
+npm install @uppy/core @uppy/dashboard
 ```
 
-Alternatively, you can also use this plugin in a pre-built bundle from
-Transloadit’s CDN: Smart CDN. In that case `Uppy` will attach itself to the
-global `window.Uppy` object. See the
-[main Uppy documentation](https://uppy.io/docs/#Installation) for instructions.
+You can also import `Dashboard` from the pre-built ESM CDN bundle
+(`uppy.min.mjs`). See the [quick start](https://uppy.io/docs/quick-start/) for
+instructions.
 
 ## Documentation
 
 Documentation for this plugin can be found on the
-[Uppy website](https://uppy.io/docs/dashboard).
+[Uppy website](https://uppy.io/docs/dashboard/).
 
 ## License
 

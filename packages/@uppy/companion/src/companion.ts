@@ -21,7 +21,7 @@ import {
   getMaskableSecrets,
   validateConfig,
 } from './config/companion.js'
-import grantConfigFn from './config/grant.js'
+import grantConfigFn, { sanitizeGrantDynamic } from './config/grant.js'
 import { sendLoginFailed } from './server/controllers/callback.js'
 import googlePicker from './server/controllers/googlePicker.js'
 import * as controllers from './server/controllers/index.js'
@@ -110,6 +110,13 @@ export function app(optionsArg: CompanionInitOptions): {
 
   providerManager.addProviderOptions(options, grantConfig, getOauthProvider)
 
+  // Before Grant copies the config: `state` and `nonce` stay Grant's own.
+  for (const [provider, config] of Object.entries(grantConfig)) {
+    grantConfig[provider] = sanitizeGrantDynamic(provider, config, (message) =>
+      logger.warn(message, 'startup.grant.dynamic'),
+    )
+  }
+
   // mask provider secrets from log messages
   logger.setMaskables(getMaskableSecrets(options))
 
@@ -136,7 +143,7 @@ export function app(optionsArg: CompanionInitOptions): {
   const rejectUnstartedOAuthCallback: RequestHandler<{
     oauthProvider: string
     override?: string
-  }> = (req, res, next) => {
+  }> = async (req, res, next) => {
     const { oauthProvider, override } = req.params
     // override === 'callback' is Grant's own callback URL, matched the way Grant matches it
     if (override !== 'callback') {
@@ -145,7 +152,7 @@ export function app(optionsArg: CompanionInitOptions): {
     }
     const pendingProvider = req.session?.grant?.provider
     if (pendingProvider && pendingProvider !== oauthProvider) {
-      if (sendLoginFailed(req, res, options.secret)) return
+      if (await sendLoginFailed(req, res, options)) return
       res.sendStatus(400)
       return
     }
@@ -157,7 +164,7 @@ export function app(optionsArg: CompanionInitOptions): {
     const input: Record<string, unknown> =
       Object.keys(req.query).length > 0 ? req.query : asRecord(req.body)
     if (input['code'] ? !req.session?.grant?.state : !input['error']) {
-      if (sendLoginFailed(req, res, options.secret)) return
+      if (await sendLoginFailed(req, res, options)) return
       // Also what an expired session looks like: tell the user to retry.
       res
         .status(400)
@@ -193,7 +200,7 @@ export function app(optionsArg: CompanionInitOptions): {
         Object.hasOwn(grantConfig, provider) && provider !== 'defaults'
           ? (grantConfig[provider]?.dynamic ?? [])
           : undefined,
-      (req, res, status) => sendLoginFailed(req, res, options.secret, status),
+      (req, res, status) => sendLoginFailed(req, res, options, status),
     ),
     // before the credentials middleware, which fetches provider keys
     rejectUnstartedOAuthCallback,

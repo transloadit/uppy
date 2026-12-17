@@ -124,27 +124,16 @@ export const r2Client = new S3Client({
     accessKeyId: process.env.R2_ACCESS_KEY_ID!,
     secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
   },
-  requestChecksumCalculation: 'WHEN_REQUIRED',
 })
 
 // AWS S3 (uses the default AWS credential chain when credentials are omitted)
 export const s3Client = new S3Client({
   region: process.env.S3_REGION!,
-  requestChecksumCalculation: 'WHEN_REQUIRED',
 })
 ```
 
 For MinIO or another self-hosted S3-compatible store that expects path-style
 URLs, also pass `endpoint`, `credentials`, and `forcePathStyle: true`.
-
-:::caution
-
-Always set `requestChecksumCalculation: 'WHEN_REQUIRED'`. Since
-`@aws-sdk/client-s3` 3.729.0, the SDK computes a default CRC32 checksum over an
-empty body and bakes `x-amz-checksum-crc32` into presigned URLs. That checksum
-can’t match the bytes the browser uploads, so S3 and R2 reject the `PUT`.
-
-:::
 
 ### Implement the signing endpoint
 

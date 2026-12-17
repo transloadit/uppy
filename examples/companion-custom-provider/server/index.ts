@@ -70,6 +70,10 @@ const companionOptions: companion.CompanionInitOptions = {
   },
   corsOrigins: ['http://localhost:5173'],
   filePath: mkdtempSync(path.join(os.tmpdir(), 'companion-')),
+  // Some images come without a Content-Length, so their size is unknown. The
+  // client uploads with Tus, which then needs a deferred length (tusd
+  // supports it).
+  tusDeferredUploadLength: true,
   secret: 'some-secret',
   debug: true,
 }

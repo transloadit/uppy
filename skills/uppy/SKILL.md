@@ -178,11 +178,7 @@ uppy.use(AwsS3, {
 })
 ```
 
-When you presign with AWS SDK v3 (`>=3.729.0`), set
-`requestChecksumCalculation: 'WHEN_REQUIRED'` on `new S3Client(...)`. Otherwise
-`getSignedUrl` adds a CRC32 checksum parameter that cannot match the bytes the
-browser sends, and the `PUT` fails. The bucket also needs a CORS rule that
-allows your origin, permits the `GET`, `PUT`, `POST`, and `DELETE` methods,
+The bucket needs a CORS rule that allows your origin, permits the `GET`, `PUT`, `POST`, and `DELETE` methods,
 includes `content-type` (plus any header your `signRequest` returns) in
 `AllowedHeaders`, and exposes `ETag` and `Location` in `ExposeHeaders`.
 

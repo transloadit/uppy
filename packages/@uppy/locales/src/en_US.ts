@@ -115,6 +115,10 @@ en_US.strings = {
   failedToFetch:
     'Companion failed to fetch this URL, please make sure it’s correct',
   failedToUpload: 'Failed to upload %{file}',
+  filesAlreadyExist: {
+    '0': 'Not adding %{smart_count} file because it already exists',
+    '1': 'Not adding %{smart_count} files because they already exist',
+  },
   filesUploadedOfTotal: {
     '0': '%{complete} of %{smart_count} file uploaded',
     '1': '%{complete} of %{smart_count} files uploaded',
@@ -179,6 +183,8 @@ en_US.strings = {
     'Moving item %{item} of %{items}: %{done} of %{total} files…',
   movingItems: 'Moving %{done} of %{total} items…',
   myDevice: 'My Device',
+  networkError:
+    'This looks like a network error, the endpoint might be blocked by an internet provider or a firewall.',
   newFolder: 'New folder…',
   newFolderPrompt: 'Name of the new folder:',
   newFolderTitle: 'New folder',
@@ -279,6 +285,7 @@ en_US.strings = {
     '1': 'Select %{smart_count}',
   },
   sessionRestored: 'Session restored',
+  sharedWithMe: 'Shared with me',
   showErrorDetails: 'Show error details',
   signInWithGoogle: 'Sign in with Google',
   smartCdnUrlPrompt: 'Smart CDN URL:',
@@ -302,8 +309,7 @@ en_US.strings = {
   uploadComplete: 'Upload complete',
   uploadFailed: 'Upload failed',
   uploadFiles: 'Upload files',
-  uploadFolderLoading:
-    'Wait for the folder to finish loading, then retry the upload',
+  uploadFolderLoading: 'Wait for the folder to finish loading, then try again',
   uploading: 'Uploading',
   uploadingXFiles: {
     '0': 'Uploading %{smart_count} file',
@@ -324,6 +330,8 @@ en_US.strings = {
   },
   webdavCannotConnect: 'Cannot connect to server',
   webdavInvalidUrl: 'Enter a valid WebDAV URL',
+  webdavLoginFailed:
+    'The WebDAV server rejected the login. Check the URL and password',
   xFilesSelected: {
     '0': '%{smart_count} file selected',
     '1': '%{smart_count} files selected',

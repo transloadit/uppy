@@ -11,6 +11,7 @@ import request from 'supertest'
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 
 import { app as companionApp } from '../dist/companion.js'
+import { takeAuthCallback } from '../dist/server/auth-callback.js'
 import emitter from '../dist/server/emitter/index.js'
 import {
   generateEncryptedAuthToken,
@@ -31,6 +32,14 @@ afterEach(() => {
 const tenantA = 'http://tenant-a.test'
 const tenantB = 'http://tenant-b.test'
 const secret = 'test-secret'
+
+// what a socket that subscribes late still receives
+const retainedCallback = (token: string) =>
+  takeAuthCallback(token, {
+    secret,
+    filePath: './test/output',
+    server: { protocol: 'http', host: 'localhost:3020' },
+  })
 
 class LegacyProvider extends Provider {
   static override get oauthProvider() {
@@ -58,6 +67,9 @@ function embedded(
             origin: req.params['origin'],
             ...(typeof req.query['authCallbackToken'] === 'string' && {
               authCallbackToken: req.query['authCallbackToken'],
+            }),
+            ...(typeof req.query['allowedOrigin'] === 'string' && {
+              customerDefinedAllowedOrigins: [req.query['allowedOrigin']],
             }),
           },
           secret,
@@ -140,16 +152,17 @@ describe('OAuth request boundaries', () => {
       .get('/connect/dropbox')
       .query({ state: 'a'.repeat(8193) })
       .expect(413)
+    await request(app).post('/connect/dropbox').expect(400)
     await request(app).get('/connect/unknown').expect(400)
     await request(app).get('/connect/dropbox').expect(302)
   })
 
-  test('accepts provider-specific callback parameters, bounded by type and size', () => {
+  test('accepts provider-specific callback parameters, bounded by type and size', async () => {
     const guard = guardGrantInput(() => [])
-    const run = (query: Record<string, unknown>) => {
+    const run = async (query: Record<string, unknown>) => {
       let status: number | undefined
       const next = vi.fn()
-      guard(
+      await guard(
         {
           params: { oauthProvider: 'google', override: 'callback' },
           query,
@@ -161,7 +174,7 @@ describe('OAuth request boundaries', () => {
     }
     // Google adds `iss` (RFC 9207)
     expect(
-      run({
+      await run({
         code: 'code',
         state: 'state',
         scope: 'drive.readonly',
@@ -172,7 +185,7 @@ describe('OAuth request boundaries', () => {
     ).toBe('next')
     // Facebook's error callback
     expect(
-      run({
+      await run({
         error: 'access_denied',
         error_code: '200',
         error_description: 'Permissions error',
@@ -180,8 +193,8 @@ describe('OAuth request boundaries', () => {
         state: 'state',
       }),
     ).toBe('next')
-    expect(run({ state: { nested: 'value' } })).toBe(400)
-    expect(run({ code: 'a'.repeat(8193) })).toBe(413)
+    expect(await run({ state: { nested: 'value' } })).toBe(400)
+    expect(await run({ code: 'a'.repeat(8193) })).toBe(413)
   })
 
   test('tells the waiting Uppy client when a callback is rejected', async () => {
@@ -198,6 +211,27 @@ describe('OAuth request boundaries', () => {
     // a callback with neither a code nor an error
     await agent.get('/connect/dropbox/callback').expect(400)
     expect(messages).toEqual([{ error: true }, { error: true }])
+    expect(await retainedCallback(authCallbackToken)).toEqual({
+      error: true,
+    })
+  })
+
+  test('a rejected callback after send-token does not undo the delivered login', async () => {
+    const agent = request.agent(embedded())
+    const authCallbackToken = randomUUID()
+    await agent
+      .post(`/seed/${encodeURIComponent(tenantA)}`)
+      .query({ authCallbackToken })
+      .expect(200)
+    const callback = await agent.get('/dropbox/callback').expect(302)
+    const location = new URL(callback.get('location') ?? '')
+    const uppyAuthToken = location.searchParams.get('uppyAuthToken')
+    await agent.get(`${location.pathname}${location.search}`).expect(200)
+    // e.g. the user reloads the provider's callback URL
+    await agent.get('/connect/dropbox/callback').expect(400)
+    expect(await retainedCallback(authCallbackToken)).toEqual({
+      token: uppyAuthToken,
+    })
   })
 
   test('still answers 400 to a rejected callback when the session state is not ours', async () => {
@@ -233,7 +267,85 @@ describe('OAuth request boundaries', () => {
     const location = new URL(callback.get('location') ?? '')
     await agent.get(`${location.pathname}${location.search}`).expect(403)
     expect(messages).toEqual([{ error: true }])
+    expect(await retainedCallback(authCallbackToken)).toEqual({
+      error: true,
+    })
   })
+
+  test.each([
+    ['the customer origin list', {}, { allowedOrigin: tenantA }],
+    ['corsOrigins', { corsOrigins: [tenantA] }, {}],
+  ])(
+    'send-token still refuses an origin not in %s when publishing the failure fails',
+    async (_name, options, seedQuery) => {
+      const agent = request.agent(embedded(options))
+      const authCallbackToken = randomUUID()
+      await agent
+        .post(`/seed/${encodeURIComponent(tenantB)}`)
+        .query({ authCallbackToken, ...seedQuery })
+        .expect(200)
+      await emitter().on(authCallbackToken, () => {
+        throw new Error('publication failed')
+      })
+      const callback = await agent.get('/dropbox/callback').expect(302)
+      const location = new URL(callback.get('location') ?? '')
+      // the error page closes the window, which the client notices
+      const response = await agent
+        .get(`${location.pathname}${location.search}`)
+        .expect(403)
+      expect(response.text).toContain('Authentication failed')
+    },
+  )
+
+  test('send-token refuses an origin outside the customer origin list', async () => {
+    const agent = request.agent(embedded())
+    const authCallbackToken = randomUUID()
+    await agent
+      .post(`/seed/${encodeURIComponent(tenantA)}`)
+      .query({ authCallbackToken, allowedOrigin: tenantB })
+      .expect(200)
+    const messages: unknown[] = []
+    await emitter().on(authCallbackToken, (message) => messages.push(message))
+    const callback = await agent.get('/dropbox/callback').expect(302)
+    const location = new URL(callback.get('location') ?? '')
+    const uppyAuthToken = location.searchParams.get('uppyAuthToken') ?? ''
+    expect(uppyAuthToken).not.toBe('')
+    const response = await agent
+      .get(`${location.pathname}${location.search}`)
+      .expect(403)
+    expect(response.text).not.toContain(uppyAuthToken)
+    expect(messages).toEqual([{ error: true }])
+    expect(await retainedCallback(authCallbackToken)).toEqual({
+      error: true,
+    })
+  })
+
+  test.each([
+    ['corsOrigins', { corsOrigins: [tenantA] }, {}],
+    ['the customer origin list', {}, { allowedOrigin: tenantA }],
+  ])(
+    'send-token refusing an origin not in %s answers older clients with the legacy error page',
+    async (_name, options, seedQuery) => {
+      const agent = request.agent(embedded(options))
+      // no authCallbackToken: an Uppy client that waits for a postMessage
+      await agent
+        .post(`/seed/${encodeURIComponent(tenantB)}`)
+        .query(seedQuery)
+        .expect(200)
+      const callback = await agent.get('/dropbox/callback').expect(302)
+      const location = new URL(callback.get('location') ?? '')
+      const uppyAuthToken = location.searchParams.get('uppyAuthToken') ?? ''
+      expect(uppyAuthToken).not.toBe('')
+      const response = await agent
+        .get(`${location.pathname}${location.search}`)
+        .expect(403)
+      expect(response.text).toContain('postMessage')
+      expect(response.text).toContain('{"error":true}')
+      // the serializer escapes the slashes
+      expect(response.text).toContain('tenant-b.test')
+      expect(response.text).not.toContain(uppyAuthToken)
+    },
+  )
 
   test('saves the client origin when the host sets its own Access-Control-Allow-Origin', async () => {
     const app = embedded(
@@ -262,6 +374,129 @@ describe('OAuth request boundaries', () => {
       .set('content-encoding', 'gzip')
       .send(gzipSync('{}'))
       .expect(204)
+  })
+
+  // Grant also accepts these, as a plain JS config may pass them
+  const legacyConfig = (config: Record<string, unknown>) =>
+    ({
+      oauth: 2,
+      authorize_url: 'http://auth.test/authorize',
+      access_url: 'http://auth.test/token',
+      key: 'key',
+      secret: 'secret',
+      ...config,
+    }) as never
+
+  test.each([
+    ['`dynamic: true`', { dynamic: true }, '/connect/legacy'],
+    [
+      '`state` in `dynamic`',
+      { dynamic: ['state', 'nonce'] },
+      '/connect/legacy',
+    ],
+    [
+      '`dynamic: true` in an override',
+      { overrides: { tenant: { dynamic: true } } },
+      '/connect/legacy/tenant',
+    ],
+    [
+      '`dynamic: true` in overrides given as a list',
+      { overrides: [{ dynamic: true }] },
+      '/connect/legacy/0',
+    ],
+  ])(
+    'keeps its own CSRF state for a custom provider with %s',
+    async (_name, config, connectPath) => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const app = embedded({
+        customProviders: {
+          legacy: { module: LegacyProvider, config: legacyConfig(config) },
+        },
+      })
+      expect(log.mock.calls.flat().join(' ')).toContain('startup.grant.dynamic')
+      const response = await request(app)
+        .get(connectPath)
+        .query({ state: 'chosen-by-the-request' })
+        .expect(302)
+      const location = new URL(response.get('location') ?? '')
+      expect(`${location.origin}${location.pathname}`).toBe(
+        'http://auth.test/authorize',
+      )
+      // Grant's random state, not the one the request passed
+      expect(location.searchParams.get('state')).toMatch(/^[0-9a-f]{40}$/)
+      // Companion's own flow still starts
+      const connect = await request(app).get('/legacy/connect').expect(302)
+      expect(connect.get('location')).toContain('/connect/legacy?state=')
+    },
+  )
+
+  test.each([false, 'subdomain', { subdomain: true }])(
+    'connects a custom provider with `dynamic: %j`',
+    async (dynamic) => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const app = embedded({
+        customProviders: {
+          legacy: { module: LegacyProvider, config: legacyConfig({ dynamic }) },
+        },
+      })
+      // `false` is Grant's own way to say none
+      expect(
+        log.mock.calls.flat().join(' ').includes('startup.grant.dynamic'),
+      ).toBe(dynamic !== false)
+      await request(app).get('/connect/legacy').expect(302)
+      await request(app).get('/legacy/connect').expect(302)
+    },
+  )
+
+  test('keeps its own OIDC nonce for a custom provider with `nonce` in `dynamic`', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const app = embedded({
+      customProviders: {
+        legacy: {
+          module: LegacyProvider,
+          config: legacyConfig({ nonce: true, dynamic: ['nonce'] }),
+        },
+      },
+    })
+    // `nonce` is no longer a dynamic field, so the input guard refuses it
+    await request(app)
+      .get('/connect/legacy')
+      .query({ nonce: 'chosen-by-the-request' })
+      .expect(400)
+    const response = await request(app).get('/connect/legacy').expect(302)
+    // Grant's random nonce
+    expect(
+      new URL(response.get('location') ?? '').searchParams.get('nonce'),
+    ).toMatch(/^[0-9a-f]{40}$/)
+  })
+
+  test('keeps the dynamic fields a custom provider lists', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const app = embedded({
+      customProviders: {
+        legacy: {
+          module: LegacyProvider,
+          config: legacyConfig({
+            authorize_url: 'http://[subdomain].auth.test/authorize',
+            dynamic: ['subdomain'],
+          }),
+        },
+      },
+    })
+    expect(log.mock.calls.flat().join(' ')).not.toContain(
+      'startup.grant.dynamic',
+    )
+    const response = await request(app)
+      .get('/legacy/connect')
+      .query({ subdomain: 'tenant' })
+      .expect(302)
+    const grantResponse = await request(app)
+      .get(new URL(response.get('location') ?? '').pathname)
+      .query(new URL(response.get('location') ?? '').searchParams.toString())
+      .expect(302)
+    expect(grantResponse.get('location')).toMatch(
+      /^http:\/\/tenant\.auth\.test\/authorize\?/,
+    )
   })
 
   test('uses the pending provider rather than an OAuth 1 URL exemption', async () => {

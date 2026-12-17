@@ -1,8 +1,8 @@
 # Companion
 
-<img src="http://uppy.io/images/logos/uppy-dog-full.svg" width="120" alt="Uppy logo — a superman puppy in a pink suit" align="right">
+<img src="https://uppy.io/img/logo.svg" width="120" alt="Uppy logo: a smiling puppy above a pink upwards arrow" align="right">
 
-[![Build Status](https://travis-ci.org/transloadit/uppy.svg?branch=main)](https://travis-ci.org/transloadit/uppy)
+[![npm version](https://img.shields.io/npm/v/@uppy/companion.svg?style=flat-square)](https://www.npmjs.com/package/@uppy/companion)
 
 Companion is a server integration for
 [Uppy](https://github.com/transloadit/uppy) file uploader.
@@ -11,7 +11,7 @@ It handles the server-to-server communication between your server and file
 storage providers such as Google Drive, Dropbox, etc. **Companion is
 not a target to upload files to**. For this, use a <https://tus.io> server (if
 you want resumable) or your existing Apache/Nginx server (if you don’t).
-[See here for full documentation](https://uppy.io/docs/companion/)
+[See here for full documentation](https://uppy.io/docs/companion/).
 
 ## Install
 
@@ -19,31 +19,31 @@ you want resumable) or your existing Apache/Nginx server (if you don’t).
 npm install @uppy/companion
 ```
 
-If you don’t have a Node.js project with a `package.json` you might want to
-install/run Companion globally like so:
-`[sudo] npm install -g @uppy/companion@1.x` (best check the actual latest
-version, and use that, so (re)installs are reproducible, and upgrades
-intentional).
+If you don’t have a Node.js project with a `package.json`, you can install
+Companion globally with `npm install -g @uppy/companion` (or pin a specific
+major version, e.g. `@uppy/companion@7`, so upgrades are intentional).
 
 ## Usage
 
-companion may either be used as pluggable express app, which you plug to your
-existing server, or it may also be run as a standalone server:
+Companion 7 is built on Express 5 and can either be mounted into an existing
+Express 5 server or run as a standalone server:
 
 ### Plug to an existing server
 
 ```javascript
 import express from 'express'
-import bodyParser from 'body-parser'
 import session from 'express-session'
 import * as companion from '@uppy/companion'
 
 const app = express()
-app.use(bodyParser.json())
-app.use(session({ secret: 'some secrety secret' }))
+app.use(express.json())
+app.use(session({ secret: 'some secrety secret', resave: false, saveUninitialized: false }))
 // ...
-// be sure to place this anywhere after app.use(bodyParser.json()) and app.use(session({...})
+// Mount Companion after express.json() and express-session middleware:
 const options = {
+  secret: 'some secret',
+  corsOrigins: ['https://my-app.com'],
+  uploadUrls: ['https://my-app.com/uploads'],
   providerOptions: {
     drive: {
       key: 'GOOGLE_KEY',
@@ -90,9 +90,9 @@ Resolver errors fail closed, without falling back to a static map or global S3 c
 
 ### Run as standalone server
 
-Please make sure that the required env variables are set before runnning/using
-companion as a standalone server.
-[See](https://uppy.io/docs/companion/#Configure-Standalone).
+Please make sure that the required env variables are set before running/using
+Companion as a standalone server.
+[See standalone mode documentation](https://uppy.io/docs/companion/#standalone-mode).
 
 ```bash
 $ companion
@@ -137,6 +137,6 @@ git push heroku master
 ```
 
 Make sure you set the required
-[environment variables](https://uppy.io/docs/companion/#Configure-Standalone).
+[environment variables](https://uppy.io/docs/companion/#standalone-mode).
 
 See [full documentation](https://uppy.io/docs/companion/)

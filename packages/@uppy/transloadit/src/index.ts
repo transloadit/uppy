@@ -16,7 +16,12 @@ import type { RemoteUppyFile } from '@uppy/core/utils'
 import type { TusDetailedError, TusOpts } from '@uppy/tus'
 
 import { BasePlugin } from '@uppy/core'
-import { ErrorWithCause, RateLimitedQueue, toError } from '@uppy/core/utils'
+import {
+  ErrorWithCause,
+  NETWORK_ERROR_MESSAGE,
+  RateLimitedQueue,
+  toError,
+} from '@uppy/core/utils'
 import Tus from '@uppy/tus'
 
 import packageJson from '../package.json' with { type: 'json' }
@@ -220,7 +225,7 @@ function ensureAssemblyId(status: AssemblyResponse): string {
 
 function ensureUrl(
   label: string,
-  ...candidates: Array<string | undefined>
+  ...candidates: Array<string | null | undefined>
 ): string {
   for (const value of candidates) {
     if (typeof value === 'string' && value.length > 0) {
@@ -460,8 +465,15 @@ export default class Transloadit<
     } catch (e) {
       const err = toError(e)
       // TODO: use AssemblyError?
+      // NetworkError's default message is English, so show the translated one.
+      const message =
+        'isNetworkError' in err &&
+        err.isNetworkError &&
+        err.message === NETWORK_ERROR_MESSAGE
+          ? this.i18n('networkError')
+          : err.message
       const wrapped = new ErrorWithCause(
-        `${this.i18n('creatingAssemblyFailed')}: ${err.message}`,
+        `${this.i18n('creatingAssemblyFailed')}: ${message}`,
         { cause: err },
       )
       if ('details' in err) {
@@ -768,6 +780,8 @@ export default class Transloadit<
 
       if (previousAssembly.uploads) {
         for (const uploadedFile of previousAssembly.uploads) {
+          // A file that was reserved but not uploaded yet has no `id`.
+          if (uploadedFile.id == null) continue
           const file = this.#findFile(uploadedFile)
           files[uploadedFile.id] = {
             id: file!.id,

@@ -28,6 +28,7 @@ const companionErrorLocaleKeys = {
   S3_SELECTED_IN_OTHER_SESSION: 's3SelectedInOtherSession',
   WEBDAV_CANNOT_CONNECT: 'webdavCannotConnect',
   WEBDAV_INVALID_URL: 'webdavInvalidUrl',
+  WEBDAV_LOGIN_FAILED: 'webdavLoginFailed',
 } as const satisfies Record<string, LocaleKey>
 
 export type CompanionErrorCode = keyof typeof companionErrorLocaleKeys

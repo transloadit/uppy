@@ -34,7 +34,13 @@ yarn add @uppy/react
 
 :::note
 
-You may also need to install peer dependencies, for instance `@uppy/dashboard`.
+`@uppy/react` supports **React 18 and React 19** (`react` and `react-dom`
+`^18.0.0 || ^19.0.0`) and requires `@uppy/core` as a peer dependency.
+
+Install optional peer dependencies only for the plugins you use:
+`@uppy/dashboard` and `@uppy/status-bar` (for wrapper components),
+`@uppy/webcam` and `@uppy/screen-capture` (for hooks), and `@uppy/image-editor`
+(if using `useImageEditor`).
 
 :::
 
@@ -75,7 +81,8 @@ without a framework.
 
 :::tip
 
-Play around with the React headless components in StackBlitz
+Play around with the React headless components in
+[StackBlitz](https://stackblitz.com/github/transloadit/uppy/tree/main/examples/react?file=src%2FApp.tsx).
 
 :::
 
@@ -130,7 +137,8 @@ export function App() {
 
 :::tip
 
-Play around with the React headless hooks in StackBlitz
+Play around with the React headless hooks in
+[StackBlitz](https://stackblitz.com/github/transloadit/uppy/tree/main/examples/react?file=src%2FApp.tsx).
 
 :::
 

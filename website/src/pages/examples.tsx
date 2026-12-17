@@ -7,8 +7,6 @@ import Link from '@docusaurus/Link'
 import Admonition from '@theme/Admonition'
 import Heading from '@theme/Heading'
 import Layout from '@theme/Layout'
-import TabItem from '@theme/TabItem'
-import Tabs from '@theme/Tabs'
 import { useLocalStorage } from '@uidotdev/usehooks'
 import Dashboard from '@uppy/react/dashboard'
 import { useCallback, useEffect, useState } from 'react'
@@ -31,6 +29,7 @@ import {
   Zoom,
 } from 'uppy'
 
+import HeadlessExampleTabs from '../components/HeadlessExampleTabs'
 import examples from '../examples.json'
 import locales from '../locales.js'
 import styles from './examples.module.css'
@@ -294,7 +293,7 @@ const Uppy = ({ state, locale }: UppyProps) => {
         disabled={state.disabled}
         note={
           state.restrictions
-            ? 'Images and video only, 2–3 files, up to 1 MB'
+            ? 'Images and video only, 2 to 3 files, up to 1 MB'
             : null
         }
         metaFields={
@@ -330,7 +329,7 @@ export default function Examples() {
           folder for many more examples.
         </Admonition>
         <Admonition type="tip" title="Process uploads with Transloadit">
-          Use the canonical{' '}
+          Follow the{' '}
           <Link to="/docs/guides/uppy-transloadit">
             Uppy + Transloadit framework guide
           </Link>{' '}
@@ -347,8 +346,8 @@ export default function Examples() {
             the styles or compose them together with your own components.
           </li>
           <li>
-            <b>Hooks.</b> Attach our logic to your own components, no
-            restrictions, create a tailor-made UI.
+            <b>Hooks.</b> Attach Uppy’s logic to your own components and build
+            whatever UI you need.
           </li>
         </ul>
         <div className={styles['dashboard-docs-stackblitz']}>
@@ -367,45 +366,19 @@ export default function Examples() {
           </p>
         </div>
         <p>
-          Dashboard is the full-featured UI for Uppy that shows nice file
-          previews and upload progress, lets you edit metadata, and unites
-          acquire plugins, such as Google Drive and Webcam, under one roof.
+          Dashboard is Uppy’s full-featured UI. It shows file previews and
+          upload progress, lets you edit metadata, and puts acquire plugins such
+          as Google Drive and Webcam in one place.
         </p>
         <BrowserOnly>{() => <DashboardExample />}</BrowserOnly>
-        <section className={styles['stackblitz-section']}>
-          <Heading as="h2">Headless components and hooks</Heading>
-          <p>For when you want a more custom, flexible UI.</p>
+        <section>
+          <Heading as="h2" id="headless-components-and-hooks">
+            Headless components and hooks
+          </Heading>
+          <p>Use these when you want a more custom, flexible UI.</p>
 
           <ExampleLinks entries={examples.headless} />
-          <BrowserOnly>
-            {() => (
-              <Tabs>
-                {/* Each frame needs its own name — three untitled editors are
-                  three identical "frame" entries in a screen reader's list. */}
-                <TabItem value="react" label="React">
-                  <iframe
-                    title="React headless components example on StackBlitz"
-                    style={{ width: '100%', height: '600px' }}
-                    src="https://stackblitz.com/github/transloadit/uppy/tree/main/examples/react?embed=1&view=editor&showSidebar=1&hideTerminal=1&ctl=1&file=src%2FApp.tsx"
-                  ></iframe>
-                </TabItem>
-                <TabItem value="vue" label="Vue">
-                  <iframe
-                    title="Vue headless components example on StackBlitz"
-                    style={{ width: '100%', height: '600px' }}
-                    src="https://stackblitz.com/github/transloadit/uppy/tree/main/examples/vue?embed=1&view=editor&showSidebar=1&hideTerminal=1&ctl=1&file=src%2FApp.vue"
-                  ></iframe>
-                </TabItem>
-                <TabItem value="svelte" label="Svelte">
-                  <iframe
-                    title="Svelte headless components example on StackBlitz"
-                    style={{ width: '100%', height: '600px' }}
-                    src="https://stackblitz.com/github/transloadit/uppy/tree/main/examples/sveltekit?embed=1&view=editor&showSidebar=1&hideTerminal=1&ctl=1&file=src%2Froutes%2F%2Bpage.svelte"
-                  ></iframe>
-                </TabItem>
-              </Tabs>
-            )}
-          </BrowserOnly>
+          <HeadlessExampleTabs />
         </section>
         <section>
           <Heading as="h2">More examples</Heading>
@@ -429,7 +402,7 @@ function ExampleLinks({ entries }: { entries: Example[] }) {
       {entries.map(({ directory, title, description, guide }) => (
         <li key={directory}>
           <Link href={`${examples.repository}/${directory}`}>{title}</Link>
-          {' — '}
+          {': '}
           {description}
           {guide && (
             <>
