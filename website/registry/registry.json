@@ -1,0 +1,52 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "uppy",
+  "homepage": "https://uppy.io",
+  "items": [
+    {
+      "name": "dropzone",
+      "type": "registry:component",
+      "title": "Uppy Dropzone",
+      "description": "Headless drag-and-drop file uploader with file queue, per-file progress, pause/resume, retry, and cancel powered by Uppy.",
+      "docs": "Pass the dropzone an Uppy instance with an uploader plugin, or install s3-uploader or tus-uploader instead. See https://uppy.io/docs/guides/headless-tailwind-shadcn/",
+      "dependencies": ["@uppy/core@^6", "@uppy/react@^6", "lucide-react"],
+      "registryDependencies": ["button", "progress"],
+      "files": [
+        {
+          "path": "components/uppy-dropzone.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "s3-uploader",
+      "type": "registry:block",
+      "title": "Uppy S3 / R2 Uploader",
+      "description": "Direct browser single-part and multipart file uploader for Amazon S3 and Cloudflare R2 using @uppy/aws-s3 v6 signRequest.",
+      "docs": "Uploads need a signing route, at /api/s3/sign by default (set signEndpoint to change it), that implements the @uppy/aws-s3 signRequest contract: https://uppy.io/docs/aws-s3/#sign-on-your-server. The bucket needs CORS rules: https://uppy.io/docs/aws-s3/#bucket-and-cors-setup",
+      "dependencies": ["@uppy/core@^6", "@uppy/react@^6", "@uppy/aws-s3@^6"],
+      "registryDependencies": ["https://uppy.io/r/dropzone.json"],
+      "files": [
+        {
+          "path": "components/s3-uploader.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "tus-uploader",
+      "type": "registry:block",
+      "title": "Uppy Tus Uploader",
+      "description": "Resumable chunked file uploader using @uppy/tus with pause/resume, retry, and request-time auth hooks.",
+      "docs": "Uploads need a tus server; pass its URL as endpoint. See https://uppy.io/docs/tus/",
+      "dependencies": ["@uppy/core@^6", "@uppy/react@^6", "@uppy/tus@^6"],
+      "registryDependencies": ["https://uppy.io/r/dropzone.json"],
+      "files": [
+        {
+          "path": "components/tus-uploader.tsx",
+          "type": "registry:component"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "extends": "@uppy-dev/tsconfig",
+  "references": [
+    { "path": "../../packages/@uppy/aws-s3/tsconfig.build.json" },
+    { "path": "../../packages/@uppy/core/tsconfig.build.json" },
+    { "path": "../../packages/@uppy/react/tsconfig.build.json" },
+    { "path": "../../packages/@uppy/tus/tsconfig.build.json" }
+  ],
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "paths": {
+      "@/components/ui/*": ["./stubs/ui-*.d.ts"],
+      "@/components/*": ["./components/*.tsx"],
+      "@/lib/utils": ["./stubs/utils.d.ts"]
+    },
+    "types": []
+  }
+}
