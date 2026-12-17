@@ -9539,6 +9539,25 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@vitest/browser@patch:@vitest/browser@npm%3A5.1.2#~/.yarn/patches/@vitest-browser-npm-5.1.2-f7b2cecc75.patch":
+  version: 5.1.2
+  resolution: "@vitest/browser@patch:@vitest/browser@npm%3A5.1.2#~/.yarn/patches/@vitest-browser-npm-5.1.2-f7b2cecc75.patch::version=5.1.2&hash=5a56ee"
+  dependencies:
+    "@blazediff/core": "npm:1.10.0"
+    "@vitest/mocker": "npm:5.1.2"
+    "@vitest/ui": "npm:5.1.2"
+    "@vitest/utils": "npm:5.1.2"
+    magic-string: "npm:^1.4.5"
+    pngjs: "npm:^7.0.0"
+    sirv: "npm:^3.0.2"
+    tinyrainbow: "npm:^3.2.0"
+    ws: "npm:^8.23.0"
+  peerDependencies:
+    vitest: 5.1.2
+  checksum: 10/df35e0170fb2953abd9aa94990870623f55501a5403c44ce803d7a9de3a76759fb7728f3d68f4a151a87b31ecf695f6d02c8db352d1010e61b5bfe12100491fd
+  languageName: node
+  linkType: hard
+
 "@vitest/mocker@npm:5.1.2":
   version: 5.1.2
   resolution: "@vitest/mocker@npm:5.1.2"
