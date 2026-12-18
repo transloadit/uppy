@@ -1578,4 +1578,462 @@ describe('AwsS3', () => {
       expect(signedKeys.every((k: string) => k === persistedKey)).toBe(true)
     })
   })
+
+  describe('setOptions', () => {
+    const addSmallFile = (core: Core<any, any>, name = 'test.txt') =>
+      core.addFile({
+        source: 'test',
+        name,
+        type: 'text/plain',
+        data: new File([new Uint8Array(100)], name, { type: 'text/plain' }),
+      })
+
+    test('rebuilds client when signRequest is updated via setOptions', async () => {
+      const uploadedTo: string[] = []
+      network.use(
+        http.put('https://bucket-a.example.com/:key', ({ request }) => {
+          uploadedTo.push(new URL(request.url).host)
+          return new HttpResponse('', {
+            status: 200,
+            headers: { ETag: '"etag-a"' },
+          })
+        }),
+        http.put('https://bucket-b.example.com/:key', ({ request }) => {
+          uploadedTo.push(new URL(request.url).host)
+          return new HttpResponse('', {
+            status: 200,
+            headers: { ETag: '"etag-b"' },
+          })
+        }),
+      )
+
+      const signA = vi.fn((req: { key: string }) => ({
+        url: `https://bucket-a.example.com/${req.key}`,
+      }))
+      const signB = vi.fn((req: { key: string }) => ({
+        url: `https://bucket-b.example.com/${req.key}`,
+      }))
+
+      using core = new Core().use(AwsS3, {
+        signRequest: signA,
+        shouldUseMultipart: false,
+      })
+
+      core.getPlugin<AwsS3<any, any>>('AwsS3')!.setOptions({
+        signRequest: signB,
+      })
+
+      addSmallFile(core)
+      await core.upload()
+
+      expect(signA).not.toHaveBeenCalled()
+      expect(signB).toHaveBeenCalledTimes(1)
+      expect(uploadedTo).toEqual(['bucket-b.example.com'])
+    })
+
+    test('rebuilds client and clears cached credentials when getCredentials, s3Endpoint, or region change', async () => {
+      const requestedUrls: string[] = []
+      network.use(
+        http.put(
+          'https://bucket-a.s3.us-east-1.amazonaws.com/:key',
+          ({ request }) => {
+            requestedUrls.push(request.url)
+            return new HttpResponse('', {
+              status: 200,
+              headers: { ETag: '"etag-a"' },
+            })
+          },
+        ),
+        http.put(
+          'https://bucket-b.s3.eu-west-1.amazonaws.com/:key',
+          ({ request }) => {
+            requestedUrls.push(request.url)
+            return new HttpResponse('', {
+              status: 200,
+              headers: { ETag: '"etag-b"' },
+            })
+          },
+        ),
+      )
+
+      const getCredsA = vi.fn(() => ({
+        credentials: {
+          accessKeyId: 'AKIA-A',
+          secretAccessKey: 'secret-a',
+          sessionToken: 'token-a',
+        },
+        region: 'us-east-1',
+      }))
+      const getCredsB = vi.fn(() => ({
+        credentials: {
+          accessKeyId: 'AKIA-B',
+          secretAccessKey: 'secret-b',
+          sessionToken: 'token-b',
+        },
+        region: 'eu-west-1',
+      }))
+
+      using core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://bucket-a.s3.us-east-1.amazonaws.com',
+        getCredentials: getCredsA,
+        shouldUseMultipart: false,
+      })
+
+      // First upload caches credentials from getCredsA
+      addSmallFile(core, 'a.txt')
+      await core.upload()
+      expect(getCredsA).toHaveBeenCalledTimes(1)
+
+      // Non-signing option change must not clear cached credentials
+      core.getPlugin<AwsS3<any, any>>('AwsS3')!.setOptions({
+        shouldUseMultipart: false,
+      })
+      addSmallFile(core, 'a2.txt')
+      await core.upload()
+      expect(getCredsA).toHaveBeenCalledTimes(1)
+
+      // Re-passing identical signing options must not clear cached credentials
+      core.getPlugin<AwsS3<any, any>>('AwsS3')!.setOptions({
+        s3Endpoint: 'https://bucket-a.s3.us-east-1.amazonaws.com',
+        getCredentials: getCredsA,
+      })
+      addSmallFile(core, 'a3.txt')
+      await core.upload()
+      expect(getCredsA).toHaveBeenCalledTimes(1)
+
+      // Updating s3Endpoint alone rebuilds client and uses new endpoint
+      core.getPlugin<AwsS3<any, any>>('AwsS3')!.setOptions({
+        s3Endpoint: 'https://bucket-b.s3.eu-west-1.amazonaws.com',
+      })
+      addSmallFile(core, 'b1.txt')
+      await core.upload()
+      expect(getCredsA).toHaveBeenCalledTimes(2)
+      expect(requestedUrls[3]).toContain(
+        'https://bucket-b.s3.eu-west-1.amazonaws.com/',
+      )
+
+      // Updating region alone rebuilds client (fallback when credentials omit region)
+      const getCredsNoRegion = vi.fn(() => ({
+        credentials: {
+          accessKeyId: 'AKIA-R',
+          secretAccessKey: 'secret-r',
+          sessionToken: 'token-r',
+        },
+        region: '',
+      }))
+      core.getPlugin<AwsS3<any, any>>('AwsS3')!.setOptions({
+        getCredentials: getCredsNoRegion,
+        region: 'ap-south-1',
+      })
+      addSmallFile(core, 'r1.txt')
+      await core.upload()
+      expect(
+        new URL(requestedUrls[4]).searchParams.get('X-Amz-Credential'),
+      ).toContain('/ap-south-1/s3/aws4_request')
+
+      core.getPlugin<AwsS3<any, any>>('AwsS3')!.setOptions({
+        region: 'eu-central-1',
+      })
+      addSmallFile(core, 'r2.txt')
+      await core.upload()
+      expect(getCredsNoRegion).toHaveBeenCalledTimes(2)
+      expect(
+        new URL(requestedUrls[5]).searchParams.get('X-Amz-Credential'),
+      ).toContain('/eu-central-1/s3/aws4_request')
+
+      // Updating getCredentials switches credentials
+      core.getPlugin<AwsS3<any, any>>('AwsS3')!.setOptions({
+        getCredentials: getCredsB,
+      })
+      addSmallFile(core, 'b2.txt')
+      await core.upload()
+
+      expect(getCredsB).toHaveBeenCalledTimes(1)
+      expect(requestedUrls[6]).toContain('AKIA-B')
+    })
+
+    test('strips stale s3Endpoint and region when switching from getCredentials to signRequest', () => {
+      const signRequest = vi.fn((req: { key: string }) => ({
+        url: `https://direct.example.com/${req.key}`,
+      }))
+      const getCredentials = vi.fn(() => ({
+        credentials: {
+          accessKeyId: 'AKIA-A',
+          secretAccessKey: 'secret-a',
+          sessionToken: 'token-a',
+        },
+        region: 'us-east-1',
+      }))
+
+      using core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://bucket-a.s3.us-east-1.amazonaws.com',
+        region: 'us-east-1',
+        getCredentials,
+        shouldUseMultipart: false,
+      })
+      const plugin = core.getPlugin<AwsS3<any, any>>('AwsS3')!
+
+      // Switch to signRequest — must drop stale s3Endpoint & region
+      plugin.setOptions({ signRequest })
+      expect('s3Endpoint' in plugin.opts).toBe(false)
+      expect('region' in plugin.opts).toBe(false)
+
+      // Switching back to getCredentials without s3Endpoint must throw
+      expect(() => plugin.setOptions({ getCredentials } as any)).toThrow(
+        's3Endpoint must be a string',
+      )
+      expect(plugin.opts).toMatchObject({ signRequest })
+    })
+
+    test('ignores undefined values for inactive signing keys without throwing or evicting credentials', async () => {
+      network.use(
+        http.put(
+          'https://bucket-u.s3.us-east-1.amazonaws.com/:key',
+          () =>
+            new HttpResponse('', {
+              status: 200,
+              headers: { ETag: '"etag-u"' },
+            }),
+        ),
+        http.put(
+          'https://direct-u.example.com/:key',
+          () =>
+            new HttpResponse('', {
+              status: 200,
+              headers: { ETag: '"etag-d"' },
+            }),
+        ),
+      )
+
+      const signRequest = vi.fn((req: { key: string }) => ({
+        url: `https://direct-u.example.com/${req.key}`,
+      }))
+      using signCore = new Core().use(AwsS3, {
+        signRequest,
+        shouldUseMultipart: false,
+      })
+      const signPlugin = signCore.getPlugin<AwsS3<any, any>>('AwsS3')!
+
+      // Inactive mode keys passed as undefined (common React/Vue prop pattern)
+      signPlugin.setOptions({
+        companionEndpoint: undefined,
+        getCredentials: undefined,
+        s3Endpoint: undefined,
+        region: undefined,
+        shouldUseMultipart: false,
+      } as any)
+      addSmallFile(signCore, 'ok.txt')
+      await signCore.upload()
+      expect(signRequest).toHaveBeenCalledTimes(1)
+
+      // Explicitly clearing the active signRequest throws without mutating opts
+      expect(() =>
+        signPlugin.setOptions({ signRequest: undefined } as any),
+      ).toThrow(TypeError)
+      expect((signPlugin.opts as any).signRequest).toBe(signRequest)
+
+      // In getCredentials mode, inactive signRequest: undefined preserves cached credentials
+      const getCredentials = vi.fn(() => ({
+        credentials: {
+          accessKeyId: 'AKIA-U',
+          secretAccessKey: 'secret-u',
+          sessionToken: 'token-u',
+        },
+        region: 'us-east-1',
+      }))
+      using credCore = new Core().use(AwsS3, {
+        s3Endpoint: 'https://bucket-u.s3.us-east-1.amazonaws.com',
+        getCredentials,
+        shouldUseMultipart: false,
+      })
+      addSmallFile(credCore, 'c1.txt')
+      await credCore.upload()
+      expect(getCredentials).toHaveBeenCalledTimes(1)
+
+      credCore.getPlugin<AwsS3<any, any>>('AwsS3')!.setOptions({
+        signRequest: undefined,
+        companionEndpoint: undefined,
+      } as any)
+      addSmallFile(credCore, 'c2.txt')
+      await credCore.upload()
+      expect(getCredentials).toHaveBeenCalledTimes(1)
+    })
+
+    test('in-flight upload finishes with original client while next upload uses updated signer', async () => {
+      let releaseFirst!: () => void
+      const firstStarted = new Promise<void>((resolve) => {
+        releaseFirst = resolve
+      })
+      let finishFirst!: () => void
+      const firstHold = new Promise<void>((resolve) => {
+        finishFirst = resolve
+      })
+
+      network.use(
+        http.put('https://first.example.com/:key', async () => {
+          releaseFirst()
+          await firstHold
+          return new HttpResponse('', {
+            status: 200,
+            headers: { ETag: '"etag-1"' },
+          })
+        }),
+        http.put('https://second.example.com/:key', () => {
+          return new HttpResponse('', {
+            status: 200,
+            headers: { ETag: '"etag-2"' },
+          })
+        }),
+      )
+
+      const signFirst = vi.fn((req: { key: string }) => ({
+        url: `https://first.example.com/${req.key}`,
+      }))
+      const signSecond = vi.fn((req: { key: string }) => ({
+        url: `https://second.example.com/${req.key}`,
+      }))
+
+      using core = new Core().use(AwsS3, {
+        signRequest: signFirst,
+        shouldUseMultipart: false,
+      })
+      addSmallFile(core, 'first.txt')
+      const firstUpload = core.upload()
+      await firstStarted
+
+      // Swap signer while first upload is in flight
+      core.getPlugin<AwsS3<any, any>>('AwsS3')!.setOptions({
+        signRequest: signSecond,
+      })
+      finishFirst()
+      await firstUpload
+
+      addSmallFile(core, 'second.txt')
+      await core.upload()
+
+      expect(signFirst).toHaveBeenCalledTimes(1)
+      expect(signSecond).toHaveBeenCalledTimes(1)
+    })
+
+    test('switches cleanly between companionEndpoint and signRequest modes', async () => {
+      const companionHosts: string[] = []
+      const directKeys: string[] = []
+
+      network.use(
+        http.get('https://companion-a.example.com/s3/params', ({ request }) => {
+          companionHosts.push(new URL(request.url).host)
+          return HttpResponse.json({
+            url: 'https://s3-post.example.com/',
+            fields: { key: 'from-companion-a' },
+          })
+        }),
+        http.get('https://companion-b.example.com/s3/params', ({ request }) => {
+          companionHosts.push(new URL(request.url).host)
+          return HttpResponse.json({
+            url: 'https://s3-post.example.com/',
+            fields: { key: 'from-companion-b' },
+          })
+        }),
+        http.post('https://s3-post.example.com/', () => {
+          return new HttpResponse('', {
+            status: 204,
+            headers: {
+              Location: 'https://s3-post.example.com/uploaded',
+            },
+          })
+        }),
+        http.put('https://direct.example.com/:key', () => {
+          return new HttpResponse('', {
+            status: 200,
+            headers: { ETag: '"etag-direct"' },
+          })
+        }),
+      )
+
+      using core = new Core().use(AwsS3, {
+        companionEndpoint: 'https://companion-a.example.com',
+        generateObjectKey: (file) => `custom-${file.name}`,
+        shouldUseMultipart: false,
+      })
+
+      const plugin = core.getPlugin<AwsS3<any, any>>('AwsS3')!
+
+      // Update companionEndpoint within companion mode
+      plugin.setOptions({
+        companionEndpoint: 'https://companion-b.example.com',
+      })
+      addSmallFile(core, 'one.txt')
+      await core.upload()
+      expect(companionHosts).toEqual(['companion-b.example.com'])
+
+      // Switch from companionEndpoint mode to signRequest mode
+      const signRequest = vi.fn((req: { key: string }) => {
+        directKeys.push(req.key)
+        return { url: `https://direct.example.com/${req.key}` }
+      })
+      plugin.setOptions({ signRequest })
+      addSmallFile(core, 'two.txt')
+      await core.upload()
+
+      expect(signRequest).toHaveBeenCalledTimes(1)
+      // Leaving companionEndpoint mode restores generateObjectKey behavior
+      expect(directKeys).toEqual(['custom-two.txt'])
+    })
+
+    test('rejects invalid or conflicting signing options without corrupting existing client', async () => {
+      const signA = vi.fn((req: { key: string }) => ({
+        url: `https://bucket-ok.example.com/${req.key}`,
+      }))
+      network.use(
+        http.put('https://bucket-ok.example.com/:key', () => {
+          return new HttpResponse('', {
+            status: 200,
+            headers: { ETag: '"etag-ok"' },
+          })
+        }),
+      )
+
+      using core = new Core().use(AwsS3, {
+        signRequest: signA,
+        shouldUseMultipart: false,
+      })
+      const plugin = core.getPlugin<AwsS3<any, any>>('AwsS3')!
+
+      // Mutually exclusive signing modes in one call
+      expect(() =>
+        plugin.setOptions({
+          signRequest: signA,
+          companionEndpoint: 'https://companion.example.com',
+        } as any),
+      ).toThrow(TypeError)
+
+      // Switching to getCredentials without s3Endpoint
+      expect(() =>
+        plugin.setOptions({
+          getCredentials: () => ({
+            credentials: {
+              accessKeyId: 'a',
+              secretAccessKey: 'b',
+              sessionToken: 'c',
+            },
+            region: 'us-east-1',
+          }),
+        } as any),
+      ).toThrow(TypeError)
+
+      // Invalid type for signRequest
+      expect(() =>
+        plugin.setOptions({ signRequest: 'not-a-fn' } as any),
+      ).toThrow(TypeError)
+
+      // plugin.opts and original client remain intact after failed setOptions calls
+      expect((plugin.opts as any).signRequest).toBe(signA)
+      expect('companionEndpoint' in plugin.opts).toBe(false)
+      expect('getCredentials' in plugin.opts).toBe(false)
+
+      addSmallFile(core)
+      await core.upload()
+      expect(signA).toHaveBeenCalledTimes(1)
+    })
+  })
 })
