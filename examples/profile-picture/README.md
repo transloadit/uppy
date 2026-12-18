@@ -1,9 +1,9 @@
 # Profile picture
 
 A Vite + React app with a profile photo that can be added, changed and removed.
-It uses the `@uppy/react` hooks and the
-[`singleFile`](https://uppy.io/docs/uppy/#singlefile) option, so that picking a
-new photo takes the place of the current one. Photos upload with
+It uses the `@uppy/react` hooks and a file limit of one with
+[`whenFull: 'replace'`](https://uppy.io/docs/uppy/#replacing-files), so that
+picking a new photo takes the place of the current one. Photos upload with
 `@uppy/xhr-upload`.
 
 The Uppy setup is in [`src/App.tsx`](src/App.tsx) and the photo control in

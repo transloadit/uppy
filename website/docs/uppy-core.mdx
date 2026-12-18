@@ -281,6 +281,7 @@ Conditions for restricting an upload (`Object`, default: `{}`).
 | `minFileSize`        | `number`        | minimum file size in bytes for each individual file                                                                              |
 | `maxTotalFileSize`   | `number`        | maximum file size in bytes for all the files that can be selected for upload                                                     |
 | `maxNumberOfFiles`   | `number`        | total number of files that can be selected                                                                                       |
+| `whenFull`           | `string`        | `'reject'` (default) refuses files over `maxNumberOfFiles`, `'replace'` replaces the oldest: see [below](#replacing-files)       |
 | `minNumberOfFiles`   | `number`        | minimum number of files that must be selected before the upload                                                                  |
 | `allowedFileTypes`   | `Array`         | wildcards `image/*`, or exact mime types `image/jpeg`, or file extensions `.jpg`: `['image/*', '.jpg', '.jpeg', '.png', '.gif']` |
 | `requiredMetaFields` | `Array<string>` | make keys from the `meta` object in every file required before uploading                                                         |
@@ -294,6 +295,53 @@ When `null` or another number is provided, they will be able to select several
 files.
 
 :::
+
+<i id="replacing-files" />
+
+##### Replacing files instead of refusing them
+
+With `whenFull: 'replace'`, a file added when Uppy holds `maxNumberOfFiles`
+files takes the place of the oldest one. With `maxNumberOfFiles: 1`, Uppy holds
+one file at a time: what an avatar, a profile picture, a logo or a cover image
+field needs.
+
+```js
+import Uppy from '@uppy/core'
+import XHRUpload from '@uppy/xhr-upload'
+
+const uppy = new Uppy({
+  autoProceed: true,
+  restrictions: {
+    maxNumberOfFiles: 1,
+    whenFull: 'replace',
+    allowedFileTypes: ['image/*'],
+    maxFileSize: 5 * 1024 * 1024,
+  },
+}).use(XHRUpload, { endpoint: '/api/avatar' })
+```
+
+- Uppy checks the new file against the restrictions first (file type, file size
+  and total size), so a file that is refused leaves the current files in place.
+- The replaced files are removed in the same state update that adds the new
+  files, the way [`removeFile()`](#removefilefileid) removes them:
+  [`file-removed`](#file-removed) fires before [`file-added`](#file-added), and
+  an upload still in progress for them is cancelled.
+- Adding more files at once than `maxNumberOfFiles` replaces nothing: they are
+  refused.
+- Picking a file that is already there is a duplicate, as with
+  `whenFull: 'reject'`.
+- A file in an upload that can’t cancel single files (for example
+  [`@uppy/xhr-upload`](/docs/xhr-upload) with
+  [`bundle: true`](/docs/xhr-upload#bundle), or
+  [`@uppy/transloadit`](/docs/transloadit)) is not replaced while that upload
+  runs: the new file is refused.
+- Don’t delete a replaced file from your server in a `file-removed` listener:
+  the new file may still fail to upload. Let your endpoint swap the stored file
+  once the new upload has succeeded.
+
+The [Dashboard](/docs/dashboard) keeps its “Add more” button available, and the
+headless hooks need no extra setup: every way of adding a file goes through the
+same check.
 
 :::note
 
@@ -755,6 +803,8 @@ the main reason to use this method for batch adds:
 - Restriction failures (file too big, wrong type, too many files, etc.) emit
   `restriction-failed` for each failing file and surface an info message: **they
   do not throw**, and valid files in the same batch are still added.
+  `restriction-failed` fires after the state is updated and after
+  `files-added`, so a listener sees the files that were added.
 - Any non-restriction error (for example, an exception thrown from
   `onBeforeFileAdded`) is aggregated into an `AggregateError` (available on the
   thrown error’s `.errors` property) and thrown **before state is updated**.
@@ -775,6 +825,17 @@ that upload.
 
 ```js
 uppy.removeFile('uppyteamkongjpg1501851828779')
+```
+
+#### `canAddFiles()`
+
+Whether a file can be added now: new uploads are allowed, and the file limit
+([`restrictions.maxNumberOfFiles`](#restrictions)) is not reached, or a new file
+would replace one ([`whenFull: 'replace'`](#replacing-files)). Use it to show or
+hide a button that adds files.
+
+```js
+addButton.hidden = !uppy.canAddFiles()
 ```
 
 #### `clear()`

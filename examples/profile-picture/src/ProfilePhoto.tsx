@@ -13,7 +13,7 @@ const button =
 export function ProfilePhoto() {
   const { uppy } = useUppyContext()
 
-  // With `singleFile`, Uppy holds one file at most: the current photo.
+  // With a limit of one file, Uppy holds the current photo, if any.
   const file = useUppyState(uppy, (state) => Object.values(state.files)[0])
   const src = usePreview(file?.data)
 

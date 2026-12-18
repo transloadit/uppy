@@ -9,11 +9,12 @@ import { ProfilePhoto } from './ProfilePhoto'
 
 function createUppy() {
   return new Uppy({
-    // One photo at a time: a newly picked one takes the place of the current
-    // one, but only once it has passed the restrictions below.
-    singleFile: true,
     autoProceed: true,
     restrictions: {
+      // One photo at a time: a newly picked one takes the place of the current
+      // one, but only once it has passed the other restrictions below.
+      maxNumberOfFiles: 1,
+      whenFull: 'replace',
       allowedFileTypes: ['image/*'],
       maxFileSize: 5 * 1024 * 1024,
     },

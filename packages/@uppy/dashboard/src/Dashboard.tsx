@@ -952,26 +952,45 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
     }
   }
 
-  #generateLargeThumbnailIfSingleFile = () => {
-    if (this.opts.disableThumbnailGenerator) {
+  /** The file shown large, and its data, when there is only one file. */
+  #largeThumbnailFor: { id: string; data: unknown } | null = null
+
+  // A single file is shown large, so it gets a large thumbnail. This follows
+  // the state rather than events, so a file replacing another one in a single
+  // update asks for one thumbnail, not one per event.
+  #generateLargeThumbnailIfSingleFile = (
+    prevState: State<M, B>,
+    nextState: State<M, B>,
+  ) => {
+    if (prevState.files === nextState.files) return
+
+    const files = Object.values(nextState.files)
+    if (files.length !== 1) {
+      this.#largeThumbnailFor = null
       return
     }
+    const [file] = files
+    if (
+      this.#largeThumbnailFor?.id === file.id &&
+      this.#largeThumbnailFor.data === file.data
+    ) {
+      return
+    }
+    this.#largeThumbnailFor = { id: file.id, data: file.data }
+
+    if (this.opts.disableThumbnailGenerator) return
 
     const LARGE_THUMBNAIL = 600
-    const files = this.uppy.getFiles()
-
-    if (files.length === 1) {
-      const thumbnailGenerator = this.uppy.getPlugin(
-        `${this.id}:ThumbnailGenerator`,
-      ) as ThumbnailGenerator<M, B> | undefined
-      thumbnailGenerator?.setOptions({ thumbnailWidth: LARGE_THUMBNAIL })
-      const fileForThumbnail = { ...files[0], preview: undefined }
-      thumbnailGenerator?.requestThumbnail(fileForThumbnail).then(() => {
-        thumbnailGenerator?.setOptions({
-          thumbnailWidth: this.opts.thumbnailWidth,
-        })
+    const thumbnailGenerator = this.uppy.getPlugin(
+      `${this.id}:ThumbnailGenerator`,
+    ) as ThumbnailGenerator<M, B> | undefined
+    thumbnailGenerator?.setOptions({ thumbnailWidth: LARGE_THUMBNAIL })
+    const fileForThumbnail = { ...file, preview: undefined }
+    thumbnailGenerator?.requestThumbnail(fileForThumbnail).then(() => {
+      thumbnailGenerator?.setOptions({
+        thumbnailWidth: this.opts.thumbnailWidth,
       })
-    }
+    })
   }
 
   #openFileEditorWhenFilesAdded = (files: UppyFile<M, B>[]) => {
@@ -1013,8 +1032,7 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
     this.uppy.on('dashboard:modal-closed', this.hideAllPanels)
     this.uppy.on('complete', this.handleComplete)
 
-    this.uppy.on('files-added', this.#generateLargeThumbnailIfSingleFile)
-    this.uppy.on('file-removed', this.#generateLargeThumbnailIfSingleFile)
+    this.uppy.on('state-update', this.#generateLargeThumbnailIfSingleFile)
 
     // ___Why fire on capture?
     //    Because this.ifFocusedOnUppyRecently needs to change before onUpdate() fires.
@@ -1049,8 +1067,7 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
     this.uppy.off('dashboard:modal-closed', this.hideAllPanels)
     this.uppy.off('complete', this.handleComplete)
 
-    this.uppy.off('files-added', this.#generateLargeThumbnailIfSingleFile)
-    this.uppy.off('file-removed', this.#generateLargeThumbnailIfSingleFile)
+    this.uppy.off('state-update', this.#generateLargeThumbnailIfSingleFile)
 
     document.removeEventListener(
       'focus',
@@ -1222,6 +1239,7 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
       totalFileCount: Object.keys(files).length,
       totalProgress: state.totalProgress,
       allowNewUpload,
+      canAddFiles: this.uppy.canAddFiles(),
       acquirers,
       theme,
       disabled: this.opts.disabled,
