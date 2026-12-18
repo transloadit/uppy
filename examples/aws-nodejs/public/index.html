@@ -99,13 +99,7 @@
               const response = await fetch('/s3/presign', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  method: request.method,
-                  key: request.key,
-                  uploadId: request.uploadId,
-                  partNumber: request.partNumber,
-                  contentType: request.contentType,
-                }),
+                body: JSON.stringify(request),
               })
               if (!response.ok) throw new Error('Failed to get presigned URL')
               return response.json()
