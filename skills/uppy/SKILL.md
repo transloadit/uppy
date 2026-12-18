@@ -156,14 +156,17 @@ Available items (replace `s3-uploader` in the URL). All three install
 `@uppy/core`, `@uppy/react`, `lucide-react`, and the `shadcn/ui` `Button` and
 `Progress` components; the uploader blocks also install their uploader plugin:
 
-- `dropzone`: `UppyDropzone` — drop area, file list, per-file progress, retry,
-  cancel, clear, and pause/resume when supported by the uploader; pass your own
-  `Uppy` instance.
-- `s3-uploader`: `S3Uploader` + `UppyDropzone` (`@uppy/aws-s3`) — direct S3/R2
-  single-part and multipart uploads via a configurable server signing route
-  (`signEndpoint`, `/api/s3/sign` by default).
-- `tus-uploader`: `TusUploader` + `UppyDropzone` (`@uppy/tus`) — resumable
-  uploads against a tus `endpoint`.
+- `dropzone`: `UppyDropzone` (`@/components/uppy-dropzone`) — drop area, file
+  list, per-file progress, retry, cancel, clear, and pause/resume when supported
+  by the uploader; pass your own `Uppy` instance.
+- `s3-uploader`: `S3Uploader` (`@/components/s3-uploader`) + `UppyDropzone`
+  (`@uppy/aws-s3`) — direct S3/R2 single-part and multipart uploads via a
+  configurable server signing route (`signEndpoint`, `/api/s3/sign` by default).
+  The CLI does not install the signing route: create `POST /api/s3/sign`
+  implementing the `signRequest` contract below and configure bucket CORS.
+- `tus-uploader`: `TusUploader` (`@/components/tus-uploader`) + `UppyDropzone`
+  (`@uppy/tus`) — resumable uploads against a required tus `endpoint` (changing
+  `endpoint` recreates the Uppy instance and drops queued files).
 
 ## `@uppy/aws-s3` in Uppy 6
 
@@ -249,13 +252,14 @@ uppy.use(Transloadit, {
   recreated. Move creation into `useEffect` (with `instance.destroy()` in its
   cleanup) or into a persistent provider.
 - S3 or R2 rejects the presigned `PUT` (`400`, `403`, or
-  `SignatureDoesNotMatch`): check the bucket CORS rule, verify returned
-  `headers` match exactly what the URL was signed with, and confirm the
-  presigned URL has not expired.
-- Multipart fails at the first part with `NoSuchUpload`: check whether your
-  server changed the object key or returned an invalid upload ID. Return the new
-  `key` from the request that creates the upload and sign later requests for the
-  key they arrive with.
+  `SignatureDoesNotMatch`): check the region (R2 expects `auto`), `s3:PutObject`
+  permissions, that returned `headers` match what the URL was signed with, and
+  that the presigned URL has not expired. A bucket CORS failure shows up as a
+  network error (`S3NetworkError`) instead.
+- Multipart fails at the first part with `NoSuchUpload`: your server changed the
+  object key on a request that carries an `uploadId`, or signed it for a
+  different bucket. Return the new `key` only from the request that creates the
+  upload, and sign later requests for the key they arrive with.
 - Companion CORS or OAuth popup never resolves: confirm `corsOrigins` includes
   your app origin and that Companion is version 7 or later.
 
@@ -270,4 +274,5 @@ uppy.use(Transloadit, {
 - [`@uppy/aws-s3`](https://uppy.io/docs/aws-s3.md)
 - [`@uppy/tus`](https://uppy.io/docs/tus.md)
 - [Uppy with Transloadit](https://uppy.io/docs/guides/uppy-transloadit.md)
+- [Troubleshooting uploads](https://uppy.io/docs/guides/troubleshooting-uploads.md)
 - [Migration guides](https://uppy.io/docs/guides/migration-guides.md)
