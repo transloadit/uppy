@@ -368,9 +368,11 @@ export default class Transloadit<
       filename: file.name,
       fieldname: 'file',
     }
-    // Add Assembly-specific Tus endpoint.
+    // Add Assembly-specific Tus endpoint and drop any stale uploadUrl from a
+    // previous Assembly so retries upload to the new one.
+    const { uploadUrl: _, ...restTus } = file.tus ?? {}
     const tus = {
-      ...file.tus,
+      ...restTus,
       endpoint: tusEndpoint,
       // Include X-Request-ID headers for better debugging.
       addRequestId: true,
@@ -616,13 +618,15 @@ export default class Transloadit<
     const files = this.uppy.getFiles()
     for (let i = 0; i < files.length; i++) {
       const file = files[i]
-      // Completed file upload.
-      if (file.uploadURL === uploadedFile.tus_upload_url) {
-        return file
-      }
-      // In-progress file upload.
-      if (file.tus && file.tus.uploadUrl === uploadedFile.tus_upload_url) {
-        return file
+      if (uploadedFile.tus_upload_url) {
+        // Completed file upload.
+        if (file.uploadURL === uploadedFile.tus_upload_url) {
+          return file
+        }
+        // In-progress file upload.
+        if (file.tus && file.tus.uploadUrl === uploadedFile.tus_upload_url) {
+          return file
+        }
       }
       if (!uploadedFile.is_tus_file) {
         // Fingers-crossed check for non-tus uploads, eg imported from S3.

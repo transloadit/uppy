@@ -783,4 +783,328 @@ describe('Transloadit', () => {
       uppy.cancelAll()
     },
   )
+
+  it('clears stale tus uploadUrl when retrying into a new Assembly (#7047)', async () => {
+    using _connect = vi
+      .spyOn(Assembly.prototype, 'connect')
+      .mockImplementation(() => {})
+
+    let assemblyCount = 0
+    const requests = []
+
+    network.use(
+      http.post('https://api2.transloadit.com/assemblies', () => {
+        assemblyCount += 1
+        const id = `assembly-${assemblyCount}`
+        return HttpResponse.json({
+          ok: 'ASSEMBLY_UPLOADING',
+          assembly_id: id,
+          assembly_url: `http://api2.transloadit.com/assemblies/${id}`,
+          assembly_ssl_url: `https://api2.transloadit.com/assemblies/${id}`,
+          websocket_url: 'ws://localhost:8080',
+          tus_url: `http://tus-${assemblyCount}.example/resumable/files/`,
+        })
+      }),
+      http.post('http://tus-1.example/resumable/files/', () => {
+        requests.push('POST tus-1')
+        return new HttpResponse(null, {
+          status: 201,
+          headers: {
+            Location: 'http://tus-1.example/resumable/files/upload-1',
+            'Upload-Offset': '0',
+            'Tus-Resumable': '1.0.0',
+          },
+        })
+      }),
+      http.head('http://tus-1.example/resumable/files/upload-1', () => {
+        requests.push('HEAD tus-1/upload-1')
+        return new HttpResponse(null, {
+          status: 200,
+          headers: {
+            'Upload-Offset': '0',
+            'Upload-Length': '5',
+            'Tus-Resumable': '1.0.0',
+          },
+        })
+      }),
+      http.patch('http://tus-1.example/resumable/files/upload-1', () => {
+        requests.push('PATCH tus-1/upload-1')
+        // 400 fails immediately without tus-js-client internal retries
+        return new HttpResponse('bad request', { status: 400 })
+      }),
+      http.post('http://tus-2.example/resumable/files/', () => {
+        requests.push('POST tus-2')
+        return new HttpResponse(null, {
+          status: 201,
+          headers: {
+            Location: 'http://tus-2.example/resumable/files/upload-2',
+            'Upload-Offset': '0',
+            'Tus-Resumable': '1.0.0',
+          },
+        })
+      }),
+      http.patch(
+        'http://tus-2.example/resumable/files/upload-2',
+        async ({ request }) => {
+          requests.push('PATCH tus-2/upload-2')
+          const body = await request.arrayBuffer()
+          return new HttpResponse(null, {
+            status: 204,
+            headers: {
+              'Upload-Offset': String(body.byteLength),
+              'Tus-Resumable': '1.0.0',
+            },
+          })
+        },
+      ),
+    )
+
+    using uppy = new Core()
+    uppy.use(Transloadit, {
+      waitForEncoding: false,
+      waitForMetadata: false,
+      retryDelays: [],
+      assemblyOptions: {
+        params: { auth: { key: 'test-key' }, template_id: 'test-template' },
+      },
+    })
+
+    const fileId = uppy.addFile({
+      source: 'test',
+      name: 'photo.jpg',
+      data: new File([new Uint8Array([1, 2, 3, 4, 5])], 'photo.jpg', {
+        type: 'image/jpeg',
+      }),
+    })
+
+    // First attempt creates upload-1 on Assembly 1 and fails on PATCH
+    const firstResult = await uppy.upload()
+    expect(firstResult?.failed).toHaveLength(1)
+    expect(uppy.getFile(fileId).tus?.uploadUrl).toBe(
+      'http://tus-1.example/resumable/files/upload-1',
+    )
+
+    // Retry creates Assembly 2 and must start a fresh tus upload at tus-2
+    const retryResult = await uppy.retryAll()
+    expect(retryResult?.successful).toHaveLength(1)
+    expect(retryResult?.failed).toHaveLength(0)
+    expect(requests).toEqual([
+      'POST tus-1',
+      'PATCH tus-1/upload-1',
+      'POST tus-2',
+      'PATCH tus-2/upload-2',
+    ])
+    expect(uppy.getFile(fileId).tus?.uploadUrl).toBe(
+      'http://tus-2.example/resumable/files/upload-2',
+    )
+  })
+
+  it('preserves tus uploadUrl when restoring an existing Assembly via Golden Retriever', async () => {
+    using _connect = vi
+      .spyOn(Assembly.prototype, 'connect')
+      .mockImplementation(() => {})
+    using _update = vi
+      .spyOn(Assembly.prototype, 'update')
+      .mockImplementation(() => Promise.resolve())
+
+    const requests = []
+    network.use(
+      http.head('http://tus-restored.example/resumable/files/saved-1', () => {
+        requests.push('HEAD tus-restored/saved-1')
+        return new HttpResponse(null, {
+          status: 200,
+          headers: {
+            'Upload-Offset': '2',
+            'Upload-Length': '5',
+            'Tus-Resumable': '1.0.0',
+          },
+        })
+      }),
+      http.patch(
+        'http://tus-restored.example/resumable/files/saved-1',
+        async ({ request }) => {
+          requests.push('PATCH tus-restored/saved-1')
+          const body = await request.arrayBuffer()
+          return new HttpResponse(null, {
+            status: 204,
+            headers: {
+              'Upload-Offset': String(2 + body.byteLength),
+              'Tus-Resumable': '1.0.0',
+            },
+          })
+        },
+      ),
+    )
+
+    using uppy = new Core()
+    uppy.use(Transloadit, {
+      waitForEncoding: false,
+      waitForMetadata: false,
+      retryDelays: [],
+      assemblyOptions: {
+        params: { auth: { key: 'test-key' }, template_id: 'test-template' },
+      },
+    })
+
+    const fileId = uppy.addFile({
+      source: 'test',
+      name: 'photo.jpg',
+      data: new File([new Uint8Array([1, 2, 3, 4, 5])], 'photo.jpg', {
+        type: 'image/jpeg',
+      }),
+    })
+    uppy.setFileState(fileId, {
+      tus: {
+        endpoint: 'http://tus-restored.example/resumable/files/',
+        uploadUrl: 'http://tus-restored.example/resumable/files/saved-1',
+      },
+    })
+
+    // Simulate Golden Retriever restoring the previous Assembly
+    uppy.emit('restored', {
+      Transloadit: {
+        assemblyResponse: {
+          ok: 'ASSEMBLY_UPLOADING',
+          assembly_id: 'restored-assembly',
+          assembly_url:
+            'http://api2.transloadit.com/assemblies/restored-assembly',
+          assembly_ssl_url:
+            'https://api2.transloadit.com/assemblies/restored-assembly',
+          websocket_url: 'ws://localhost:8080',
+          tus_url: 'http://tus-restored.example/resumable/files/',
+        },
+      },
+    })
+
+    const result = await uppy.upload()
+    expect(result?.successful).toHaveLength(1)
+    expect(requests).toEqual([
+      'HEAD tus-restored/saved-1',
+      'PATCH tus-restored/saved-1',
+    ])
+  })
+
+  it('does not false-match non-tus Assembly uploads with null tus_upload_url', async () => {
+    using _connect = vi
+      .spyOn(Assembly.prototype, 'connect')
+      .mockImplementation(() => {})
+
+    let releaseTus
+    const tusHold = new Promise((resolve) => {
+      releaseTus = resolve
+    })
+    network.use(
+      http.post('http://tus-nontus.example/resumable/files/', async () => {
+        await tusHold
+        return new HttpResponse('stopped', { status: 400 })
+      }),
+    )
+
+    using uppy = new Core()
+    uppy.use(Transloadit, {
+      waitForEncoding: false,
+      waitForMetadata: false,
+      retryDelays: [],
+      assemblyOptions: {
+        params: { auth: { key: 'test-key' }, template_id: 'test-template' },
+      },
+    })
+    const plugin = uppy.getPlugin('Transloadit')
+    plugin.client.createAssembly = () =>
+      Promise.resolve({
+        ok: 'ASSEMBLY_UPLOADING',
+        assembly_id: 'a-nontus',
+        assembly_url: 'http://api2.transloadit.com/assemblies/a-nontus',
+        assembly_ssl_url: 'https://api2.transloadit.com/assemblies/a-nontus',
+        tus_url: 'http://tus-nontus.example/resumable/files/',
+      })
+    plugin.client.cancelAssembly = () => Promise.resolve()
+
+    const firstId = uppy.addFile({
+      source: 'test',
+      name: 'first.jpg',
+      data: new File([new Uint8Array(3)], 'first.jpg', { type: 'image/jpeg' }),
+    })
+    const secondId = uppy.addFile({
+      source: 'test',
+      name: 'second.jpg',
+      data: new File([new Uint8Array(5)], 'second.jpg', { type: 'image/jpeg' }),
+    })
+
+    const started = new Promise((resolve) => uppy.once('upload-start', resolve))
+    const uploadPromise = uppy.upload().catch(() => {})
+    await started
+
+    // Neither freshly attached file should carry uploadUrl
+    expect('uploadUrl' in uppy.getFile(firstId).tus).toBe(false)
+    expect('uploadUrl' in uppy.getFile(secondId).tus).toBe(false)
+
+    // Emit a non-tus upload event with tus_upload_url: null — must match second.jpg
+    plugin.assembly.emit('upload', {
+      id: 'tl-file-2',
+      name: 'second.jpg',
+      size: 5,
+      is_tus_file: false,
+      tus_upload_url: null,
+    })
+
+    expect(plugin.getPluginState().files['tl-file-2']?.id).toBe(secondId)
+    releaseTus()
+    await uploadPromise
+  })
+
+  it('clears stale tus uploadUrl on remote files when creating a new Assembly', async () => {
+    using _connect = vi
+      .spyOn(Assembly.prototype, 'connect')
+      .mockImplementation(() => {})
+
+    let capturedCompanionArgs
+    using uppy = new Core()
+    uppy.use(Transloadit, {
+      waitForEncoding: false,
+      waitForMetadata: false,
+      assemblyOptions: {
+        params: { auth: { key: 'test-key' }, template_id: 'test-template' },
+      },
+    })
+    uppy.registerRequestClient('companion', {
+      uploadRemoteFile: (_file, args) => {
+        capturedCompanionArgs = args
+        return Promise.resolve()
+      },
+    })
+    uppy.getPlugin('Transloadit').client.createAssembly = () =>
+      Promise.resolve({
+        ok: 'ASSEMBLY_UPLOADING',
+        assembly_id: 'a-remote-2',
+        assembly_url: 'http://api2.transloadit.com/assemblies/a-remote-2',
+        assembly_ssl_url: 'https://api2.transloadit.com/assemblies/a-remote-2',
+        tus_url: 'http://tus-remote-2.example/resumable/files/',
+      })
+
+    const id = uppy.addFile({
+      source: 'Dropbox',
+      name: 'remote.txt',
+      data: { size: 10 },
+      isRemote: true,
+      remote: {
+        requestClientId: 'companion',
+        companionUrl: 'https://api2.transloadit.com/companion',
+        url: 'https://api2.transloadit.com/companion/dropbox/get/x',
+      },
+    })
+    uppy.setFileState(id, {
+      tus: {
+        endpoint: 'http://tus-remote-1.example/resumable/files/',
+        uploadUrl: 'http://tus-remote-1.example/resumable/files/old-remote',
+      },
+    })
+
+    await uppy.upload()
+
+    expect(capturedCompanionArgs.endpoint).toBe(
+      'http://tus-remote-2.example/resumable/files/',
+    )
+    expect(capturedCompanionArgs.uploadUrl).toBeUndefined()
+  })
 })
