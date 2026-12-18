@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 
 import Link from '@docusaurus/Link'
 
+import transloaditUrl from '../../../utils/transloadit-url.cjs'
 import styles from './index.module.css'
 
 /**
@@ -21,7 +22,11 @@ export default function NavbarLogo(): ReactNode {
       <span className={styles.divider} aria-hidden />
 
       <Link
-        href="https://transloadit.com"
+        href={transloaditUrl(
+          'https://transloadit.com/',
+          'navbar',
+          'navbar-logo',
+        )}
         className={styles.transloadit}
         title="Uppy is built and maintained by Transloadit"
       >

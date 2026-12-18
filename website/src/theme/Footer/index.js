@@ -2,6 +2,7 @@ import Link from '@docusaurus/Link'
 import Heading from '@theme/Heading'
 import React from 'react'
 
+import transloaditUrl from '../../utils/transloadit-url.cjs'
 import styles from './index.module.css'
 
 const columns = [
@@ -42,10 +43,21 @@ const columns = [
   {
     title: 'Uppy + Transloadit',
     links: [
-      { label: 'File processing', href: 'https://transloadit.com/' },
+      {
+        label: 'File processing',
+        href: transloaditUrl(
+          'https://transloadit.com/',
+          'footer',
+          'footer-file-processing',
+        ),
+      },
       {
         label: 'Open source support',
-        href: 'https://transloadit.com/open-source/support/',
+        href: transloaditUrl(
+          'https://transloadit.com/open-source/support/',
+          'footer',
+          'footer-support',
+        ),
       },
       { label: 'Transloadit plugin', to: '/docs/transloadit' },
       { label: 'tus.io', href: 'https://tus.io/' },
@@ -66,7 +78,14 @@ function Footer() {
             The sleek, modular open source file uploader for the web. MIT
             licensed, and free since 2016.
           </p>
-          <Link className={styles.parent} href="https://transloadit.com">
+          <Link
+            className={styles.parent}
+            href={transloaditUrl(
+              'https://transloadit.com/',
+              'footer',
+              'footer-brand',
+            )}
+          >
             <span>by</span>
             <img src="/img/transloadit.svg" alt="Transloadit" height={14} />
           </Link>
