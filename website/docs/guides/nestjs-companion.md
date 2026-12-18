@@ -1,5 +1,6 @@
 ---
 sidebar_position: 13
+description: Mount Uppy Companion 7 as Express 5 middleware inside a NestJS application for remote file imports from Google Drive, Dropbox, and more.
 ---
 
 # Companion in a NestJS app

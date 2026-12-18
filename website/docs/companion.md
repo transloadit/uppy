@@ -2,6 +2,7 @@
 sidebar_position: 4
 # The s3 and server options have sub-options (h5).
 toc_max_heading_level: 5
+description: Open-source server that authenticates and streams files from remote sources like Google Drive, Dropbox, and URLs to S3, tus, or HTTP backends.
 ---
 
 # Companion
