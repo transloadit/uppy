@@ -168,3 +168,38 @@ describe('createUppyEventAdapter after a retry (#7003)', () => {
     t.adapter.cleanup()
   })
 })
+
+describe('createUppyEventAdapter with failed files', () => {
+  it('reports error when an upload leaves a failed file next to an uploaded one', async () => {
+    const t = setup()
+    using core = t.core
+    const a = t.add('a.txt')
+    t.add('b.txt')
+    t.failing.add(a)
+
+    await core.upload()
+    expect(t.status()).toBe('error')
+    t.adapter.cleanup()
+  })
+
+  it('starts in error for a failed file next to an uploaded one', async () => {
+    const t = setup()
+    using core = t.core
+    const a = t.add('a.txt')
+    t.add('b.txt')
+    t.failing.add(a)
+    await core.upload()
+    t.adapter.cleanup()
+
+    let status: UploadStatus | undefined
+    const adapter = createUppyEventAdapter({
+      uppy: core,
+      onStatusChange: (next) => {
+        status = next
+      },
+      onProgressChange: () => {},
+    })
+    expect(status).toBe('error')
+    adapter.cleanup()
+  })
+})
