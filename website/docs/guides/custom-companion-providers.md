@@ -1,5 +1,6 @@
 ---
 sidebar_position: 14
+description: Build custom OAuth or credential-based Companion remote file providers with a server-side provider class and client-side Uppy plugin.
 ---
 
 # Custom Companion providers

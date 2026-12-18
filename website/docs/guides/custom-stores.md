@@ -1,3 +1,7 @@
+---
+description: Replace Uppy’s default state store by implementing its store interface or using an adapter for a state management library such as NgRx.
+---
+
 # Custom stores
 
 If your app uses a state management library such as

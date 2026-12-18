@@ -1,5 +1,6 @@
 ---
 sidebar_position: 5
+description: Upload large files directly from the browser to Supabase Storage using @uppy/tus resumable uploads and authenticated RLS policies.
 ---
 
 # Resumable uploads to Supabase Storage

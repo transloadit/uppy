@@ -1,5 +1,6 @@
 ---
 sidebar_position: 3
+description: Write custom Uppy plugins extending BasePlugin or UIPlugin to add custom uploaders, preprocessors, acquirers, or UI components.
 ---
 
 # Building plugins

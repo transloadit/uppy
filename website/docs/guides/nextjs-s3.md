@@ -1,5 +1,6 @@
 ---
 sidebar_position: 6
+description: Upload files directly from a Next.js App Router client to Amazon S3 or Cloudflare R2 with @uppy/aws-s3 and a presigning route handler.
 ---
 
 # Next.js uploads to S3 or Cloudflare R2

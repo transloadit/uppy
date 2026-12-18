@@ -1,5 +1,6 @@
 ---
 sidebar_position: 1
+description: Choose the right Uppy uploader plugin for your backend across AWS S3, Cloudflare R2, tus resumable uploads, XHR HTTP uploads, and Transloadit.
 ---
 
 # Choosing the uploader you need
