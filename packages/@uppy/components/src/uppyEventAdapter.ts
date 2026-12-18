@@ -27,12 +27,32 @@ export function createUppyEventAdapter({
     onStatusChange('uploading')
   }
   const onComplete: UppyEventMap<any, any>['complete'] = (result) => {
-    // If there are no uploads in failed or successful 'cancel-all' was called.
-    // Because 'complete' is called afterwards, we don't want to set the status to 'complete'
-    if (result?.failed?.length || result?.successful?.length) {
+    // Single-file retries complete on their own: wait for the last upload.
+    if (Object.keys(uppy.getState().currentUploads).length > 0) return
+    const files = uppy.getFiles()
+    // An uploader may resolve without emitting upload-success.
+    const uploaded = new Set(result?.successful?.map((file) => file.id))
+    if (files.length === 0) {
+      // e.g. a 'complete' listener cleared them, or nothing was uploaded.
+      onStatusChange('init')
+    } else if (
+      // A file still waits to be uploaded, or a cancelled upload left failed
+      // ones: let the button start the next upload.
+      files.some(
+        (file) =>
+          !file.progress.uploadComplete &&
+          !uploaded.has(file.id) &&
+          !file.error,
+      ) ||
+      (!result?.successful?.length &&
+        !result?.failed?.length &&
+        files.some((file) => file.error))
+    ) {
+      onStatusChange('ready')
+    } else {
       onStatusChange('complete')
-      onProgressChange(0)
     }
+    onProgressChange(0)
   }
   const onError = () => {
     onStatusChange('error')
