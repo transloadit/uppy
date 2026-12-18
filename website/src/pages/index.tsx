@@ -38,6 +38,7 @@ import IconUpload from '../../static/img/upload.svg'
 import IconWrench from '../../static/img/wrench.svg'
 import AgentPrompt from '../components/AgentPrompt'
 import InstallCommand from '../components/InstallCommand'
+import transloaditUrl from '../utils/transloadit-url.cjs'
 import styles from './index.module.css'
 
 const companionUrl = 'https://companion.uppy.io'
@@ -302,8 +303,16 @@ const capabilities = [
     body: (
       <>
         Send files straight to{' '}
-        <Link href="https://transloadit.com/">Transloadit</Link> for encoding
-        and file processing.
+        <Link
+          href={transloaditUrl(
+            'https://transloadit.com/',
+            'home',
+            'home-handoff',
+          )}
+        >
+          Transloadit
+        </Link>{' '}
+        for encoding and file processing.
       </>
     ),
   },
@@ -565,7 +574,13 @@ export default function Home(): ReactNode {
             what happens after the upload, for the projects that need it. */}
         <div className={styles.heroHandoff}>
           <p>Need to resize, encode, optimize, store or deliver your files?</p>
-          <Link href="https://transloadit.com/">
+          <Link
+            href={transloaditUrl(
+              'https://transloadit.com/',
+              'home',
+              'home-hero',
+            )}
+          >
             Try Transloadit <span aria-hidden>→</span>
           </Link>
         </div>
@@ -673,10 +688,18 @@ export default function Home(): ReactNode {
             <Heading as="h2">Made by Transloadit</Heading>
             <p>
               Uppy is the open-source file uploader created and maintained by{' '}
-              <Link href="https://transloadit.com/">Transloadit</Link>. We
-              originally built it to solve browser-upload problems reported by
-              Transloadit customers, then released it under the MIT License for
-              everyone to use. Uppy works with many upload backends; with
+              <Link
+                href={transloaditUrl(
+                  'https://transloadit.com/',
+                  'home',
+                  'home-made-by',
+                )}
+              >
+                Transloadit
+              </Link>
+              . We originally built it to solve browser-upload problems reported
+              by Transloadit customers, then released it under the MIT License
+              for everyone to use. Uppy works with many upload backends; with
               Transloadit, it is the official browser uploader and provides
               first-party support for resumable uploads, remote sources, and
               Assembly progress.
