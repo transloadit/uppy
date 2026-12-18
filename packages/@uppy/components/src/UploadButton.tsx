@@ -16,7 +16,8 @@ export default function UploadButton(props: UploadButtonProps) {
         data-uppy-element="upload-button"
         data-state={ctx.status}
         onClick={() => {
-          if (ctx.status === 'ready') {
+          // upload() first retries failed files, so it also serves Retry.
+          if (ctx.status === 'ready' || ctx.status === 'error') {
             ctx.uppy?.upload()
           }
         }}

@@ -12,6 +12,12 @@ export function createUppyEventAdapter({
   onStatusChange: (status: UploadStatus) => void
   onProgressChange: (progress: number) => void
 }): { cleanup: () => void } {
+  // Failed files that upload() retries: not those missing required metadata.
+  const hasRetryableFiles = () =>
+    uppy
+      .getFiles()
+      .some((file) => file.error && !file.missingRequiredMetaFields?.length)
+
   const onFileAdded = () => {
     onStatusChange('ready')
   }
@@ -49,6 +55,8 @@ export function createUppyEventAdapter({
         files.some((file) => file.error))
     ) {
       onStatusChange('ready')
+    } else if (hasRetryableFiles()) {
+      onStatusChange('error')
     } else {
       onStatusChange('complete')
     }
@@ -71,13 +79,16 @@ export function createUppyEventAdapter({
 
   // Start from the current state, so a provider that mounts after files were
   // added (or switches to another Uppy instance) doesn't report 'init'.
-  const { isUploadInProgress, isAllPaused, isAllComplete, isAllErrored } =
+  const { isAllPaused, isAllComplete, isAllErrored } =
     uppy.getObjectOfFilesPerState()
+  // A failed file has started and not completed, but is no longer uploading.
+  const isUploadInProgress =
+    Object.keys(uppy.getState().currentUploads).length > 0
   if (uppy.getFiles().length === 0) onStatusChange('init')
   else if (isUploadInProgress)
     onStatusChange(isAllPaused ? 'paused' : 'uploading')
   else if (isAllComplete) onStatusChange('complete')
-  else if (isAllErrored) onStatusChange('error')
+  else if (isAllErrored || hasRetryableFiles()) onStatusChange('error')
   else onStatusChange('ready')
   onProgressChange(isUploadInProgress ? uppy.getState().totalProgress : 0)
 
