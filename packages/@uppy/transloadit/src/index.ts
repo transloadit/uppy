@@ -368,9 +368,13 @@ export default class Transloadit<
       filename: file.name,
       fieldname: 'file',
     }
-    // Add Assembly-specific Tus endpoint.
+    // Add Assembly-specific Tus endpoint and drop any stale uploadUrl from a
+    // previous Assembly, so a retry uploads to the new one instead of resuming
+    // the old upload, which the new Assembly can't use.
+    // See https://github.com/transloadit/uppy/issues/4412
     const tus = {
       ...file.tus,
+      uploadUrl: undefined,
       endpoint: tusEndpoint,
       // Include X-Request-ID headers for better debugging.
       addRequestId: true,
@@ -513,16 +517,6 @@ export default class Transloadit<
         this.uppy.emit('postprocess-complete', file)
       }
 
-      // Reset `tus` key in the file state, so when the upload is retried,
-      // old tus upload is not re-used — Assebmly expects a new upload, can't currently
-      // re-use the old one. See: https://github.com/transloadit/uppy/issues/4412
-      // and `onReceiveUploadUrl` in @uppy/tus
-      const files = { ...this.uppy.getState().files }
-      for (const file of filesFromAssembly) {
-        delete files[file.id].tus
-      }
-      this.uppy.setState({ files })
-
       this.uppy.emit('error', error)
     })
 
@@ -616,13 +610,15 @@ export default class Transloadit<
     const files = this.uppy.getFiles()
     for (let i = 0; i < files.length; i++) {
       const file = files[i]
-      // Completed file upload.
-      if (file.uploadURL === uploadedFile.tus_upload_url) {
-        return file
-      }
-      // In-progress file upload.
-      if (file.tus && file.tus.uploadUrl === uploadedFile.tus_upload_url) {
-        return file
+      if (uploadedFile.tus_upload_url) {
+        // Completed file upload.
+        if (file.uploadURL === uploadedFile.tus_upload_url) {
+          return file
+        }
+        // In-progress file upload.
+        if (file.tus && file.tus.uploadUrl === uploadedFile.tus_upload_url) {
+          return file
+        }
       }
       if (!uploadedFile.is_tus_file) {
         // Fingers-crossed check for non-tus uploads, eg imported from S3.
