@@ -6,6 +6,8 @@ import type {
   ListPartsResponse,
   MultipartUploadQuery,
   SignPartResponse,
+  UploadParametersQuery,
+  UploadParametersResponse,
 } from '@uppy/companion-protocol'
 
 import type * as IT from './types.js'
@@ -103,11 +105,11 @@ class S3Companion extends S3Client {
       ...Object.fromEntries(
         Object.entries(metadata).map(([k, v]) => [`metadata[${k}]`, String(v)]),
       ),
-    })
-    const { url, fields } = await this._fetchJson<{
-      url: string
-      fields: Record<string, string>
-    }>(`/params?${searchParams}`, { signal })
+    } satisfies UploadParametersQuery)
+    const { url, fields } = await this._fetchJson<UploadParametersResponse>(
+      `/params?${searchParams}`,
+      { signal },
+    )
 
     await this.waitForOnline(signal)
     return this.postObject({ url, fields, data, onProgress, signal })

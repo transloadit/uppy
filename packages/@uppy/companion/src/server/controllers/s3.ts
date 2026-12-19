@@ -14,6 +14,8 @@ import type {
   MultipartUploadQuery,
   S3ErrorBody,
   SignPartResponse,
+  TemporaryCredentialsResponse,
+  UploadParametersResponse,
 } from '@uppy/companion-protocol'
 import type { NextFunction, Response, Router } from 'express'
 import type { Jsonify } from 'type-fest'
@@ -430,7 +432,7 @@ export default function s3(
    */
   function getUploadParameters(
     req: Request,
-    res: Response,
+    res: Response<UploadParametersResponse | S3ErrorBody>,
     next: NextFunction,
   ) {
     const client = getS3Client(req, res, true)
@@ -916,11 +918,13 @@ export default function s3(
    */
   function getTemporarySecurityCredentials(
     _req: Request,
-    res: Response,
+    res: Response<TemporaryCredentialsResponse | S3ErrorBody>,
     next: NextFunction,
   ) {
     const sts = getSTSClient()
-    if (!sts || typeof config.bucket !== 'string') {
+    const { bucket, region } = config
+    // (getSTSClient has checked the region already)
+    if (!sts || typeof bucket !== 'string' || region == null) {
       res.status(400).json({
         error: 'This Companion server does not support STS credentials',
       })
@@ -950,11 +954,7 @@ export default function s3(
         // If you implement your own custom endpoint with user authentication you
         // should probably use `private` instead of `public`.
         res.setHeader('Cache-Control', `public,max-age=${config.expires - 300}`) // 300s is 5min.
-        res.json({
-          credentials: response.Credentials,
-          bucket: config.bucket,
-          region: config.region,
-        })
+        res.json({ credentials: asJson(response.Credentials), bucket, region })
       }, next)
   }
 

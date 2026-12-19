@@ -4,7 +4,8 @@ import { network } from 'virtual:msw'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, test } from 'vitest'
 
-import wireJson from '../../companion-protocol/test/wire/s3-multipart.json?raw'
+import multipartJson from '../../companion-protocol/test/wire/s3-multipart.json?raw'
+import paramsJson from '../../companion-protocol/test/wire/s3-params.json?raw'
 import S3Companion from '../lib/s3-client/CompanionS3.js'
 
 interface WireCase {
@@ -15,7 +16,10 @@ interface WireCase {
 
 const companion = 'https://companion.example.com'
 // The recorded Companion wire, which Companion's own wire test replays too.
-const cases: WireCase[] = JSON.parse(wireJson).cases
+const fixtures: Record<string, { cases: WireCase[] }> = {
+  's3-multipart': JSON.parse(multipartJson),
+  's3-params': JSON.parse(paramsJson),
+}
 
 interface SentRequest {
   method: string
@@ -24,13 +28,14 @@ interface SentRequest {
 }
 
 /**
- * Answers requests to Companion with the recorded response of case `name`.
+ * Answers requests to Companion with the recorded response of case `name` in
+ * fixture file `file`.
  * `sent` collects the requests the client made, to compare with `expected`,
  * the recorded request, byte for byte.
  */
-function replay(name: string) {
-  const c = cases.find((wireCase) => wireCase.name === name)
-  if (!c?.response) throw new Error(`no recorded case ${name}`)
+function replay(file: string, name: string) {
+  const c = fixtures[file]?.cases.find((wireCase) => wireCase.name === name)
+  if (!c?.response) throw new Error(`no recorded case ${file}: ${name}`)
   const { request, response } = c
   const sent: SentRequest[] = []
   network.use(
@@ -62,7 +67,7 @@ describe('CompanionS3 against the recorded Companion wire', () => {
     ['create: success', { name: 'photo.jpg', type: 'image/jpeg' }],
     ['create: success without metadata', undefined],
   ])('%s', async (name, metadata) => {
-    const { sent, expected } = replay(name)
+    const { sent, expected } = replay('s3-multipart', name)
     const result = await client().createMultipartUpload({
       key: 'photo.jpg',
       fileType: 'image/jpeg',
@@ -73,7 +78,7 @@ describe('CompanionS3 against the recorded Companion wire', () => {
   })
 
   test('list parts: success', async () => {
-    const { sent, expected } = replay('list parts: success')
+    const { sent, expected } = replay('s3-multipart', 'list parts: success')
     const result = await client().listParts(target)
     expect(sent).toEqual([expected])
     expect(result).toEqual([
@@ -83,7 +88,10 @@ describe('CompanionS3 against the recorded Companion wire', () => {
   })
 
   test('sign part: success', async () => {
-    const { sent, expected, response } = replay('sign part: success')
+    const { sent, expected, response } = replay(
+      's3-multipart',
+      'sign part: success',
+    )
     const { url } = response as { url: string }
     network.use(
       http.put(
@@ -101,7 +109,7 @@ describe('CompanionS3 against the recorded Companion wire', () => {
   })
 
   test('complete: success', async () => {
-    const { sent, expected } = replay('complete: success')
+    const { sent, expected } = replay('s3-multipart', 'complete: success')
     const result = await client().completeMultipartUpload({
       ...target,
       parts: [
@@ -118,8 +126,24 @@ describe('CompanionS3 against the recorded Companion wire', () => {
   })
 
   test('abort: success', async () => {
-    const { sent, expected } = replay('abort: success')
+    const { sent, expected } = replay('s3-multipart', 'abort: success')
     await client().abortMultipartUpload(target)
     expect(sent).toEqual([expected])
+  })
+
+  test('params: success', async () => {
+    const { sent, expected, response } = replay('s3-params', 'success')
+    const { url } = response as { url: string }
+    network.use(http.post(url, () => new HttpResponse(null, { status: 201 })))
+    const result = await client().putObject({
+      key: 'photo.jpg',
+      data: new Blob(['file']),
+      fileType: 'image/jpeg',
+      metadata: { name: 'photo.jpg', type: 'image/jpeg' },
+    })
+    expect(sent).toEqual([expected])
+    expect(result.location).toBe(
+      'https://test-bucket.s3.us-east-1.amazonaws.com/00000000-0000-4000-8000-000000000000-photo.jpg',
+    )
   })
 })

@@ -6,5 +6,5 @@
 ---
 
 Add `@uppy/companion-protocol`, the request and response types Companion and
-Uppy share. The provider error codes and the `/s3/multipart` endpoints are
-typed from it; nothing changes on the wire.
+Uppy share. The provider error codes, the `/s3/*` endpoints and the provider
+mutations are typed from it; nothing changes on the wire.

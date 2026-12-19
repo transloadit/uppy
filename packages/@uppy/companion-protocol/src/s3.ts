@@ -1,16 +1,60 @@
 /**
- * The `/s3/multipart` endpoints, for S3 multipart uploads signed by Companion.
- * `test/wire/s3-multipart.json` has recorded examples of each.
+ * The `/s3/*` endpoints, for uploads to the bucket Companion is configured
+ * with: presigned POSTs (`/s3/params`), multipart uploads signed by Companion
+ * (`/s3/multipart`), and temporary credentials (`/s3/sts`).
+ * `test/wire/s3-*.json` has recorded examples of each.
  *
  * Companion answers a request that fails its own checks with a 4xx (or a 500
- * when it is misconfigured) and an `S3ErrorBody`. Errors from S3 itself, and
- * body parser errors, go to the host app's error handler; the standalone
- * server answers those with `{ message }`.
+ * when it is misconfigured) and an `S3ErrorBody`. Errors from S3 or STS
+ * themselves, and body parser errors, go to the host app's error handler; the
+ * standalone server answers those with `{ message }`.
  */
 
 /** The body of an error Companion's S3 endpoints report themselves. */
 export interface S3ErrorBody {
   error: string
+}
+
+/**
+ * The query of `GET /s3/params`. Values in `metadata[…]` become the object's
+ * S3 metadata.
+ */
+export interface UploadParametersQuery {
+  /** Passed to Companion's `getKey` option, which decides the object key. */
+  filename: string
+  /** The Content-Type of the object. */
+  type?: string
+  [metadata: `metadata[${string}]`]: string
+}
+
+/** The answer to `GET /s3/params`: how to POST the file to the bucket. */
+export interface UploadParametersResponse {
+  method: 'POST'
+  url: string
+  /** Form fields to send before the file. */
+  fields: Record<string, string>
+  /** Seconds until the upload policy expires. */
+  expires: number
+}
+
+/**
+ * The answer to `GET /s3/sts`, with a `Cache-Control` header that lets the
+ * client reuse it until 5 minutes before the credentials expire. Current Uppy
+ * versions don't use this endpoint; older ones do.
+ */
+export interface TemporaryCredentialsResponse {
+  /** STS's `Credentials` as they are. */
+  credentials?: TemporaryCredentials | undefined
+  bucket: string
+  region: string
+}
+
+export interface TemporaryCredentials {
+  AccessKeyId?: string | undefined
+  SecretAccessKey?: string | undefined
+  SessionToken?: string | undefined
+  /** An ISO 8601 date. */
+  Expiration?: string | undefined
 }
 
 /** The query of every request on an existing upload, after its `:uploadId`. */
