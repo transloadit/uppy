@@ -312,14 +312,18 @@ export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
           },
 
           onSuccess: (result: UploadResult) => {
-            this.uppy.emit('upload-success', file, {
-              status: 200,
-              body: {
-                location: result.location,
-                key: result.key,
-              } satisfies AwsBody as unknown as B,
-              uploadURL: result.location,
-            })
+            this.uppy.emit(
+              'upload-success',
+              this.uppy.getFile(file.id) ?? file,
+              {
+                status: 200,
+                body: {
+                  location: result.location,
+                  key: result.key,
+                } satisfies AwsBody as unknown as B,
+                uploadURL: result.location,
+              },
+            )
             resolve()
           },
 
