@@ -492,29 +492,24 @@ class S3mini extends S3Client {
         }
       }
 
-      const isTruncated = String(result.IsTruncated ?? result.isTruncated)
-        .trim()
-        .toLowerCase()
-      const rawNextMarker = String(
-        result.NextPartNumberMarker ?? result.nextPartNumberMarker ?? '',
-      ).trim()
-      const nextMarker = /^\d+$/.test(rawNextMarker)
-        ? Number.parseInt(rawNextMarker, 10)
-        : Number.NaN
+      const prev = partNumberMarker ?? 0
+      const next = Number(
+        result.NextPartNumberMarker ?? result.nextPartNumberMarker,
+      )
       // Stop gracefully rather than throwing (unlike Companion): an existing
       // custom `signRequest` backend that does not forward `partNumberMarker`
       // will return page 1 again with a non-advancing marker, and stopping lets
       // the upload fall back to re-uploading unlisted parts instead of failing.
       // S3 supports at most 10,000 parts, so cap markers there too.
       if (
-        isTruncated !== 'true' ||
-        !Number.isInteger(nextMarker) ||
-        nextMarker <= (partNumberMarker ?? 0) ||
-        nextMarker > 10_000
+        // Case-insensitive, like the AWS SDK's XML parser.
+        String(result.IsTruncated ?? result.isTruncated).toLowerCase() !==
+          'true' ||
+        !(Number.isInteger(next) && next > prev && next <= 10_000)
       ) {
         return [...partsByNumber.values()]
       }
-      partNumberMarker = nextMarker
+      partNumberMarker = next
     }
   }
 
