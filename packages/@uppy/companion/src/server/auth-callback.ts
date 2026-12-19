@@ -95,9 +95,9 @@ export async function takeAuthCallback(
   const storage = redis.client()
   if (storage) {
     // MULTI makes reading and deleting atomic, including on Redis before GETDEL.
-    const results = await bounded(() =>
-      storage.multi().get(key).del(key).exec(),
-    )
+    // Not bounded: nothing waits on it, and a read that times out but runs
+    // later would consume a result a later read could still deliver.
+    const results = await storage.multi().get(key).del(key).exec()
     const [error, data] = results?.[0] ?? []
     if (error) throw error
     return typeof data === 'string' ? JSON.parse(data) : undefined
