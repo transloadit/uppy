@@ -1,5 +1,15 @@
 # @uppy/companion
 
+## 7.3.1
+
+### Patch Changes
+
+- 109f7df: Companion validates the destination hostname on each tus request and supplies the tus transport with connection options from the same WHATWG URL.
+  
+  Keep WebDAV imports responsive when a server sends long XML declarations, fragmented responses or verbose error messages. Companion’s protected HTTPS connections no longer support servers that offer only finite-field DHE cipher suites.
+- eec137f: A `POST /connect/:provider` request without a body now answers 400 instead of 500, and a custom provider whose Grant config sets `dynamic: true` no longer fails every login with 500. At startup, Companion now makes every `dynamic` in the Grant config, including those of its `overrides`, a list of fields without `state` and `nonce`, so Grant always keeps its own random CSRF `state` and OIDC `nonce`: `dynamic: true` or any other value that isn't a list becomes `[]`, `state` and `nonce` are dropped from a list, and Companion warns about each change. Every failed login (a rejected OAuth callback, or send-token refusing the client's origin) now answers the same way: a login socket that subscribes late still receives the error (but a failure never replaces a successful login that is still waiting for its socket), Uppy clients that wait for a `postMessage` get an error page that reports the failure, and newer clients get a page that closes the login window. send-token refusing an origin outside the customer-defined allowed origins now answers 403 instead of passing the request on to the host app's routes.
+- b4d6c9f: Refreshing an OAuth token now uses the same credentials and redirect URI as the login: the keys from the credentials endpoint (`credentialsURL` / `COMPANION_*_KEYS_ENDPOINT`) instead of the configured defaults, and the `transloadit_gateway` redirect URI when the credentials name one. Before, providers that check the redirect URI on refresh, such as OneDrive, could fail to refresh.
+
 ## 7.3.0
 
 ### Minor Changes

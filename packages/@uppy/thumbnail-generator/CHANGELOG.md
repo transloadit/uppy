@@ -1,5 +1,11 @@
 # @uppy/thumbnail-generator
 
+## 6.0.4
+
+### Patch Changes
+
+- 0a38c03: Keep generating thumbnails after a queued file is gone. A file dropped by `uppy.clear()` while it waited in the queue stopped all later thumbnails, and uploads with `waitForThumbnailsBeforeUpload` never started. A file removed while its thumbnail was being made no longer leaks the thumbnail's blob URL or emits `thumbnail:error`.
+
 ## 6.0.3
 
 ### Patch Changes

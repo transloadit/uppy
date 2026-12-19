@@ -1,5 +1,11 @@
 # @uppy/tus
 
+## 6.0.3
+
+### Patch Changes
+
+- 2acc9a1: Skip `findPreviousUploads()` when `storeFingerprintForResuming` is `false` so pre-existing fingerprint entries are not resumed, and when `uploadUrl` is already set only adopt a matching storage entry instead of letting a different stored URL override it.
+
 ## 6.0.2
 
 ### Patch Changes

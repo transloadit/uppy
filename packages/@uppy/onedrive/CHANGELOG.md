@@ -1,5 +1,11 @@
 # @uppy/onedrive
 
+## 6.0.2
+
+### Patch Changes
+
+- 61900cc: Update README documentation and usage examples for Uppy v6.
+
 ## 6.0.1
 
 ### Patch Changes
