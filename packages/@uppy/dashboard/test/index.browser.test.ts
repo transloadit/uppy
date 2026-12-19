@@ -402,3 +402,107 @@ test('Only a single Informer is rendered', async () => {
   // Informer is stacked exactly on top of the first one
   expect(document.querySelectorAll('.uppy-Informer')).toHaveLength(1)
 })
+
+test('shows Add more with singleFile, so the file can be replaced', async () => {
+  render('<div id="uppy"></div>')
+  using uppy = new Uppy({
+    singleFile: true,
+  }).use(Dashboard, { target: '#uppy', inline: true })
+
+  uppy.addFile({ name: 'test.txt', data: new File(['a'], 'test.txt') })
+  await expect.element(page.getByText('test.txt')).toBeVisible()
+
+  expect(
+    document.querySelector('.uppy-DashboardContent-addMore'),
+  ).toBeInTheDocument()
+})
+
+test('hides Add more at the file limit by default', async () => {
+  render('<div id="uppy"></div>')
+  using uppy = new Uppy({
+    restrictions: { maxNumberOfFiles: 1 },
+  }).use(Dashboard, { target: '#uppy', inline: true })
+
+  uppy.addFile({ name: 'test.txt', data: new File(['a'], 'test.txt') })
+  await expect.element(page.getByText('test.txt')).toBeVisible()
+
+  expect(
+    document.querySelector('.uppy-DashboardContent-addMore'),
+  ).not.toBeInTheDocument()
+})
+
+test('replaces the file shown when a second one is picked through Add more', async () => {
+  render('<div id="uppy"></div>')
+  using _uppy = new Uppy({
+    singleFile: true,
+  }).use(Dashboard, { target: '#uppy', inline: true })
+  const fileInput = () =>
+    document.querySelector(
+      '.uppy-Dashboard-input:not([webkitdirectory])',
+    ) as HTMLInputElement
+
+  await expect
+    .element(page.getByText('Drop files here or browse files'))
+    .toBeVisible()
+  await userEvent.upload(fileInput(), new File(['a'], 'old.jpg'))
+  await expect.element(page.getByText('old.jpg')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Add more files' }).click()
+  await expect.poll(fileInput).not.toBeNull()
+  await userEvent.upload(fileInput(), new File(['b'], 'new.jpg'))
+  await expect.element(page.getByText('new.jpg')).toBeVisible()
+  await expect.element(page.getByText('old.jpg')).not.toBeInTheDocument()
+  expect(document.querySelectorAll('.uppy-Dashboard-Item')).toHaveLength(1)
+})
+
+test('requests one large thumbnail when a file is replaced', async () => {
+  render('<div id="uppy"></div>')
+  using uppy = new Uppy({
+    singleFile: true,
+  }).use(Dashboard, { target: '#uppy', inline: true })
+  uppy.addFile({
+    name: 'old.png',
+    type: 'image/png',
+    data: new File(['a'], 'old.png'),
+  })
+  await expect.element(page.getByText('old.png')).toBeVisible()
+  const thumbnailGenerator = uppy.getPlugin('Dashboard:ThumbnailGenerator')!
+  const requestThumbnail = vi.spyOn(
+    thumbnailGenerator as any,
+    'requestThumbnail',
+  )
+
+  uppy.addFile({
+    name: 'new.png',
+    type: 'image/png',
+    data: new File(['b'], 'new.png'),
+  })
+  await expect.element(page.getByText('new.png')).toBeVisible()
+
+  expect(requestThumbnail).toHaveBeenCalledTimes(1)
+})
+
+test('requests a large thumbnail for a new file that shares its data with the one before', async () => {
+  render('<div id="uppy"></div>')
+  using uppy = new Uppy({
+    singleFile: true,
+  }).use(Dashboard, { target: '#uppy', inline: true })
+  const thumbnailGenerator = uppy.getPlugin('Dashboard:ThumbnailGenerator')!
+  // never settles, so the first request is still in flight when the file is replaced
+  const requestThumbnail = vi
+    .spyOn(thumbnailGenerator as any, 'requestThumbnail')
+    .mockImplementation(() => new Promise(() => {}))
+  const data = new File(['a'], 'shared.png', { type: 'image/png' })
+
+  uppy.addFile({ name: 'old.png', type: 'image/png', data })
+  await expect.element(page.getByText('old.png')).toBeVisible()
+  uppy.addFile({ name: 'new.png', type: 'image/png', data })
+  await expect.element(page.getByText('new.png')).toBeVisible()
+
+  // the generator's own queue is stuck on old.png, so a request for new.png
+  // can only be the Dashboard's large thumbnail
+  const requestedNames = requestThumbnail.mock.calls.map(
+    ([file]) => (file as { name: string }).name,
+  )
+  expect(requestedNames).toContain('new.png')
+})

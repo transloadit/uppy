@@ -28,6 +28,8 @@ const addFiles = <M extends Meta, B extends Body>(
   const filesAlreadyAdded: UppyFileNonGhost<M, B>[] = []
   for (const file of uppyFiles) {
     if (
+      // with `singleFile`, picking the current file again replaces it
+      !plugin.uppy.opts.singleFile &&
       plugin.uppy.checkIfFileAlreadyExists(
         getSafeFileId(file, plugin.uppy.getID()),
       )

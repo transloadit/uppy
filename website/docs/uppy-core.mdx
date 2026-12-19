@@ -215,6 +215,51 @@ By default Uppy will wait for an upload button to be pressed in the UI, or the
 `.upload()` method to be called before starting an upload. Setting this to
 `true` will start uploading automatically after the first file is selected
 
+#### `singleFile`
+
+Hold one file at a time (`boolean`, default: `false`). Use it for an avatar, a
+profile picture, a logo or a cover image: anywhere a newly picked file should
+take the place of the current one.
+
+```js
+import Uppy from '@uppy/core'
+import XHRUpload from '@uppy/xhr-upload'
+
+const uppy = new Uppy({
+  singleFile: true,
+  autoProceed: true,
+  restrictions: {
+    allowedFileTypes: ['image/*'],
+    maxFileSize: 5 * 1024 * 1024,
+  },
+}).use(XHRUpload, { endpoint: '/api/avatar' })
+```
+
+When a file is added while one is already there, the new file replaces it, in a
+single state update.
+
+- Uppy checks the new file against the restrictions first (file type, file size
+  and total size), so a file that is refused leaves the current one in place.
+- The same file can be picked again.
+- The replaced file is removed the way [`removeFile()`](#removefilefileid)
+  removes it: [`file-removed`](#file-removed) fires, and an upload still in
+  progress for it is cancelled.
+- Don’t delete the previous file from your server in a `file-removed` listener:
+  the new file may still fail to upload. Let your endpoint swap the stored file
+  once the new upload has succeeded.
+- Adding several files at once is refused, as is a new file while the current
+  one is in an upload that can’t cancel single files (for example
+  [`@uppy/xhr-upload`](/docs/xhr-upload) with
+  [`bundle: true`](/docs/xhr-upload#bundle)).
+- `singleFile` sets [`restrictions.maxNumberOfFiles`](#restrictions) to `1`.
+  Combining it with another value throws.
+- With [`addFiles()`](#addfilesfiles), [`restriction-failed`](#restriction-failed)
+  fires for a refused file after the accepted one has been added.
+
+The [Dashboard](/docs/dashboard) keeps its “Add more” button available, and the
+headless hooks need no extra setup: every way of adding a file goes through the
+same check.
+
 #### `allowMultipleUploadBatches`
 
 Whether to allow several upload batches (`boolean`, default: `true`).
@@ -294,6 +339,9 @@ the system file dialog in UI plugins like `DragDrop`, `FileInput` and
 When `null` or another number is provided, they will be able to select several
 files.
 
+With `maxNumberOfFiles: 1`, a second file is refused. To let it replace the
+first one, use [`singleFile`](#singlefile).
+
 :::
 
 :::note
@@ -368,6 +416,10 @@ on the server.
 
 You can return `true` to keep the file as is, `false` to remove the file, or
 return a modified file.
+
+Files that the hook removes with `uppy.removeFile()` stay removed. The hook runs
+before the new file is validated, so to replace a file safely use
+[`singleFile`](#singlefile).
 
 :::caution
 
