@@ -12,6 +12,7 @@ import {
   legacyAuthCallbackHtml,
 } from '../helpers/html.js'
 import * as oAuthState from '../helpers/oauth-state.js'
+import logger from '../logger.js'
 import { answerLoginFailed } from './callback.js'
 
 export default async function sendToken(
@@ -70,6 +71,7 @@ export default async function sendToken(
     // The pending token is gone: tell the waiting client the login failed.
     // Only the error goes to the refused origin, never the token.
     await answerLoginFailed(
+      req,
       res,
       companion.options,
       { authCallbackToken, origin: clientOrigin },
@@ -87,9 +89,10 @@ export default async function sendToken(
         { token: uppyAuthToken },
         companion.options,
       )
-    } catch {
-      // Already logged. The error page closes the window, which the client
-      // reports as a canceled login.
+    } catch (err) {
+      // The error page closes the window, which the client reports as a
+      // canceled login.
+      logger.error(err, 'callback.send-token.publish.error', req.id)
       res.status(500).send(authCallbackErrorHtml())
       return
     }

@@ -497,11 +497,9 @@ When Redis is configured, Companion uses it for:
 - **OAuth callback handoff:** short-lived entries (60-second TTL, atomically
   read and deleted) under `companion:auth-callback:<token>` (prefixed with
   `redisPubSubScope:` when set) so OAuth completion reaches a waiting WebSocket
-  even if another instance handled the callback. Storing, publishing and reading
-  such an entry each give up after five seconds, also when
-  `redisOptions.commandTimeout` is longer. If any of them fails, the login
-  fails and the user can sign in again; Companion never delivers a login result
-  it could not store.
+  even if another instance handled the callback. These Redis commands give up
+  after five seconds, also when `redisOptions.commandTimeout` is longer, so
+  when Redis does not answer the login fails instead of hanging.
 - **Pub/sub events:** upload progress and control events broadcast across
   instances (scoped by [`redisPubSubScope`](#redispubsubscope-companion_redis_pubsub_scope)
   when set).
