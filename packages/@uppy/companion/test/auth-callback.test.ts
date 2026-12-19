@@ -1,9 +1,11 @@
 import type { Server } from 'node:http'
+import type { Socket } from 'node:net'
 
 import type { EmitterLike } from '../dist/server/emitter/index.js'
 
 import { EventEmitter, once } from 'node:events'
 import { createServer } from 'node:http'
+import { createServer as createTcpServer } from 'node:net'
 
 import express from 'express'
 import session from 'express-session'
@@ -136,9 +138,9 @@ describe.each(['memory', 'redis'] as const)('%s auth callback', (mode) => {
       callbackToken,
       publisher,
       subscriber,
-      async callback() {
+      callback(status = 200) {
         bus = publisher
-        await request(app).get('/send-token').expect(200)
+        return request(app).get('/send-token').expect(status)
       },
       connect(signal = AbortSignal.timeout(2000)) {
         bus = subscriber
@@ -232,6 +234,43 @@ describe.each(['memory', 'redis'] as const)('%s auth callback', (mode) => {
       if (setFails) expect(output).toContain('auth.callback.retain.error')
       expect(output).not.toContain(token)
     })
+
+  if (mode === 'redis')
+    run(
+      'fails within ten seconds while Redis does not answer',
+      async () => {
+        const flow = await start()
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+        // accepts connections, like a paused Redis, but never answers
+        const connections: Socket[] = []
+        const silent = createTcpServer((socket) => connections.push(socket))
+        silent.listen(0, '127.0.0.1')
+        await once(silent, 'listening')
+        const address = silent.address()
+        if (!address || typeof address === 'string') throw new Error('No port')
+        storage = new Redis({ host: '127.0.0.1', port: address.port })
+        clients.push(storage)
+        const silentBus = redisEmitter(storage, options.redisPubSubScope)
+        vi.spyOn(flow.publisher, 'emit').mockImplementation((...args) =>
+          silentBus.emit(...args),
+        )
+        try {
+          const started = Date.now()
+          // SET and PUBLISH each give up after five seconds
+          const response = await flow.callback(500)
+          const elapsed = Date.now() - started
+          // the self-closing error page, not Express' default 500
+          expect(response.text).toContain('Authentication failed')
+          expect(response.text).toContain('window.close()')
+          expect(elapsed).toBeGreaterThanOrEqual(9900)
+          expect(elapsed).toBeLessThan(13_000)
+        } finally {
+          for (const socket of connections) socket.destroy()
+          silent.close()
+        }
+      },
+      20_000,
+    )
 
   run(
     'keeps the result when a socket closes before subscription completes',
