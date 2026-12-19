@@ -8812,6 +8812,7 @@ __metadata:
     "@types/node": "npm:^22.20.1"
     "@uppy-dev/msw-setup": "workspace:^"
     "@uppy-dev/tsconfig": "workspace:^"
+    "@uppy/companion-protocol": "workspace:^"
     "@uppy/core": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
     msw: "npm:^3.0.3"

@@ -2,7 +2,21 @@ import type { Socket } from 'node:net'
 
 import type { Part, S3Client } from '@aws-sdk/client-s3'
 import type { PresignedPostOptions } from '@aws-sdk/s3-presigned-post'
+import type {
+  AbortMultipartUploadResponse,
+  BatchSignPartsQuery,
+  BatchSignPartsResponse,
+  CompleteMultipartUploadRequest,
+  CompleteMultipartUploadResponse,
+  CreateMultipartUploadRequest,
+  CreateMultipartUploadResponse,
+  ListPartsResponse,
+  MultipartUploadQuery,
+  S3ErrorBody,
+  SignPartResponse,
+} from '@uppy/companion-protocol'
 import type { NextFunction, Response, Router } from 'express'
+import type { Jsonify } from 'type-fest'
 
 import type { CompanionRuntimeOptions } from '../../types/companion-options.js'
 import type { Request } from '../../types/express.js'
@@ -36,16 +50,44 @@ const maxBatchPartNumbers = 100
 const isPartNumber = (value: string) =>
   /^[1-9]\d{0,4}$/.test(value) && Number(value) <= 10000
 
+/**
+ * A schema for each field of the request type `T`, checked one at a time so
+ * that each answers with its own error. The compiler checks that every field
+ * has one and that what it parses fits the field.
+ */
+type FieldSchemas<T> = { [K in keyof T]-?: z.ZodType<NonNullable<T[K]>> }
+
 const partNumberSchema = z.string().refine(isPartNumber).transform(Number)
 // Non-string values are left out when the metadata becomes S3 fields.
 const metadataSchema = z.record(z.string(), z.unknown()).catch({})
-// Parts are passed on to S3 as they are, so keep any other fields (checksums).
-const partsSchema = z.array(
-  z.looseObject({
-    PartNumber: z.int().min(1).max(10000),
-    ETag: z.string(),
-  }),
-)
+
+const createMultipartUploadFields = {
+  filename: requiredString,
+  type: z.string(),
+  metadata: metadataSchema,
+} satisfies FieldSchemas<CreateMultipartUploadRequest>
+
+const completeMultipartUploadFields = {
+  // Parts are passed on to S3 as they are, so keep any other fields (checksums).
+  parts: z.array(
+    z.looseObject({
+      PartNumber: z.int().min(1).max(10000),
+      ETag: z.string(),
+    }),
+  ),
+} satisfies FieldSchemas<CompleteMultipartUploadRequest>
+
+const multipartUploadQueryFields = {
+  key: requiredString.refine((value) => Buffer.byteLength(value) <= 1024),
+} satisfies FieldSchemas<MultipartUploadQuery>
+
+const batchSignPartsQueryFields = {
+  ...multipartUploadQueryFields,
+  partNumbers: z.string(),
+} satisfies FieldSchemas<BatchSignPartsQuery>
+
+/** What `res.json(value)` sends, typed so: Dates become strings, and so on. */
+const asJson = <T>(value: T) => value as Jsonify<T>
 
 /**
  * `value` parsed with `schema`, or undefined after answering 400 with `error`.
@@ -54,7 +96,7 @@ const partsSchema = z.array(
 function parseInput<T extends {}>(
   schema: z.ZodType<T>,
   value: unknown,
-  res: Response,
+  res: Response<S3ErrorBody>,
   error: string,
 ): T | undefined {
   const parsed = schema.safeParse(value)
@@ -329,7 +371,7 @@ export default function s3(
 
   function getS3Client(
     req: Request,
-    res: Response,
+    res: Response<S3ErrorBody>,
     createPresignedPostMode = false,
   ): S3Client | undefined {
     const client = createPresignedPostMode
@@ -350,7 +392,7 @@ export default function s3(
    */
   function getMultipartTarget(
     req: Request,
-    res: Response,
+    res: Response<S3ErrorBody>,
   ): { client: S3Client; uploadId: string; key: string } | undefined {
     const client = getS3Client(req, res)
     if (!client) return undefined
@@ -362,7 +404,7 @@ export default function s3(
     )
     if (uploadId == null) return undefined
     const key = parseInput(
-      requiredString.refine((value) => Buffer.byteLength(value) <= 1024),
+      multipartUploadQueryFields.key,
       req.query['key'],
       res,
       's3: the object key must be passed as a query parameter. For example: "?key=abc.jpg"',
@@ -480,7 +522,7 @@ export default function s3(
    */
   function createMultipartUpload(
     req: Request,
-    res: Response,
+    res: Response<CreateMultipartUploadResponse | S3ErrorBody>,
     next: NextFunction,
   ) {
     const client = getS3Client(req, res)
@@ -488,7 +530,7 @@ export default function s3(
 
     const body = asRecord(req.body)
     const filename = parseInput(
-      requiredString,
+      createMultipartUploadFields.filename,
       body['filename'],
       res,
       's3: the "filename" field is required and must be a non-empty string',
@@ -517,7 +559,7 @@ export default function s3(
       return
     }
     const type = parseInput(
-      z.string(),
+      createMultipartUploadFields.type,
       body['type'],
       res,
       's3: content type must be a string',
@@ -559,7 +601,11 @@ export default function s3(
    *     - ETag - a hash of this part's contents, used to refer to it.
    *     - Size - size of this part.
    */
-  function getUploadedParts(req: Request, res: Response, next: NextFunction) {
+  function getUploadedParts(
+    req: Request,
+    res: Response<ListPartsResponse | S3ErrorBody>,
+    next: NextFunction,
+  ) {
     const target = getMultipartTarget(req, res)
     if (!target) return
     const { client, uploadId, key } = target
@@ -572,7 +618,7 @@ export default function s3(
       res,
     ).then((parts) => {
       // undefined: the client has gone, so there is no one to answer
-      if (parts) res.json(parts)
+      if (parts) res.json(asJson(parts))
     }, next)
   }
 
@@ -587,7 +633,11 @@ export default function s3(
    * Response JSON:
    *  - url - The URL to upload to, including signed query parameters.
    */
-  function signPartUpload(req: Request, res: Response, next: NextFunction) {
+  function signPartUpload(
+    req: Request,
+    res: Response<SignPartResponse | S3ErrorBody>,
+    next: NextFunction,
+  ) {
     const target = getMultipartTarget(req, res)
     if (!target) return
     const { client, uploadId, key } = target
@@ -632,7 +682,7 @@ export default function s3(
    */
   function batchSignPartsUpload(
     req: Request,
-    res: Response,
+    res: Response<BatchSignPartsResponse | S3ErrorBody>,
     next: NextFunction,
   ) {
     const target = getMultipartTarget(req, res)
@@ -640,7 +690,7 @@ export default function s3(
     const { client, uploadId, key } = target
 
     const partNumbers = parseInput(
-      z.string(),
+      batchSignPartsQueryFields.partNumbers,
       req.query['partNumbers'],
       res,
       's3: the part numbers must be passed as a comma separated query parameter. For example: "?partNumbers=4,6,7,21"',
@@ -704,7 +754,7 @@ export default function s3(
    */
   function abortMultipartUpload(
     req: Request,
-    res: Response,
+    res: Response<AbortMultipartUploadResponse | S3ErrorBody>,
     next: NextFunction,
   ) {
     const target = getMultipartTarget(req, res)
@@ -732,9 +782,9 @@ export default function s3(
   async function partsSizeAllowed(
     client: S3Client,
     input: { Bucket: string; Key: string; UploadId: string },
-    parts: { PartNumber: number; ETag: string }[],
+    parts: CompleteMultipartUploadRequest['parts'],
     req: Request,
-    res: Response,
+    res: Response<S3ErrorBody>,
   ): Promise<boolean> {
     const ranges = contentLengthRanges(config.conditions)
     if (ranges.length === 0) return true
@@ -782,7 +832,7 @@ export default function s3(
    */
   function completeMultipartUpload(
     req: Request,
-    res: Response,
+    res: Response<CompleteMultipartUploadResponse | S3ErrorBody>,
     next: NextFunction,
   ) {
     const target = getMultipartTarget(req, res)
@@ -790,7 +840,7 @@ export default function s3(
     const { client, uploadId, key } = target
 
     const parts = parseInput(
-      partsSchema,
+      completeMultipartUploadFields.parts,
       asRecord(req.body)['parts'],
       res,
       's3: `parts` must be an array of {ETag, PartNumber} objects.',
