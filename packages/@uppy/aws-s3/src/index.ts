@@ -122,6 +122,13 @@ const defaultOptions = {
   limit: 6,
 } satisfies Partial<AwsS3Options<any, any>>
 
+const SIGNING_MODE_KEYS = [
+  'companionEndpoint',
+  'getCredentials',
+  'signRequest',
+] as const
+const SIGNING_OPTION_KEYS = [...SIGNING_MODE_KEYS, 's3Endpoint', 'region']
+
 // ============================================================================
 // S3Uploader Types
 // ============================================================================
@@ -145,9 +152,35 @@ export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
 
   override install(): void {
     this.#setResumableUploadsCapability(true)
-    this.#initS3Client()
+    this.#s3Client = this.#createS3Client(this.opts)
     this.uppy.addUploader(this.#upload)
     this.uppy.on('cancel-all', this.#handleCancelAll)
+  }
+
+  override setOptions(newOpts: Partial<this['opts']>): void {
+    let opts: Record<string, unknown> = newOpts
+    // Setting one signing mode unsets the others, so the mode can be switched
+    if (SIGNING_MODE_KEYS.some((key) => opts[key] != null)) {
+      opts = {
+        companionEndpoint: undefined,
+        getCredentials: undefined,
+        signRequest: undefined,
+        ...opts,
+      }
+    }
+    const current: Record<string, unknown> = this.opts
+    if (
+      !SIGNING_OPTION_KEYS.some(
+        (key) => key in opts && opts[key] !== current[key],
+      )
+    ) {
+      super.setOptions(opts)
+      return
+    }
+    // Throws on invalid options before anything changes
+    const client = this.#createS3Client({ ...current, ...opts } as this['opts'])
+    super.setOptions(opts)
+    this.#s3Client = client
   }
 
   override uninstall(): void {
@@ -196,44 +229,52 @@ export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
   // S3 Client Initialization
   // --------------------------------------------------------------------------
 
-  #initS3Client(): void {
-    if ('companionEndpoint' in this.opts) {
-      if (typeof this.opts.companionEndpoint !== 'string') {
+  #createS3Client(opts: this['opts']): S3Client {
+    const raw: Record<string, unknown> = opts
+    if (SIGNING_MODE_KEYS.filter((key) => raw[key] != null).length > 1) {
+      throw new TypeError(
+        'Options `companionEndpoint`, `signRequest`, and `getCredentials` are mutually exclusive',
+      )
+    }
+
+    if ('companionEndpoint' in opts && opts.companionEndpoint != null) {
+      if (typeof opts.companionEndpoint !== 'string') {
         throw new TypeError('companionEndpoint must be a string')
       }
-      this.#s3Client = new S3Companion({
-        companionEndpoint: this.opts.companionEndpoint,
+      return new S3Companion({
+        companionEndpoint: opts.companionEndpoint,
       })
-    } else if ('getCredentials' in this.opts) {
-      if (typeof this.opts.s3Endpoint !== 'string') {
+    }
+    if ('getCredentials' in opts && opts.getCredentials != null) {
+      if (typeof opts.s3Endpoint !== 'string') {
         throw new TypeError('s3Endpoint must be a string')
       }
-      if (typeof this.opts.getCredentials !== 'function') {
+      if (typeof opts.getCredentials !== 'function') {
         throw new TypeError('getCredentials must be a function')
       }
-      if (this.opts.region != null && typeof this.opts.region !== 'string') {
+      if (opts.region != null && typeof opts.region !== 'string') {
         throw new TypeError('region must be a string')
       }
 
       // Mode: Temporary credentials (client-side signing)
-      this.#s3Client = new S3mini({
-        endpoint: this.opts.s3Endpoint,
-        getCredentials: this.opts.getCredentials,
-        region: this.opts.region,
+      return new S3mini({
+        endpoint: opts.s3Endpoint,
+        getCredentials: opts.getCredentials,
+        region: opts.region,
       })
-    } else if ('signRequest' in this.opts) {
-      if (typeof this.opts.signRequest !== 'function') {
+    }
+    if ('signRequest' in opts && opts.signRequest != null) {
+      if (typeof opts.signRequest !== 'function') {
         throw new TypeError('signRequest must be a function')
       }
       // Mode: Custom signing function
-      this.#s3Client = new S3mini({
-        signRequest: this.opts.signRequest,
+      return new S3mini({
+        signRequest: opts.signRequest,
       })
-    } else {
-      throw new TypeError(
-        'One of options `companionEndpoint`, `signRequest`, or `getCredentials` is required',
-      )
     }
+    throw new TypeError(
+      'One of options `companionEndpoint`, `signRequest`, or `getCredentials` is required',
+    )
   }
 
   // --------------------------------------------------------------------------
@@ -360,7 +401,10 @@ export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
   #generateKey(file: UppyFile<M, B>): string {
     // in companion mode, no need to run the generateObjectKey function even if it's passed by the user,
     // because the key is generated on the server side and we need to remove the option to pass generateObjectKey in companion mode.
-    if ('companionEndpoint' in this.opts) {
+    if (
+      'companionEndpoint' in this.opts &&
+      this.opts.companionEndpoint != null
+    ) {
       return file.name
     }
     return (
