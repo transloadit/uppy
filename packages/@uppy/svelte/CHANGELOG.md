@@ -1,5 +1,14 @@
 # @uppy/svelte
 
+## 6.1.1
+
+### Patch Changes
+
+- 43f9f26: Update README documentation and usage examples for Uppy v6.
+- Updated dependencies [b78bb9a]
+- Updated dependencies [b330c57]
+  - @uppy/components@2.2.1
+
 ## 6.1.0
 
 ### Minor Changes

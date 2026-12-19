@@ -1,5 +1,15 @@
 # @uppy/remote-sources
 
+## 4.0.1
+
+### Patch Changes
+
+- 43f9f26: Update README documentation and usage examples for Uppy v6.
+- Updated dependencies [61900cc]
+- Updated dependencies [b330c57]
+  - @uppy/onedrive@6.0.2
+  - @uppy/dashboard@6.0.5
+
 ## 4.0.0
 
 ### Patch Changes
