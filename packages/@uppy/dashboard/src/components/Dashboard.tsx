@@ -56,6 +56,7 @@ type DashboardUIProps<M extends Meta, B extends Body> = {
   totalFileCount: number
   totalProgress: number
   allowNewUpload: boolean
+  canAddFiles: boolean
   acquirers: TargetWithRender[]
   theme: string
   disabled: boolean

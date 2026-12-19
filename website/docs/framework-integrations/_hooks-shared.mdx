@@ -30,6 +30,23 @@ Creates a file input for programmatic file selection using Uppy.
 - `getInputProps: Function`
 - `getButtonProps: Function`
 
+:::note
+
+`useDropzone` and `useFileInput` add files with
+[`uppy.addFiles()`](/docs/uppy/#addfilesfiles), which doesn’t throw when a file
+fails a [restriction](/docs/uppy/#restrictions). Headless UIs render no
+Informer, so the [`restriction-failed`](/docs/uppy/#restriction-failed) event is
+the way to learn that a file was rejected. Listen for it to show your own
+message:
+
+```js
+uppy.on('restriction-failed', (file, error) => {
+  showError(file ? `${file.name}: ${error.message}` : error.message)
+})
+```
+
+:::
+
 #### `useRemoteSource(sourceId, options?)`
 
 Manages remote source connections (cloud storage providers).

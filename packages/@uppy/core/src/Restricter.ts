@@ -9,6 +9,12 @@ export type Restrictions = {
   minFileSize: number | null
   maxTotalFileSize: number | null
   maxNumberOfFiles: number | null
+  /**
+   * What happens when adding files would go over `maxNumberOfFiles`:
+   * `'reject'` refuses the new files, `'replace'` removes the oldest files to
+   * make room for them, once they have passed the other restrictions.
+   */
+  whenFull?: 'reject' | 'replace'
   minNumberOfFiles: number | null
   allowedFileTypes: string[] | null
   requiredMetaFields: string[]
@@ -30,6 +36,7 @@ const defaultOptions = {
   minFileSize: null,
   maxTotalFileSize: null,
   maxNumberOfFiles: null,
+  whenFull: 'reject' as const,
   minNumberOfFiles: null,
   allowedFileTypes: null,
   requiredMetaFields: [],
@@ -77,16 +84,18 @@ class Restricter<M extends Meta, B extends Body> {
     }
   }
 
-  // Because these operations are slow, we cannot run them for every file (if we are adding multiple files)
-  validateAggregateRestrictions(
-    existingFiles: ValidateableFile<M, B>[],
-    addingFiles: ValidateableFile<M, B>[],
-  ): void {
+  /**
+   * The restrictions on all files together (`maxNumberOfFiles`,
+   * `maxTotalFileSize`), checked on the files as they would be after a
+   * change. Ghost files (Golden Retriever placeholders) don't count towards
+   * the number of files.
+   */
+  validateFiles(files: ValidateableFile<M, B>[]): void {
     const { maxTotalFileSize, maxNumberOfFiles } = this.getOpts().restrictions
 
     if (maxNumberOfFiles) {
-      const nonGhostFiles = existingFiles.filter((f) => !f.isGhost)
-      if (nonGhostFiles.length + addingFiles.length > maxNumberOfFiles) {
+      const nonGhostFiles = files.filter((f) => !f.isGhost)
+      if (nonGhostFiles.length > maxNumberOfFiles) {
         throw new RestrictionError(
           `${this.getI18n()('youCanOnlyUploadX', {
             smart_count: maxNumberOfFiles,
@@ -96,7 +105,7 @@ class Restricter<M extends Meta, B extends Body> {
     }
 
     if (maxTotalFileSize) {
-      const totalFilesSize = [...existingFiles, ...addingFiles].reduce(
+      const totalFilesSize = files.reduce(
         (total, f) => total + (f.size ?? 0),
         0,
       )
@@ -109,6 +118,28 @@ class Restricter<M extends Meta, B extends Body> {
         )
       }
     }
+  }
+
+  /**
+   * With `whenFull: 'replace'`, the files that make room in `files` (the files
+   * as they would be after adding `newFiles`) so that they fit
+   * `maxNumberOfFiles`: the oldest first, never a new one, never a ghost.
+   * Nothing when they fit, when there is no new file to make room for, or
+   * when the new files alone are too many: then `validateFiles` refuses them.
+   */
+  getFilesToReplace<F extends ValidateableFile<M, B>>(
+    files: F[],
+    newFiles: ReadonlySet<ValidateableFile<M, B>>,
+  ): F[] {
+    const { maxNumberOfFiles, whenFull } = this.getOpts().restrictions
+    if (whenFull !== 'replace' || !maxNumberOfFiles) return []
+
+    const counted = files.filter((f) => !f.isGhost)
+    const excess = counted.length - maxNumberOfFiles
+    const replaceable = counted.filter((f) => !newFiles.has(f))
+    const hasNewFile = replaceable.length < counted.length
+    if (!hasNewFile || excess <= 0 || excess > replaceable.length) return []
+    return replaceable.slice(0, excess)
   }
 
   validateSingleFile(file: ValidateableFile<M, B>): void {
@@ -161,16 +192,6 @@ class Restricter<M extends Meta, B extends Body> {
         { file } as { file: UppyFile<M, B> },
       )
     }
-  }
-
-  validate(
-    existingFiles: ValidateableFile<M, B>[],
-    addingFiles: ValidateableFile<M, B>[],
-  ): void {
-    for (const addingFile of addingFiles) {
-      this.validateSingleFile(addingFile)
-    }
-    this.validateAggregateRestrictions(existingFiles, addingFiles)
   }
 
   validateMinNumberOfFiles(files: State<M, B>['files']): void {
