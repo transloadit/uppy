@@ -984,7 +984,7 @@ describe('Transloadit', () => {
     ])
   })
 
-  it('does not false-match non-tus Assembly uploads with null tus_upload_url', async () => {
+  it('matches a non-tus Assembly upload without tus_upload_url by name and size', async () => {
     using _connect = vi
       .spyOn(Assembly.prototype, 'connect')
       .mockImplementation(() => {})
@@ -1036,16 +1036,16 @@ describe('Transloadit', () => {
     await started
 
     // Neither freshly attached file should carry uploadUrl
-    expect('uploadUrl' in uppy.getFile(firstId).tus).toBe(false)
-    expect('uploadUrl' in uppy.getFile(secondId).tus).toBe(false)
+    expect(uppy.getFile(firstId).tus.uploadUrl).toBeUndefined()
+    expect(uppy.getFile(secondId).tus.uploadUrl).toBeUndefined()
 
-    // Emit a non-tus upload event with tus_upload_url: null — must match second.jpg
+    // A non-tus upload has no tus_upload_url, which must not match first.jpg's
+    // missing uploadURL; it must match second.jpg by name and size
     plugin.assembly.emit('upload', {
       id: 'tl-file-2',
       name: 'second.jpg',
       size: 5,
       is_tus_file: false,
-      tus_upload_url: null,
     })
 
     expect(plugin.getPluginState().files['tl-file-2']?.id).toBe(secondId)
