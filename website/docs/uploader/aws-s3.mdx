@@ -480,6 +480,31 @@ with built-in defaults (there is no `retryDelays` option in Uppy 6):
   `InvalidAccessKeyId` response from S3 clears the credential cache, calls
   `getCredentials()` again, and retries the request once.
 
+### Resuming and stale upload IDs
+
+When a multipart upload starts, `@uppy/aws-s3` stores `{ uploadId, key }` on
+`file.s3Multipart` so retries, pauses, and page reloads (with
+[Golden Retriever](/docs/golden-retriever/)) can resume by calling `ListParts`
+and uploading only the remaining parts. `file.s3Multipart` is cleared once the
+upload completes or is aborted.
+
+- **Stale upload IDs (`404 NoSuchUpload`):** If `ListParts` returns HTTP `404`
+  with the S3 error code `NoSuchUpload` (for example, because the multipart
+  upload already completed before the last recovery snapshot, was aborted
+  server-side, or expired under a bucket lifecycle rule), `@uppy/aws-s3` clears
+  `file.s3Multipart`, resets the file’s upload progress to `0%`, re-evaluates
+  [`shouldUseMultipart`](#shouldusemultipartfile), and starts a fresh upload
+  automatically instead of failing permanently on every retry.
+- **Companion mode:** Companion returns HTTP `404` with
+  `{ code: 'NoSuchUpload', error }` for `NoSuchUpload` on multipart
+  `ListParts`, `CompleteMultipartUpload`, and `AbortMultipartUpload` endpoints.
+  Both `@uppy/aws-s3` and `@uppy/companion` must be upgraded for automatic
+  recovery in [`companionEndpoint`](#companionendpoint) mode.
+- **Other resume errors:** Non-`NoSuchUpload` errors during `ListParts` (such as
+  `403 AccessDenied`, `404 NoSuchBucket`, or network failures) keep
+  `file.s3Multipart` intact and emit [`upload-error`](/docs/uppy/#upload-error)
+  so the user can retry once the underlying issue is resolved.
+
 ### Events
 
 #### `s3-multipart:part-uploaded`
