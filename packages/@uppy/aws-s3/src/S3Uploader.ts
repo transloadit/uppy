@@ -287,24 +287,7 @@ export default class S3Uploader<M extends Meta, B extends Body> {
       )
       this.#uploadId = undefined
       this.#resolvedKey = undefined
-
-      // Re-evaluate multipart mode for the fresh upload against current options
-      // and file size (a restored file may have forced multipart only because
-      // of its now-expired `s3Multipart` state).
-      const useMultipart =
-        this.#options.shouldUseMultipart === true && this.#data.size > 0
-      this.#shouldUseMultipart = useMultipart
-      if (!useMultipart) {
-        this.#chunks = [
-          { index: 0, start: 0, end: this.#data.size, size: this.#data.size },
-        ]
-        this.#chunkState = [{ uploaded: 0 }]
-      } else {
-        for (const state of this.#chunkState) {
-          state.uploaded = 0
-          state.etag = undefined
-        }
-      }
+      this.#chunkState = this.#chunks.map(() => ({ uploaded: 0 }))
 
       // Reset percentage/bytesUploaded in file state as well: Uppy Core ignores
       // `upload-progress` events while `file.progress.percentage === 100`, which
@@ -323,11 +306,7 @@ export default class S3Uploader<M extends Meta, B extends Body> {
       }
       this.#onProgress()
 
-      if (useMultipart) {
-        await this.#uploadMultipart(signal)
-      } else {
-        await this.#uploadNonMultipart(signal)
-      }
+      await this.#uploadMultipart(signal)
       return
     }
     // Drop progress reported by the aborted attempt; those parts restart.

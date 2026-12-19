@@ -297,11 +297,9 @@ const contentLengthRanges = (conditions: Conditions) =>
 // ListParts quotes ETags; Uppy sends them without.
 const unquote = (etag: string) => etag.replace(/^"|"$/g, '')
 
-function isNoSuchUpload(err: unknown): boolean {
-  if (typeof err !== 'object' || err === null) return false
-  const record = err as Record<string, unknown>
-  return record['name'] === 'NoSuchUpload' || record['Code'] === 'NoSuchUpload'
-}
+// SDK v3 sets `name` to the S3 error code.
+const isNoSuchUpload = (err: unknown) =>
+  (err as { name?: unknown } | null)?.name === 'NoSuchUpload'
 
 function handleNoSuchUpload(
   res: Response,

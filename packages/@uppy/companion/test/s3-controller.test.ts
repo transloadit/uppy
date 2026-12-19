@@ -603,7 +603,6 @@ describe('multipart target bounds', () => {
 describe('NoSuchUpload error handling', () => {
   test.each([
     ['name', Object.assign(new Error('not found'), { name: 'NoSuchUpload' })],
-    ['Code', Object.assign(new Error('not found'), { Code: 'NoSuchUpload' })],
   ])(
     'returns 404 with code NoSuchUpload for ListParts when S3 error has %s',
     async (_label, s3Err) => {
