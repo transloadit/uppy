@@ -73,7 +73,7 @@ export interface CreateMultipartUploadRequest {
    * The object's S3 metadata. Fields that aren't strings are sent to S3 as
    * their string form; anything other than an object counts as `{}`.
    */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown> | undefined
 }
 
 /** The answer to `POST /s3/multipart`. Fields S3 leaves out are left out. */

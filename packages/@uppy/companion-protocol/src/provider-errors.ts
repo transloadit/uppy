@@ -6,28 +6,25 @@
  * Only ever add codes: Uppy versions in the field know the existing ones, and
  * show a generic message for codes they don't know.
  */
-export const PROVIDER_ERROR_CODES = [
-  'S3_ALREADY_EXISTS',
-  'S3_CONFLICT',
-  'S3_DESTINATION_MUST_BE_FILE',
-  'S3_FILE_TOO_LARGE_TO_MOVE',
-  'S3_FOLDER_INTO_ITSELF',
-  'S3_FOLDER_MOVE_NOT_SUPPORTED',
-  'S3_FOLDER_NOT_EMPTY',
-  'S3_INVALID_GRANT',
-  'S3_INVALID_NAME',
-  'S3_NOT_CONFIGURED',
-  'S3_NOT_FOUND',
-  'S3_OUTSIDE_ALLOWED_FOLDER',
-  'S3_READ_ONLY_SESSION',
-  'S3_REQUEST_FAILED',
-  'S3_SELECTED_IN_OTHER_SESSION',
-  'WEBDAV_CANNOT_CONNECT',
-  'WEBDAV_INVALID_URL',
-  'WEBDAV_LOGIN_FAILED',
-] as const
-
-export type ProviderErrorCode = (typeof PROVIDER_ERROR_CODES)[number]
+export type ProviderErrorCode =
+  | 'S3_ALREADY_EXISTS'
+  | 'S3_CONFLICT'
+  | 'S3_DESTINATION_MUST_BE_FILE'
+  | 'S3_FILE_TOO_LARGE_TO_MOVE'
+  | 'S3_FOLDER_INTO_ITSELF'
+  | 'S3_FOLDER_MOVE_NOT_SUPPORTED'
+  | 'S3_FOLDER_NOT_EMPTY'
+  | 'S3_INVALID_GRANT'
+  | 'S3_INVALID_NAME'
+  | 'S3_NOT_CONFIGURED'
+  | 'S3_NOT_FOUND'
+  | 'S3_OUTSIDE_ALLOWED_FOLDER'
+  | 'S3_READ_ONLY_SESSION'
+  | 'S3_REQUEST_FAILED'
+  | 'S3_SELECTED_IN_OTHER_SESSION'
+  | 'WEBDAV_CANNOT_CONNECT'
+  | 'WEBDAV_INVALID_URL'
+  | 'WEBDAV_LOGIN_FAILED'
 
 /**
  * The body of the 400 response to a provider request that failed for a reason
