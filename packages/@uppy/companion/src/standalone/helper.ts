@@ -373,13 +373,14 @@ const getConfigFromEnv = (): StandaloneCompanionOptions => {
 }
 
 const getConfigPath = (): string | undefined => {
-  // Also handles `--config=path` and `-cpath`; a bare flag parses as `true`.
+  // Also handles `--config=path` and `-cpath`.
   const { config } = parseArgs({
     options: { config: { type: 'string', short: 'c' } },
     strict: false,
   }).values
   if (config === undefined) return process.env['COMPANION_CONFIG_FILE']
-  if (typeof config !== 'string') {
+  // A bare flag parses as `true`, `--config=` as an empty string.
+  if (typeof config !== 'string' || !config) {
     throw new Error('--config requires a config file path')
   }
   return config

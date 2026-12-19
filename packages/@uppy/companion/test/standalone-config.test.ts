@@ -75,12 +75,15 @@ test('lists in the JSON replace those from the environment', () => {
   expect(getCompanionOptions().uploadUrls).toEqual(['https://c.example/'])
 })
 
-test.each(['-c', '--config'])('requires a path after %s', (flag) => {
-  vi.stubEnv('COMPANION_CONFIG_FILE', undefined)
-  vi.stubEnv('COMPANION_CONFIG_JSON', undefined)
-  process.argv = ['node', 'companion', flag]
-  expect(() => getCompanionOptions()).toThrow('requires a config file path')
-})
+test.each(['-c', '--config', '--config='])(
+  'requires a path after %s',
+  (flag) => {
+    vi.stubEnv('COMPANION_CONFIG_FILE', undefined)
+    vi.stubEnv('COMPANION_CONFIG_JSON', undefined)
+    process.argv = ['node', 'companion', flag]
+    expect(() => getCompanionOptions()).toThrow('requires a config file path')
+  },
+)
 
 test('rejects conflicting file and inline configuration', () => {
   vi.stubEnv('COMPANION_CONFIG_JSON', '{}')
