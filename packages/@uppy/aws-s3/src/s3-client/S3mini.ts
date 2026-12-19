@@ -485,7 +485,7 @@ class S3mini extends S3Client {
   }: IT.CompleteMultipartUploadParams) {
     const xmlBody = this._buildCompleteMultipartUploadXml(parts)
 
-    const { xhr } = await this.request({
+    const { xhr, url } = await this.request({
       request: { method: 'POST', key, uploadId },
       contentType: C.XML_CONTENT_TYPE,
       data: xmlBody,
@@ -512,21 +512,30 @@ class S3mini extends S3Client {
         // read: every later request would be signed for it, and a signer that
         // derives the key on each request would prefix an already-prefixed key
         // and get `NoSuchUpload`.
-        const resultLocation = (r.Location || r.location) as string | undefined
+        const rawLocation = r.Location || r.location
+        const resultLocation =
+          typeof rawLocation === 'string' && rawLocation.trim()
+            ? rawLocation
+            : undefined
         const resultBucket = (r.Bucket || r.bucket) as string | undefined
-        const resultKey = (r.Key || r.key) as string | undefined
+        const rawKey = r.Key || r.key
+        const resultKey =
+          typeof rawKey === 'string' && rawKey.trim() ? rawKey : undefined
         const rawEtag = (r.ETag || r.eTag || r.etag) as string | undefined
 
-        if (!resultLocation || !resultKey) {
+        if (!resultKey) {
           throw new Error(
-            `${C.ERROR_PREFIX}CompleteMultipartUpload response missing Location or Key: ${JSON.stringify(r)}`,
+            `${C.ERROR_PREFIX}CompleteMultipartUpload response missing Key: ${JSON.stringify(r)}`,
           )
         }
 
         const etag = rawEtag ? U.sanitizeXmlETag(rawEtag) : undefined
 
         return {
-          location: resultLocation,
+          // Some S3-compatible providers (e.g. Railway Storage Buckets) omit
+          // `<Location>` from `CompleteMultipartUploadResult`. Fall back to the
+          // request object URL, matching single-part `PutObject`.
+          location: resultLocation ?? U.removeQueryString(url),
           bucket: resultBucket,
           key: resultKey,
           etag,
