@@ -56,6 +56,15 @@ class HttpError extends Error {
   }
 }
 
+class UserFacingHttpError extends UserFacingApiError {
+  statusCode: number
+
+  constructor(statusCode: number, message: string, code?: string) {
+    super(message, code)
+    this.statusCode = statusCode
+  }
+}
+
 async function handleJSONResponse<ResJson>(res: Response): Promise<ResJson> {
   if (res.status === authErrorStatusCode) {
     throw new AuthError()
@@ -82,13 +91,14 @@ async function handleJSONResponse<ResJson>(res: Response): Promise<ResJson> {
   if (res.status >= 400 && res.status <= 499) {
     const { message, code } = errData
     if (typeof code === 'string') {
-      throw new UserFacingApiError(
+      throw new UserFacingHttpError(
+        res.status,
         typeof message === 'string' ? message : code,
         code,
       )
     }
     if (typeof message === 'string' && message) {
-      throw new UserFacingApiError(message)
+      throw new UserFacingHttpError(res.status, message)
     }
   }
 
@@ -378,15 +388,19 @@ export default class RequestClient<M extends Meta, B extends Body> {
       // throwing AbortError will cause p-retry to stop retrying
       if (isAuthError(outerErr)) throw new AbortError(outerErr)
 
-      if (!(outerErr instanceof Error) || outerErr.cause == null) throw outerErr
-      const err = outerErr.cause
+      if (!(outerErr instanceof Error)) throw outerErr
+      // request() passes user-facing errors through and wraps other HTTP errors.
+      const err = outerErr.cause ?? outerErr
 
-      const isRetryableHttpError = ({ statusCode }: HttpError) =>
+      const isRetryableHttpStatus = (statusCode: number) =>
         [408, 409, 429, 418, 423].includes(statusCode) ||
         (statusCode >= 500 &&
           statusCode <= 599 &&
           ![501, 505].includes(statusCode))
-      if (err instanceof HttpError && !isRetryableHttpError(err)) {
+      if (
+        (err instanceof HttpError || err instanceof UserFacingHttpError) &&
+        !isRetryableHttpStatus(err.statusCode)
+      ) {
         throw new AbortError(err)
       }
 
