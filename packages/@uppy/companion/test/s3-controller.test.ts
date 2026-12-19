@@ -601,24 +601,22 @@ describe('multipart target bounds', () => {
 })
 
 describe('NoSuchUpload error handling', () => {
-  test.each([
-    ['name', Object.assign(new Error('not found'), { name: 'NoSuchUpload' })],
-  ])(
-    'returns 404 with code NoSuchUpload for ListParts when S3 error has %s',
-    async (_label, s3Err) => {
-      routeErrors.mockClear()
-      const send = vi.fn(() => Promise.reject(s3Err))
-      const res = await request(makeApp(send))
-        .get('/s3/multipart/stale-upload-id')
-        .query({ key: 'a.jpg' })
-        .expect(404)
-      expect(res.body).toEqual({
-        error: 'The specified multipart upload does not exist.',
-        code: 'NoSuchUpload',
-      })
-      expect(routeErrors).not.toHaveBeenCalled()
-    },
-  )
+  test('returns 404 with code NoSuchUpload for ListParts', async () => {
+    const s3Err = Object.assign(new Error('not found'), {
+      name: 'NoSuchUpload',
+    })
+    routeErrors.mockClear()
+    const send = vi.fn(() => Promise.reject(s3Err))
+    const res = await request(makeApp(send))
+      .get('/s3/multipart/stale-upload-id')
+      .query({ key: 'a.jpg' })
+      .expect(404)
+    expect(res.body).toEqual({
+      error: 'The specified multipart upload does not exist.',
+      code: 'NoSuchUpload',
+    })
+    expect(routeErrors).not.toHaveBeenCalled()
+  })
 
   test('returns 404 with code NoSuchUpload for CompleteMultipartUpload and AbortMultipartUpload', async () => {
     routeErrors.mockClear()

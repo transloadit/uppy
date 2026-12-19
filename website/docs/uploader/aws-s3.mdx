@@ -489,8 +489,9 @@ uploading only the remaining parts. If `ListParts` fails with the S3 error code
 `NoSuchUpload` (the multipart upload completed before the last recovery
 snapshot, was aborted server-side, or expired under a bucket lifecycle rule),
 `@uppy/aws-s3` clears `file.s3Multipart`, resets the file’s progress to `0%`,
-and starts a new multipart upload under a newly generated key. If the earlier
-upload had in fact completed, its object stays in the bucket as a duplicate.
+and starts a new multipart upload, which gets a new key unless
+`generateObjectKey` returns the same one. If the earlier upload had in fact
+completed, its object then stays in the bucket as a duplicate.
 Other `ListParts` errors keep `file.s3Multipart` and fail the upload with
 [`upload-error`](/docs/uppy/#upload-error), so it can be retried.
 
