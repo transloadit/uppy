@@ -1,0 +1,581 @@
+{
+  "description": "The /s3/multipart endpoints as Companion answers them. Never change a recorded response: old Uppy versions depend on it. Add cases instead.",
+  "companionEnv": {
+    "COMPANION_AWS_KEY": "test_key",
+    "COMPANION_AWS_SECRET": "test_secret",
+    "COMPANION_AWS_BUCKET": "test-bucket",
+    "COMPANION_AWS_REGION": "us-east-1"
+  },
+  "now": "2026-01-01T00:00:00.000Z",
+  "cases": [
+    {
+      "name": "create: success",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart",
+        "body": {
+          "filename": "photo.jpg",
+          "metadata": {
+            "name": "photo.jpg",
+            "type": "image/jpeg"
+          },
+          "type": "image/jpeg"
+        }
+      },
+      "s3": {
+        "CreateMultipartUploadCommand": {
+          "Bucket": "test-bucket",
+          "Key": "photo.jpg",
+          "UploadId": "upload-1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "key": "photo.jpg",
+          "uploadId": "upload-1",
+          "bucket": "test-bucket"
+        }
+      }
+    },
+    {
+      "name": "create: success without metadata",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart",
+        "body": {
+          "filename": "photo.jpg",
+          "type": "image/jpeg"
+        }
+      },
+      "s3": {
+        "CreateMultipartUploadCommand": {
+          "Bucket": "test-bucket",
+          "Key": "photo.jpg",
+          "UploadId": "upload-1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "key": "photo.jpg",
+          "uploadId": "upload-1",
+          "bucket": "test-bucket"
+        }
+      }
+    },
+    {
+      "name": "create: metadata that is not an object is ignored",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart",
+        "body": {
+          "filename": "photo.jpg",
+          "metadata": "nope",
+          "type": "image/jpeg"
+        }
+      },
+      "s3": {
+        "CreateMultipartUploadCommand": {
+          "Bucket": "test-bucket",
+          "Key": "photo.jpg",
+          "UploadId": "upload-1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "key": "photo.jpg",
+          "uploadId": "upload-1",
+          "bucket": "test-bucket"
+        }
+      }
+    },
+    {
+      "name": "create: S3 answers without a key",
+      "note": "The fields S3 leaves out are left out of the response too.",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart",
+        "body": {
+          "filename": "photo.jpg",
+          "type": "image/jpeg"
+        }
+      },
+      "s3": {
+        "CreateMultipartUploadCommand": {
+          "UploadId": "upload-1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "uploadId": "upload-1"
+        }
+      }
+    },
+    {
+      "name": "create: missing filename",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart",
+        "body": {
+          "type": "image/jpeg"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "s3: the \"filename\" field is required and must be a non-empty string"
+        }
+      }
+    },
+    {
+      "name": "create: missing type",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart",
+        "body": {
+          "filename": "photo.jpg"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "s3: content type must be a string"
+        }
+      }
+    },
+    {
+      "name": "create: no body",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "s3: the \"filename\" field is required and must be a non-empty string"
+        }
+      }
+    },
+    {
+      "name": "create: invalid JSON",
+      "note": "Body parser errors come from the standalone server's error handler, with `message` rather than `error`. The message is the runtime's JSON.parse error, so it differs between Node versions.",
+      "varies": ["message"],
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart",
+        "rawBody": "{",
+        "contentType": "application/json"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "message": "Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+        }
+      }
+    },
+    {
+      "name": "create: S3 fails",
+      "note": "Errors from S3 go to the error handler: this is the standalone server's; Companion used as middleware leaves them to the host app. The handler adds `requestId: req.id`, but nothing sets `req.id`, so it's always left out.",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart",
+        "body": {
+          "filename": "photo.jpg",
+          "type": "image/jpeg"
+        }
+      },
+      "s3": {
+        "CreateMultipartUploadCommand": {
+          "$error": {
+            "name": "AccessDenied",
+            "message": "Access Denied",
+            "httpStatusCode": 403
+          }
+        }
+      },
+      "response": {
+        "status": 500,
+        "body": {
+          "message": "Something went wrong"
+        }
+      }
+    },
+    {
+      "name": "list parts: success",
+      "note": "The parts are S3's ListParts `Part` objects as they are: PartNumber is a number, ETag is quoted, LastModified is a date string.",
+      "request": {
+        "method": "GET",
+        "path": "/s3/multipart/upload-1?key=photo.jpg"
+      },
+      "s3": {
+        "ListPartsCommand": {
+          "Parts": [
+            {
+              "PartNumber": 1,
+              "ETag": "\"etag-1\"",
+              "Size": 5242880,
+              "LastModified": {
+                "$date": "2026-01-01T00:00:00.000Z"
+              }
+            },
+            {
+              "PartNumber": 2,
+              "ETag": "\"etag-2\"",
+              "Size": 1024,
+              "LastModified": {
+                "$date": "2026-01-01T00:00:01.000Z"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "PartNumber": 1,
+            "ETag": "\"etag-1\"",
+            "Size": 5242880,
+            "LastModified": "2026-01-01T00:00:00.000Z"
+          },
+          {
+            "PartNumber": 2,
+            "ETag": "\"etag-2\"",
+            "Size": 1024,
+            "LastModified": "2026-01-01T00:00:01.000Z"
+          }
+        ]
+      }
+    },
+    {
+      "name": "list parts: no parts",
+      "request": {
+        "method": "GET",
+        "path": "/s3/multipart/upload-1?key=photo.jpg"
+      },
+      "s3": {
+        "ListPartsCommand": {}
+      },
+      "response": {
+        "status": 200,
+        "body": []
+      }
+    },
+    {
+      "name": "list parts: missing key",
+      "request": {
+        "method": "GET",
+        "path": "/s3/multipart/upload-1"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "s3: the object key must be passed as a query parameter. For example: \"?key=abc.jpg\""
+        }
+      }
+    },
+    {
+      "name": "list parts: S3 fails",
+      "request": {
+        "method": "GET",
+        "path": "/s3/multipart/upload-1?key=photo.jpg"
+      },
+      "s3": {
+        "ListPartsCommand": {
+          "$error": {
+            "name": "AccessDenied",
+            "message": "Access Denied",
+            "httpStatusCode": 403
+          }
+        }
+      },
+      "response": {
+        "status": 500,
+        "body": {
+          "message": "Something went wrong"
+        }
+      }
+    },
+    {
+      "name": "sign part: success",
+      "request": {
+        "method": "GET",
+        "path": "/s3/multipart/upload-1/1?key=photo.jpg"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "url": "https://test-bucket.s3.us-east-1.amazonaws.com/photo.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=test_key%2F20260101%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20260101T000000Z&X-Amz-Expires=800&X-Amz-Signature=27977e63fc8c47334c6edecc61f82d1d5e80ea061025124488881849d52b4816&X-Amz-SignedHeaders=host&partNumber=1&uploadId=upload-1&x-amz-checksum-crc32=AAAAAA%3D%3D&x-amz-sdk-checksum-algorithm=CRC32&x-id=UploadPart",
+          "expires": 800
+        }
+      }
+    },
+    {
+      "name": "sign part: invalid part number",
+      "request": {
+        "method": "GET",
+        "path": "/s3/multipart/upload-1/0?key=photo.jpg"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "s3: the part number must be a number between 1 and 10000."
+        }
+      }
+    },
+    {
+      "name": "sign part: missing key",
+      "request": {
+        "method": "GET",
+        "path": "/s3/multipart/upload-1/1"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "s3: the object key must be passed as a query parameter. For example: \"?key=abc.jpg\""
+        }
+      }
+    },
+    {
+      "name": "batch sign parts: success",
+      "note": "Not used by current Uppy versions; older ones call it.",
+      "request": {
+        "method": "GET",
+        "path": "/s3/multipart/upload-1/batch?key=photo.jpg&partNumbers=1,2"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "presignedUrls": {
+            "1": "https://test-bucket.s3.us-east-1.amazonaws.com/photo.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=test_key%2F20260101%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20260101T000000Z&X-Amz-Expires=800&X-Amz-Signature=27977e63fc8c47334c6edecc61f82d1d5e80ea061025124488881849d52b4816&X-Amz-SignedHeaders=host&partNumber=1&uploadId=upload-1&x-amz-checksum-crc32=AAAAAA%3D%3D&x-amz-sdk-checksum-algorithm=CRC32&x-id=UploadPart",
+            "2": "https://test-bucket.s3.us-east-1.amazonaws.com/photo.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=test_key%2F20260101%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20260101T000000Z&X-Amz-Expires=800&X-Amz-Signature=4f64bf095994b02a47eceb3e245fa639916c749e43e87772521940568f246a0a&X-Amz-SignedHeaders=host&partNumber=2&uploadId=upload-1&x-amz-checksum-crc32=AAAAAA%3D%3D&x-amz-sdk-checksum-algorithm=CRC32&x-id=UploadPart"
+          }
+        }
+      }
+    },
+    {
+      "name": "batch sign parts: missing part numbers",
+      "request": {
+        "method": "GET",
+        "path": "/s3/multipart/upload-1/batch?key=photo.jpg"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "s3: the part numbers must be passed as a comma separated query parameter. For example: \"?partNumbers=4,6,7,21\""
+        }
+      }
+    },
+    {
+      "name": "batch sign parts: invalid part number",
+      "request": {
+        "method": "GET",
+        "path": "/s3/multipart/upload-1/batch?key=photo.jpg&partNumbers=1,0"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "s3: the part numbers must be a number between 1 and 10000."
+        }
+      }
+    },
+    {
+      "name": "batch sign parts: too many part numbers",
+      "request": {
+        "method": "GET",
+        "path": "/s3/multipart/upload-1/batch?key=photo.jpg&partNumbers=1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "s3: at most 100 part numbers can be signed per request."
+        }
+      }
+    },
+    {
+      "name": "batch sign parts: missing key",
+      "request": {
+        "method": "GET",
+        "path": "/s3/multipart/upload-1/batch?partNumbers=1"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "s3: the object key must be passed as a query parameter. For example: \"?key=abc.jpg\""
+        }
+      }
+    },
+    {
+      "name": "complete: success",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart/upload-1/complete?key=photo.jpg",
+        "body": {
+          "parts": [
+            {
+              "PartNumber": 1,
+              "ETag": "etag-1"
+            },
+            {
+              "PartNumber": 2,
+              "ETag": "etag-2"
+            }
+          ]
+        }
+      },
+      "s3": {
+        "CompleteMultipartUploadCommand": {
+          "Location": "https://test-bucket.s3.us-east-1.amazonaws.com/photo.jpg",
+          "Bucket": "test-bucket",
+          "Key": "photo.jpg",
+          "ETag": "\"etag-final\""
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "location": "https://test-bucket.s3.us-east-1.amazonaws.com/photo.jpg",
+          "key": "photo.jpg",
+          "bucket": "test-bucket"
+        }
+      }
+    },
+    {
+      "name": "complete: malformed parts",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart/upload-1/complete?key=photo.jpg",
+        "body": {
+          "parts": [
+            {
+              "PartNumber": "1",
+              "ETag": "etag-1"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "s3: `parts` must be an array of {ETag, PartNumber} objects."
+        }
+      }
+    },
+    {
+      "name": "complete: no body",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart/upload-1/complete?key=photo.jpg"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "s3: `parts` must be an array of {ETag, PartNumber} objects."
+        }
+      }
+    },
+    {
+      "name": "complete: missing key",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart/upload-1/complete",
+        "body": {
+          "parts": [
+            {
+              "PartNumber": 1,
+              "ETag": "etag-1"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "s3: the object key must be passed as a query parameter. For example: \"?key=abc.jpg\""
+        }
+      }
+    },
+    {
+      "name": "complete: S3 fails",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart/upload-1/complete?key=photo.jpg",
+        "body": {
+          "parts": [
+            {
+              "PartNumber": 1,
+              "ETag": "etag-1"
+            }
+          ]
+        }
+      },
+      "s3": {
+        "CompleteMultipartUploadCommand": {
+          "$error": {
+            "name": "AccessDenied",
+            "message": "Access Denied",
+            "httpStatusCode": 403
+          }
+        }
+      },
+      "response": {
+        "status": 500,
+        "body": {
+          "message": "Something went wrong"
+        }
+      }
+    },
+    {
+      "name": "abort: success",
+      "request": {
+        "method": "DELETE",
+        "path": "/s3/multipart/upload-1?key=photo.jpg"
+      },
+      "s3": {
+        "AbortMultipartUploadCommand": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {}
+      }
+    },
+    {
+      "name": "abort: missing key",
+      "request": {
+        "method": "DELETE",
+        "path": "/s3/multipart/upload-1"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "s3: the object key must be passed as a query parameter. For example: \"?key=abc.jpg\""
+        }
+      }
+    },
+    {
+      "name": "abort: S3 fails",
+      "request": {
+        "method": "DELETE",
+        "path": "/s3/multipart/upload-1?key=photo.jpg"
+      },
+      "s3": {
+        "AbortMultipartUploadCommand": {
+          "$error": {
+            "name": "AccessDenied",
+            "message": "Access Denied",
+            "httpStatusCode": 403
+          }
+        }
+      },
+      "response": {
+        "status": 500,
+        "body": {
+          "message": "Something went wrong"
+        }
+      }
+    }
+  ]
+}

@@ -5,6 +5,7 @@
     { "path": "./packages/@uppy/aws-s3/tsconfig.json" },
     { "path": "./packages/@uppy/box/tsconfig.json" },
     { "path": "./packages/@uppy/companion/tsconfig.json" },
+    { "path": "./packages/@uppy/companion-protocol/tsconfig.json" },
     { "path": "./packages/@uppy/components/tsconfig.json" },
     { "path": "./packages/@uppy/compressor/tsconfig.json" },
     { "path": "./packages/@uppy/core/tsconfig.json" },

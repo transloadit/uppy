@@ -8837,6 +8837,15 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@uppy/companion-protocol@workspace:packages/@uppy/companion-protocol":
+  version: 0.0.0-use.local
+  resolution: "@uppy/companion-protocol@workspace:packages/@uppy/companion-protocol"
+  dependencies:
+    "@uppy-dev/tsconfig": "workspace:^"
+    typescript: "npm:^7.0.2"
+  languageName: unknown
+  linkType: soft
+
 "@uppy/companion@npm:*, @uppy/companion@workspace:packages/@uppy/companion":
   version: 0.0.0-use.local
   resolution: "@uppy/companion@workspace:packages/@uppy/companion"

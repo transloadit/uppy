@@ -1,0 +1,37 @@
+{
+  "name": "@uppy/companion-protocol",
+  "description": "The types of the requests and responses between Uppy and Companion, shared by both.",
+  "version": "0.0.0",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc --build tsconfig.build.json",
+    "typecheck": "tsc --build"
+  },
+  "keywords": [
+    "uppy",
+    "companion"
+  ],
+  "homepage": "https://uppy.io",
+  "bugs": {
+    "url": "https://github.com/transloadit/uppy/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/transloadit/uppy.git"
+  },
+  "files": [
+    "src",
+    "lib",
+    "CHANGELOG.md"
+  ],
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "devDependencies": {
+    "@uppy-dev/tsconfig": "workspace:^",
+    "typescript": "^7.0.2"
+  }
+}
