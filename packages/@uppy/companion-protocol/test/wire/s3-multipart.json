@@ -1,6 +1,6 @@
 {
   "description": "The /s3/multipart endpoints as Companion answers them. Never change a recorded response: old Uppy versions depend on it. Add cases instead.",
-  "companionEnv": {
+  "env": {
     "COMPANION_AWS_KEY": "test_key",
     "COMPANION_AWS_SECRET": "test_secret",
     "COMPANION_AWS_BUCKET": "test-bucket",
@@ -22,7 +22,7 @@
           "type": "image/jpeg"
         }
       },
-      "s3": {
+      "aws": {
         "CreateMultipartUploadCommand": {
           "Bucket": "test-bucket",
           "Key": "photo.jpg",
@@ -31,6 +31,9 @@
       },
       "response": {
         "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "key": "photo.jpg",
           "uploadId": "upload-1",
@@ -48,7 +51,7 @@
           "type": "image/jpeg"
         }
       },
-      "s3": {
+      "aws": {
         "CreateMultipartUploadCommand": {
           "Bucket": "test-bucket",
           "Key": "photo.jpg",
@@ -57,6 +60,9 @@
       },
       "response": {
         "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "key": "photo.jpg",
           "uploadId": "upload-1",
@@ -75,7 +81,7 @@
           "type": "image/jpeg"
         }
       },
-      "s3": {
+      "aws": {
         "CreateMultipartUploadCommand": {
           "Bucket": "test-bucket",
           "Key": "photo.jpg",
@@ -84,6 +90,9 @@
       },
       "response": {
         "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "key": "photo.jpg",
           "uploadId": "upload-1",
@@ -102,13 +111,16 @@
           "type": "image/jpeg"
         }
       },
-      "s3": {
+      "aws": {
         "CreateMultipartUploadCommand": {
           "UploadId": "upload-1"
         }
       },
       "response": {
         "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "uploadId": "upload-1"
         }
@@ -125,6 +137,9 @@
       },
       "response": {
         "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "error": "s3: the \"filename\" field is required and must be a non-empty string"
         }
@@ -141,6 +156,9 @@
       },
       "response": {
         "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "error": "s3: content type must be a string"
         }
@@ -154,6 +172,9 @@
       },
       "response": {
         "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "error": "s3: the \"filename\" field is required and must be a non-empty string"
         }
@@ -171,6 +192,9 @@
       },
       "response": {
         "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "message": "Expected property name or '}' in JSON at position 1 (line 1 column 2)"
         }
@@ -187,7 +211,7 @@
           "type": "image/jpeg"
         }
       },
-      "s3": {
+      "aws": {
         "CreateMultipartUploadCommand": {
           "$error": {
             "name": "AccessDenied",
@@ -198,6 +222,9 @@
       },
       "response": {
         "status": 500,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "message": "Something went wrong"
         }
@@ -210,7 +237,7 @@
         "method": "GET",
         "path": "/s3/multipart/upload-1?key=photo.jpg"
       },
-      "s3": {
+      "aws": {
         "ListPartsCommand": {
           "Parts": [
             {
@@ -234,6 +261,9 @@
       },
       "response": {
         "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": [
           {
             "PartNumber": 1,
@@ -256,11 +286,14 @@
         "method": "GET",
         "path": "/s3/multipart/upload-1?key=photo.jpg"
       },
-      "s3": {
+      "aws": {
         "ListPartsCommand": {}
       },
       "response": {
         "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": []
       }
     },
@@ -272,6 +305,9 @@
       },
       "response": {
         "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "error": "s3: the object key must be passed as a query parameter. For example: \"?key=abc.jpg\""
         }
@@ -283,7 +319,7 @@
         "method": "GET",
         "path": "/s3/multipart/upload-1?key=photo.jpg"
       },
-      "s3": {
+      "aws": {
         "ListPartsCommand": {
           "$error": {
             "name": "AccessDenied",
@@ -294,6 +330,9 @@
       },
       "response": {
         "status": 500,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "message": "Something went wrong"
         }
@@ -307,6 +346,9 @@
       },
       "response": {
         "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "url": "https://test-bucket.s3.us-east-1.amazonaws.com/photo.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=test_key%2F20260101%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20260101T000000Z&X-Amz-Expires=800&X-Amz-Signature=27977e63fc8c47334c6edecc61f82d1d5e80ea061025124488881849d52b4816&X-Amz-SignedHeaders=host&partNumber=1&uploadId=upload-1&x-amz-checksum-crc32=AAAAAA%3D%3D&x-amz-sdk-checksum-algorithm=CRC32&x-id=UploadPart",
           "expires": 800
@@ -321,6 +363,9 @@
       },
       "response": {
         "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "error": "s3: the part number must be a number between 1 and 10000."
         }
@@ -334,6 +379,9 @@
       },
       "response": {
         "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "error": "s3: the object key must be passed as a query parameter. For example: \"?key=abc.jpg\""
         }
@@ -348,6 +396,9 @@
       },
       "response": {
         "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "presignedUrls": {
             "1": "https://test-bucket.s3.us-east-1.amazonaws.com/photo.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=test_key%2F20260101%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20260101T000000Z&X-Amz-Expires=800&X-Amz-Signature=27977e63fc8c47334c6edecc61f82d1d5e80ea061025124488881849d52b4816&X-Amz-SignedHeaders=host&partNumber=1&uploadId=upload-1&x-amz-checksum-crc32=AAAAAA%3D%3D&x-amz-sdk-checksum-algorithm=CRC32&x-id=UploadPart",
@@ -364,6 +415,9 @@
       },
       "response": {
         "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "error": "s3: the part numbers must be passed as a comma separated query parameter. For example: \"?partNumbers=4,6,7,21\""
         }
@@ -377,6 +431,9 @@
       },
       "response": {
         "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "error": "s3: the part numbers must be a number between 1 and 10000."
         }
@@ -390,6 +447,9 @@
       },
       "response": {
         "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "error": "s3: at most 100 part numbers can be signed per request."
         }
@@ -403,6 +463,9 @@
       },
       "response": {
         "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "error": "s3: the object key must be passed as a query parameter. For example: \"?key=abc.jpg\""
         }
@@ -426,7 +489,7 @@
           ]
         }
       },
-      "s3": {
+      "aws": {
         "CompleteMultipartUploadCommand": {
           "Location": "https://test-bucket.s3.us-east-1.amazonaws.com/photo.jpg",
           "Bucket": "test-bucket",
@@ -436,6 +499,9 @@
       },
       "response": {
         "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "location": "https://test-bucket.s3.us-east-1.amazonaws.com/photo.jpg",
           "key": "photo.jpg",
@@ -459,6 +525,9 @@
       },
       "response": {
         "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "error": "s3: `parts` must be an array of {ETag, PartNumber} objects."
         }
@@ -472,6 +541,9 @@
       },
       "response": {
         "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "error": "s3: `parts` must be an array of {ETag, PartNumber} objects."
         }
@@ -493,6 +565,9 @@
       },
       "response": {
         "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "error": "s3: the object key must be passed as a query parameter. For example: \"?key=abc.jpg\""
         }
@@ -512,7 +587,7 @@
           ]
         }
       },
-      "s3": {
+      "aws": {
         "CompleteMultipartUploadCommand": {
           "$error": {
             "name": "AccessDenied",
@@ -523,6 +598,9 @@
       },
       "response": {
         "status": 500,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "message": "Something went wrong"
         }
@@ -534,11 +612,14 @@
         "method": "DELETE",
         "path": "/s3/multipart/upload-1?key=photo.jpg"
       },
-      "s3": {
+      "aws": {
         "AbortMultipartUploadCommand": {}
       },
       "response": {
         "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {}
       }
     },
@@ -550,6 +631,9 @@
       },
       "response": {
         "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "error": "s3: the object key must be passed as a query parameter. For example: \"?key=abc.jpg\""
         }
@@ -561,7 +645,7 @@
         "method": "DELETE",
         "path": "/s3/multipart/upload-1?key=photo.jpg"
       },
-      "s3": {
+      "aws": {
         "AbortMultipartUploadCommand": {
           "$error": {
             "name": "AccessDenied",
@@ -572,8 +656,289 @@
       },
       "response": {
         "status": 500,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
         "body": {
           "message": "Something went wrong"
+        }
+      }
+    },
+    {
+      "name": "create: content type the conditions don't allow",
+      "options": {
+        "s3": {
+          "conditions": [["starts-with", "$Content-Type", "image/"]]
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart",
+        "body": {
+          "filename": "notes.txt",
+          "type": "text/plain"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "error": "s3: this content type is not allowed"
+        }
+      }
+    },
+    {
+      "name": "create: getKey returns a non-string",
+      "note": "A misconfigured Companion: a 500 with an `error` body.",
+      "options": {
+        "s3": {
+          "getKey": {
+            "$fn": 42
+          }
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart",
+        "body": {
+          "filename": "photo.jpg",
+          "type": "image/jpeg"
+        }
+      },
+      "response": {
+        "status": 500,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "error": "s3: filename returned from `getKey` must be a string"
+        }
+      }
+    },
+    {
+      "name": "create: gzipped body",
+      "note": "Companion doesn't inflate bodies; the standalone server's error handler answers.",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart",
+        "body": {
+          "filename": "photo.jpg",
+          "type": "image/jpeg"
+        },
+        "gzip": true
+      },
+      "response": {
+        "status": 415,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "message": "content encoding unsupported"
+        }
+      }
+    },
+    {
+      "name": "create: body over 100 kB",
+      "note": "The JSON body parser's default limit.",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart",
+        "body": {
+          "filename": "photo.jpg",
+          "type": "image/jpeg"
+        },
+        "padTo": 102401
+      },
+      "response": {
+        "status": 413,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "message": "request entity too large"
+        }
+      }
+    },
+    {
+      "name": "complete: body over 1 MB",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart/upload-1/complete?key=photo.jpg",
+        "body": {
+          "parts": [
+            {
+              "PartNumber": 1,
+              "ETag": "etag-1"
+            },
+            {
+              "PartNumber": 2,
+              "ETag": "etag-2"
+            }
+          ]
+        },
+        "padTo": 1048577
+      },
+      "response": {
+        "status": 413,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "message": "request entity too large"
+        }
+      }
+    },
+    {
+      "name": "complete: size within the content-length-range",
+      "options": {
+        "s3": {
+          "conditions": [["content-length-range", 0, 10485760]]
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart/upload-1/complete?key=photo.jpg",
+        "body": {
+          "parts": [
+            {
+              "PartNumber": 1,
+              "ETag": "etag-1"
+            },
+            {
+              "PartNumber": 2,
+              "ETag": "etag-2"
+            }
+          ]
+        }
+      },
+      "aws": {
+        "ListPartsCommand": {
+          "Parts": [
+            {
+              "PartNumber": 1,
+              "ETag": "\"etag-1\"",
+              "Size": 5242880
+            },
+            {
+              "PartNumber": 2,
+              "ETag": "\"etag-2\"",
+              "Size": 1024
+            }
+          ]
+        },
+        "CompleteMultipartUploadCommand": {
+          "Location": "https://test-bucket.s3.us-east-1.amazonaws.com/photo.jpg",
+          "Bucket": "test-bucket",
+          "Key": "photo.jpg"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "location": "https://test-bucket.s3.us-east-1.amazonaws.com/photo.jpg",
+          "key": "photo.jpg",
+          "bucket": "test-bucket"
+        }
+      }
+    },
+    {
+      "name": "complete: size outside the content-length-range",
+      "note": "Companion aborts the upload too.",
+      "options": {
+        "s3": {
+          "conditions": [["content-length-range", 0, 1024]]
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart/upload-1/complete?key=photo.jpg",
+        "body": {
+          "parts": [
+            {
+              "PartNumber": 1,
+              "ETag": "etag-1"
+            },
+            {
+              "PartNumber": 2,
+              "ETag": "etag-2"
+            }
+          ]
+        }
+      },
+      "aws": {
+        "ListPartsCommand": {
+          "Parts": [
+            {
+              "PartNumber": 1,
+              "ETag": "\"etag-1\"",
+              "Size": 5242880
+            },
+            {
+              "PartNumber": 2,
+              "ETag": "\"etag-2\"",
+              "Size": 1024
+            }
+          ]
+        },
+        "AbortMultipartUploadCommand": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "error": "s3: the file size is outside the allowed range"
+        }
+      }
+    },
+    {
+      "name": "complete: parts that don't match the uploaded ones",
+      "options": {
+        "s3": {
+          "conditions": [["content-length-range", 0, 10485760]]
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart/upload-1/complete?key=photo.jpg",
+        "body": {
+          "parts": [
+            {
+              "PartNumber": 1,
+              "ETag": "other"
+            }
+          ]
+        }
+      },
+      "aws": {
+        "ListPartsCommand": {
+          "Parts": [
+            {
+              "PartNumber": 1,
+              "ETag": "\"etag-1\"",
+              "Size": 5242880
+            },
+            {
+              "PartNumber": 2,
+              "ETag": "\"etag-2\"",
+              "Size": 1024
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "error": "s3: `parts` do not match the uploaded parts."
         }
       }
     }
