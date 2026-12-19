@@ -5,8 +5,9 @@ import type {
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import { parseArgs } from 'node:util'
 
-import merge from 'lodash/merge.js'
+import mergeWith from 'lodash/mergeWith.js'
 import z from 'zod'
 
 import packageJson from '../../package.json' with { type: 'json' }
@@ -372,22 +373,16 @@ const getConfigFromEnv = (): StandaloneCompanionOptions => {
 }
 
 const getConfigPath = (): string | undefined => {
-  let configPath = process.env['COMPANION_CONFIG_FILE']
-
-  for (let i = process.argv.length - 1; i >= 0; i--) {
-    const isConfigFlag =
-      process.argv[i] === '-c' || process.argv[i] === '--config'
-    if (isConfigFlag) {
-      const value = process.argv[i + 1]
-      if (!value || value.startsWith('-')) {
-        throw new Error(`${process.argv[i]} requires a config file path`)
-      }
-      configPath = value
-      break
-    }
+  // Also handles `--config=path` and `-cpath`; a bare flag parses as `true`.
+  const { config } = parseArgs({
+    options: { config: { type: 'string', short: 'c' } },
+    strict: false,
+  }).values
+  if (config === undefined) return process.env['COMPANION_CONFIG_FILE']
+  if (typeof config !== 'string') {
+    throw new Error('--config requires a config file path')
   }
-
-  return configPath
+  return config
 }
 
 const getConfigFromFile = () => {
@@ -400,12 +395,14 @@ const getConfigFromFile = () => {
   }
   if (!path && inline === undefined) return {}
 
-  const rawdata = path ? fs.readFileSync(path, 'utf8') : inline
-  let config: Record<string, unknown>
+  const rawdata = path ? fs.readFileSync(path, 'utf8') : String(inline)
+  let config: unknown
   try {
-    config = z.record(z.string(), z.unknown()).parse(JSON.parse(rawdata ?? ''))
+    config = JSON.parse(rawdata)
   } catch {
     // Parser errors can contain values from the configuration.
+  }
+  if (!isRecord(config)) {
     throw new Error(
       `Invalid Companion JSON configuration${path ? ` in ${path}` : ''}`,
     )
@@ -423,7 +420,16 @@ const getConfigFromFile = () => {
 export const getCompanionOptions = (
   options?: CompanionInitOptions | undefined,
 ): CompanionInitOptions => {
-  return merge({}, getConfigFromEnv(), getConfigFromFile(), options)
+  // Arrays replace instead of merging by index, so a list in the JSON (such
+  // as `uploadUrls`) overrides the one from the environment.
+  return mergeWith(
+    {},
+    getConfigFromEnv(),
+    getConfigFromFile(),
+    options,
+    (_value: unknown, source: unknown) =>
+      Array.isArray(source) ? source : undefined,
+  )
   // This schema is intentionally tolerant and should not change runtime behavior.
 }
 

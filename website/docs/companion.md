@@ -188,7 +188,8 @@ Instead of `--config` (or `-c`), you can set `COMPANION_CONFIG_FILE` to the
 file’s path, or `COMPANION_CONFIG_JSON` to the JSON itself, which suits
 containers. Use either a file or inline JSON, not both; a `--config` path wins
 over `COMPANION_CONFIG_FILE`. Options in the JSON configuration override the
-ones set through `COMPANION_*` environment variables.
+ones set through `COMPANION_*` environment variables; a list, such as
+`uploadUrls`, replaces the environment’s list instead of being merged with it.
 
 You may also want to run Companion in a process manager like
 [PM2](https://pm2.keymetrics.io/) to make sure it gets restarted on upon

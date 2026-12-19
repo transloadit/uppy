@@ -53,6 +53,28 @@ test('loads an environment config file and lets the CLI select another file', ()
   expect(getCompanionOptions().server?.host).toBe('cli.example')
 })
 
+test.each([
+  ['--config=', 'cli'],
+  ['-c', 'cli-short'],
+])('reads the path from %s with an attached value', (flag, name) => {
+  const path = join(directory, `${name}.json`)
+  writeFileSync(path, JSON.stringify({ server: { host: `${name}.example` } }))
+  vi.stubEnv('COMPANION_CONFIG_FILE', undefined)
+  vi.stubEnv('COMPANION_CONFIG_JSON', undefined)
+  process.argv = ['node', 'companion', `${flag}${path}`]
+  expect(getCompanionOptions().server?.host).toBe(`${name}.example`)
+})
+
+test('lists in the JSON replace those from the environment', () => {
+  vi.stubEnv('COMPANION_CONFIG_FILE', undefined)
+  vi.stubEnv('COMPANION_UPLOAD_URLS', 'https://a.example/,https://b.example/')
+  vi.stubEnv(
+    'COMPANION_CONFIG_JSON',
+    JSON.stringify({ uploadUrls: ['https://c.example/'] }),
+  )
+  expect(getCompanionOptions().uploadUrls).toEqual(['https://c.example/'])
+})
+
 test.each(['-c', '--config'])('requires a path after %s', (flag) => {
   vi.stubEnv('COMPANION_CONFIG_FILE', undefined)
   vi.stubEnv('COMPANION_CONFIG_JSON', undefined)
