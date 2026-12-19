@@ -295,26 +295,35 @@ export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
           log: (...args) => this.uppy.log(...args),
 
           onProgress: (bytesUploaded, bytesTotal) => {
-            this.uppy.emit('upload-progress', file, {
-              uploadStarted: file.progress.uploadStarted ?? Date.now(),
+            const currentFile = this.uppy.getFile(file.id) ?? file
+            this.uppy.emit('upload-progress', currentFile, {
+              uploadStarted: currentFile.progress.uploadStarted ?? Date.now(),
               bytesUploaded,
               bytesTotal,
             })
           },
 
           onPartComplete: (part) => {
-            this.uppy.emit('s3-multipart:part-uploaded', file, part)
+            this.uppy.emit(
+              's3-multipart:part-uploaded',
+              this.uppy.getFile(file.id) ?? file,
+              part,
+            )
           },
 
           onSuccess: (result: UploadResult) => {
-            this.uppy.emit('upload-success', file, {
-              status: 200,
-              body: {
-                location: result.location,
-                key: result.key,
-              } satisfies AwsBody as unknown as B,
-              uploadURL: result.location,
-            })
+            this.uppy.emit(
+              'upload-success',
+              this.uppy.getFile(file.id) ?? file,
+              {
+                status: 200,
+                body: {
+                  location: result.location,
+                  key: result.key,
+                } satisfies AwsBody as unknown as B,
+                uploadURL: result.location,
+              },
+            )
             resolve()
           },
 
