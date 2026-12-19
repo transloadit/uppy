@@ -122,25 +122,19 @@ const defaultOptions = {
   limit: 6,
 } satisfies Partial<AwsS3Options<any, any>>
 
-type ResolvedAwsS3Options<M extends Meta, B extends Body> = DefinePluginOpts<
-  AwsS3Options<M, B>,
-  keyof typeof defaultOptions
->
-
-const SIGNING_OPTION_KEYS = [
+const SIGNING_MODE_KEYS = [
   'companionEndpoint',
   'getCredentials',
-  's3Endpoint',
-  'region',
   'signRequest',
 ] as const
+const SIGNING_OPTION_KEYS = [...SIGNING_MODE_KEYS, 's3Endpoint', 'region']
 
 // ============================================================================
 // S3Uploader Types
 // ============================================================================
 
 export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
-  ResolvedAwsS3Options<M, B>,
+  DefinePluginOpts<AwsS3Options<M, B>, keyof typeof defaultOptions>,
   M,
   B
 > {
@@ -163,104 +157,30 @@ export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
     this.uppy.on('cancel-all', this.#handleCancelAll)
   }
 
-  override setOptions(newOpts: Partial<ResolvedAwsS3Options<M, B>>): void {
-    if (!newOpts) {
-      super.setOptions(newOpts)
-      return
+  override setOptions(newOpts: Partial<this['opts']>): void {
+    let opts: Record<string, unknown> = newOpts
+    // Setting one signing mode unsets the others, so the mode can be switched
+    if (SIGNING_MODE_KEYS.some((key) => opts[key] != null)) {
+      opts = {
+        companionEndpoint: undefined,
+        getCredentials: undefined,
+        signRequest: undefined,
+        ...opts,
+      }
     }
-
-    const optsUpdate = newOpts as Record<string, unknown>
-    const hasSigningKey = SIGNING_OPTION_KEYS.some((key) =>
-      Object.hasOwn(optsUpdate, key),
-    )
-
-    if (!hasSigningKey) {
-      super.setOptions(newOpts)
-      return
-    }
-
-    const hasCompanion = optsUpdate.companionEndpoint != null
-    const hasCredentials = optsUpdate.getCredentials != null
-    const hasSignRequest = optsUpdate.signRequest != null
-
-    const activeModes =
-      Number(hasCompanion) + Number(hasCredentials) + Number(hasSignRequest)
-    if (activeModes > 1) {
-      throw new TypeError(
-        'Options `companionEndpoint`, `signRequest`, and `getCredentials` are mutually exclusive',
+    const current: Record<string, unknown> = this.opts
+    if (
+      !SIGNING_OPTION_KEYS.some(
+        (key) => key in opts && opts[key] !== current[key],
       )
-    }
-
-    const currentOpts = this.opts as Record<string, unknown>
-    const nextOpts: Record<string, unknown> = { ...currentOpts }
-
-    for (const [key, value] of Object.entries(optsUpdate)) {
-      if ((SIGNING_OPTION_KEYS as readonly string[]).includes(key)) {
-        if (value === undefined) {
-          // Only apply an explicit `undefined` if the key is currently active
-          // on `this.opts`; ignore `undefined` for inactive signing options.
-          if (Object.hasOwn(currentOpts, key)) {
-            delete nextOpts[key]
-          }
-        } else {
-          nextOpts[key] = value
-        }
-      } else {
-        nextOpts[key] = value
-      }
-    }
-
-    if (hasCompanion) {
-      delete nextOpts.getCredentials
-      delete nextOpts.s3Endpoint
-      delete nextOpts.region
-      delete nextOpts.signRequest
-    } else if (hasCredentials) {
-      delete nextOpts.companionEndpoint
-      delete nextOpts.signRequest
-    } else if (hasSignRequest) {
-      delete nextOpts.companionEndpoint
-      delete nextOpts.getCredentials
-      delete nextOpts.s3Endpoint
-      delete nextOpts.region
-    } else if (nextOpts.getCredentials == null) {
-      // Ignore credential-only fields passed while in companion/signRequest mode
-      // so they cannot linger and pollute a later switch to getCredentials.
-      if (Object.hasOwn(optsUpdate, 's3Endpoint')) delete nextOpts.s3Endpoint
-      if (Object.hasOwn(optsUpdate, 'region')) delete nextOpts.region
-    }
-
-    const signingChanged = SIGNING_OPTION_KEYS.some(
-      (key) =>
-        Object.hasOwn(nextOpts, key) !== Object.hasOwn(currentOpts, key) ||
-        nextOpts[key] !== currentOpts[key],
-    )
-
-    const typedNextOpts = nextOpts as ResolvedAwsS3Options<M, B>
-    if (!signingChanged) {
-      const prevOpts = this.opts
-      this.opts = typedNextOpts
-      try {
-        super.setOptions({})
-      } catch (err) {
-        this.opts = prevOpts
-        throw err
-      }
+    ) {
+      super.setOptions(opts)
       return
     }
-
-    const nextClient = this.#createS3Client(typedNextOpts)
-    const prevOpts = this.opts
-    const prevClient = this.#s3Client
-    this.opts = typedNextOpts
-    this.#s3Client = nextClient
-    try {
-      super.setOptions({})
-    } catch (err) {
-      this.opts = prevOpts
-      this.#s3Client = prevClient
-      throw err
-    }
+    // Throws on invalid options before anything changes
+    const client = this.#createS3Client({ ...current, ...opts } as this['opts'])
+    super.setOptions(opts)
+    this.#s3Client = client
   }
 
   override uninstall(): void {
@@ -309,19 +229,15 @@ export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
   // S3 Client Initialization
   // --------------------------------------------------------------------------
 
-  #createS3Client(opts: ResolvedAwsS3Options<M, B>): S3Client {
-    const rawOpts = opts as Record<string, unknown>
-    const activeModes =
-      Number(rawOpts.companionEndpoint != null) +
-      Number(rawOpts.getCredentials != null) +
-      Number(rawOpts.signRequest != null)
-    if (activeModes > 1) {
+  #createS3Client(opts: this['opts']): S3Client {
+    const raw: Record<string, unknown> = opts
+    if (SIGNING_MODE_KEYS.filter((key) => raw[key] != null).length > 1) {
       throw new TypeError(
         'Options `companionEndpoint`, `signRequest`, and `getCredentials` are mutually exclusive',
       )
     }
 
-    if ('companionEndpoint' in opts && opts.companionEndpoint !== undefined) {
+    if ('companionEndpoint' in opts && opts.companionEndpoint != null) {
       if (typeof opts.companionEndpoint !== 'string') {
         throw new TypeError('companionEndpoint must be a string')
       }
@@ -329,14 +245,14 @@ export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
         companionEndpoint: opts.companionEndpoint,
       })
     }
-    if ('getCredentials' in opts && opts.getCredentials !== undefined) {
+    if ('getCredentials' in opts && opts.getCredentials != null) {
       if (typeof opts.s3Endpoint !== 'string') {
         throw new TypeError('s3Endpoint must be a string')
       }
       if (typeof opts.getCredentials !== 'function') {
         throw new TypeError('getCredentials must be a function')
       }
-      if (opts.region !== undefined && typeof opts.region !== 'string') {
+      if (opts.region != null && typeof opts.region !== 'string') {
         throw new TypeError('region must be a string')
       }
 
@@ -347,7 +263,7 @@ export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
         region: opts.region,
       })
     }
-    if ('signRequest' in opts && opts.signRequest !== undefined) {
+    if ('signRequest' in opts && opts.signRequest != null) {
       if (typeof opts.signRequest !== 'function') {
         throw new TypeError('signRequest must be a function')
       }
