@@ -23,11 +23,11 @@ import Uppy from '@uppy/core'
 import AwsS3 from '@uppy/aws-s3'
 
 const uppy = new Uppy().use(AwsS3, {
-  async signRequest({ method, key, uploadId, partNumber }) {
+  async signRequest(request) {
     const response = await fetch('/s3/presign', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ method, key, uploadId, partNumber }),
+      body: JSON.stringify(request),
     })
     if (!response.ok) throw new Error('Failed to sign S3 request')
     return response.json() // { url } (optionally with key, headers, or fields)

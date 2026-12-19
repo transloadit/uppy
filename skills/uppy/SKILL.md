@@ -180,7 +180,8 @@ with S3-compatible services (R2, MinIO, DigitalOcean Spaces).
    - `CreateMultipartUpload`: `{ method: 'POST', key }`
    - `UploadPart`: `{ method: 'PUT', key, uploadId, partNumber }`
    - `CompleteMultipartUpload` (`POST`), `AbortMultipartUpload` (`DELETE`),
-     and `ListParts` (`GET`) also carry `uploadId`.
+     and `ListParts` (`GET`, with optional `partNumberMarker` on pages after the
+     first) also carry `uploadId`.
 2. **`getCredentials` + `s3Endpoint`**: client-side SigV4 with temporary
    credentials. `getCredentials()` must return `{ credentials, region }`;
    `region` is required by the `CredentialsResponse` type.

@@ -121,11 +121,11 @@ import '@uppy/core/css/style.min.css'
 import '@uppy/dashboard/css/style.min.css'
 
 new Uppy().use(Dashboard, { inline: true, target: 'body' }).use(AwsS3, {
-  async signRequest({ method, key, uploadId, partNumber }) {
+  async signRequest(request) {
     const response = await fetch('/s3/presign', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ method, key, uploadId, partNumber }),
+      body: JSON.stringify(request),
     })
     if (!response.ok) throw new Error('Failed to sign S3 request')
     // The server responds with `{ "url": "https://…" }`,
@@ -317,6 +317,8 @@ It receives an object with:
   file’s MIME type, or `'application/octet-stream'`).
 - `uploadId`: `string`, only present for multipart operations.
 - `partNumber`: `number`, only present when uploading a part.
+- `partNumberMarker`: `number`, only present when listing a later page of
+  parts. Sign it as the `part-number-marker` query parameter.
 
 It must return a promise for an object with:
 
@@ -344,14 +346,15 @@ It must return a promise for an object with:
 
 These are the operations your endpoint has to sign:
 
-| Request                                        | S3 operation            |
-| ---------------------------------------------- | ----------------------- |
-| `{ method: 'PUT', key }`                       | PutObject               |
-| `{ method: 'POST', key }`                      | CreateMultipartUpload   |
-| `{ method: 'PUT', key, uploadId, partNumber }` | UploadPart              |
-| `{ method: 'GET', key, uploadId }`             | ListParts               |
-| `{ method: 'POST', key, uploadId }`            | CompleteMultipartUpload |
-| `{ method: 'DELETE', key, uploadId }`          | AbortMultipartUpload    |
+| Request                                              | S3 operation            |
+| ---------------------------------------------------- | ----------------------- |
+| `{ method: 'PUT', key }`                             | PutObject               |
+| `{ method: 'POST', key }`                            | CreateMultipartUpload   |
+| `{ method: 'PUT', key, uploadId, partNumber }`       | UploadPart              |
+| `{ method: 'GET', key, uploadId }`                   | ListParts               |
+| `{ method: 'GET', key, uploadId, partNumberMarker }` | ListParts, a later page |
+| `{ method: 'POST', key, uploadId }`                  | CompleteMultipartUpload |
+| `{ method: 'DELETE', key, uploadId }`                | AbortMultipartUpload    |
 
 If [`shouldUseMultipart`](#shouldusemultipartfile) is `false` for every file,
 the first row is the only one you need.

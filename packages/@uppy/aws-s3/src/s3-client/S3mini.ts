@@ -436,7 +436,11 @@ class S3mini extends S3Client {
     })
   }
 
-  /** Lists uploaded parts for a multipart upload. */
+  /**
+   * Lists uploaded parts for a multipart upload. S3 returns at most 1,000
+   * parts per response, so this follows `NextPartNumberMarker` until the
+   * listing is no longer truncated.
+   */
   public override async listParts({
     uploadId,
     key,
@@ -446,34 +450,67 @@ class S3mini extends S3Client {
     if (!uploadId) {
       throw new TypeError(C.ERROR_UPLOAD_ID_REQUIRED)
     }
-    const { xhr } = await this.request({
-      request: { method: 'GET', key, uploadId },
-      signal,
-    })
 
-    const parsed = U.parseXml(xhr.responseText) as Record<string, unknown>
-    const result = (parsed.listPartsResult ||
-      parsed.ListPartsResult ||
-      parsed) as Record<string, unknown>
+    const partsByNumber = new Map<number, IT.UploadPart>()
+    let partNumberMarker: number | undefined
 
-    if (result && typeof result === 'object') {
-      const parts = result.Part || result.part || []
-      const partsArray = Array.isArray(parts) ? parts : [parts]
+    while (true) {
+      const { xhr } = await this.request({
+        request: {
+          method: 'GET',
+          key,
+          uploadId,
+          ...(partNumberMarker !== undefined && { partNumberMarker }),
+        },
+        signal,
+      })
 
-      return partsArray
-        .filter(
-          (p): p is Record<string, unknown> =>
-            p != null &&
-            typeof p === 'object' &&
-            'PartNumber' in p &&
-            'ETag' in p,
-        )
-        .map((p) => ({
-          partNumber: parseInt(String(p.PartNumber), 10),
-          etag: U.sanitizeXmlETag(String(p.ETag)),
-        }))
+      const parsed = U.parseXml(xhr.responseText) as Record<string, unknown>
+      const result = (parsed.listPartsResult ||
+        parsed.ListPartsResult ||
+        parsed) as Record<string, unknown>
+
+      if (!result || typeof result !== 'object') {
+        return [...partsByNumber.values()]
+      }
+
+      const listed = result.Part || result.part || []
+      const listedArray = Array.isArray(listed) ? listed : [listed]
+
+      for (const p of listedArray) {
+        if (
+          p != null &&
+          typeof p === 'object' &&
+          'PartNumber' in p &&
+          'ETag' in p
+        ) {
+          const partNumber = parseInt(String(p.PartNumber), 10)
+          partsByNumber.set(partNumber, {
+            partNumber,
+            etag: U.sanitizeXmlETag(String(p.ETag)),
+          })
+        }
+      }
+
+      const prev = partNumberMarker ?? 0
+      const next = Number(
+        result.NextPartNumberMarker ?? result.nextPartNumberMarker,
+      )
+      // Stop gracefully rather than throwing (unlike Companion): an existing
+      // custom `signRequest` backend that does not forward `partNumberMarker`
+      // will return page 1 again with a non-advancing marker, and stopping lets
+      // the upload fall back to re-uploading unlisted parts instead of failing.
+      // S3 supports at most 10,000 parts, so cap markers there too.
+      if (
+        // Case-insensitive, like the AWS SDK's XML parser.
+        String(result.IsTruncated ?? result.isTruncated).toLowerCase() !==
+          'true' ||
+        !(Number.isInteger(next) && next > prev && next <= 10_000)
+      ) {
+        return [...partsByNumber.values()]
+      }
+      partNumberMarker = next
     }
-    return []
   }
 
   /** Completes a multipart upload by combining all uploaded parts. */

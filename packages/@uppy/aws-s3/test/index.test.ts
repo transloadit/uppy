@@ -10,6 +10,7 @@ import { HttpResponse, http } from 'msw'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 
 import AwsS3 from '../lib/index.js'
+import S3mini from '../lib/s3-client/S3mini.js'
 
 const KB = 1024
 const MB = KB * KB
@@ -1577,5 +1578,122 @@ describe('AwsS3', () => {
       const signedKeys = signRequest.mock.calls.map((call: any) => call[0].key)
       expect(signedKeys.every((k: string) => k === persistedKey)).toBe(true)
     })
+  })
+})
+
+describe('S3mini listParts', () => {
+  const listPartsPage = (partNumbers: number[], nextMarker?: number | string) =>
+    `<?xml version="1.0" encoding="UTF-8"?>
+     <ListPartsResult>
+       <IsTruncated>${nextMarker != null}</IsTruncated>
+       ${nextMarker != null ? `<NextPartNumberMarker>${nextMarker}</NextPartNumberMarker>` : ''}
+       ${partNumbers.map((n) => `<Part><PartNumber>${n}</PartNumber><ETag>"etag-${n}"</ETag></Part>`).join('')}
+     </ListPartsResult>`
+
+  test('follows NextPartNumberMarker across multiple pages including an empty page', async () => {
+    const markers: (string | null)[] = []
+    network.use(
+      http.get(s3Url, ({ request }) => {
+        const marker = new URL(request.url).searchParams.get(
+          'part-number-marker',
+        )
+        markers.push(marker)
+        const body =
+          marker == null
+            ? listPartsPage([1, 2], 2)
+            : marker === '2'
+              ? listPartsPage([], 3)
+              : listPartsPage([4])
+        return new HttpResponse(body, {
+          status: 200,
+          headers: { 'Content-Type': 'application/xml' },
+        })
+      }),
+    )
+
+    const s3 = new S3mini({
+      endpoint: 'https://test-bucket.s3.us-east-1.amazonaws.com',
+      getCredentials: () => ({
+        credentials: {
+          accessKeyId: 'test-access-key',
+          secretAccessKey: 'test-secret-key',
+          sessionToken: 'test-session-token',
+        },
+        region: 'us-east-1',
+      }),
+    })
+
+    const parts = await s3.listParts({ uploadId: 'upload-id', key: 'big.dat' })
+
+    expect(parts).toEqual([
+      { partNumber: 1, etag: '"etag-1"' },
+      { partNumber: 2, etag: '"etag-2"' },
+      { partNumber: 4, etag: '"etag-4"' },
+    ])
+    expect(markers).toEqual([null, '2', '3'])
+  })
+
+  test('passes partNumberMarker to signRequest only for later pages', async () => {
+    network.use(
+      http.get(s3Url, ({ request }) => {
+        const marker = new URL(request.url).searchParams.get(
+          'part-number-marker',
+        )
+        const body = marker == null ? listPartsPage([1], 1) : listPartsPage([2])
+        return new HttpResponse(body, {
+          status: 200,
+          headers: { 'Content-Type': 'application/xml' },
+        })
+      }),
+    )
+
+    const signRequest = vi.fn((req: any) => {
+      const params = new URLSearchParams({ uploadId: req.uploadId })
+      if (req.partNumberMarker != null) {
+        params.set('part-number-marker', String(req.partNumberMarker))
+      }
+      return {
+        url: `https://test-bucket.s3.us-east-1.amazonaws.com/${req.key}?${params}`,
+      }
+    })
+    const s3 = new S3mini({ signRequest })
+
+    const parts = await s3.listParts({ uploadId: 'upload-id', key: 'big.dat' })
+
+    expect(parts.map((p) => p.partNumber)).toEqual([1, 2])
+    expect(signRequest.mock.calls.map(([req]) => req)).toStrictEqual([
+      { method: 'GET', key: 'big.dat', uploadId: 'upload-id' },
+      {
+        method: 'GET',
+        key: 'big.dat',
+        uploadId: 'upload-id',
+        partNumberMarker: 1,
+      },
+    ])
+  })
+
+  test('stops paginating and deduplicates parts if NextPartNumberMarker does not advance', async () => {
+    let calls = 0
+    network.use(
+      http.get(s3Url, () => {
+        calls++
+        // Simulates a legacy custom signer that ignores partNumberMarker
+        return new HttpResponse(listPartsPage([1], 1), {
+          status: 200,
+          headers: { 'Content-Type': 'application/xml' },
+        })
+      }),
+    )
+
+    const s3 = new S3mini({
+      signRequest: (req: any) => ({
+        url: `https://test-bucket.s3.us-east-1.amazonaws.com/${req.key}?uploadId=${req.uploadId}`,
+      }),
+    })
+
+    const parts = await s3.listParts({ uploadId: 'upload-id', key: 'big.dat' })
+
+    expect(calls).toBe(2)
+    expect(parts).toEqual([{ partNumber: 1, etag: '"etag-1"' }])
   })
 })
