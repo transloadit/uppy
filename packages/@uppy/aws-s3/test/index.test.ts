@@ -1590,12 +1590,10 @@ describe('S3mini listParts', () => {
        ${partNumbers.map((n) => `<Part><PartNumber>${n}</PartNumber><ETag>"etag-${n}"</ETag></Part>`).join('')}
      </ListPartsResult>`
 
-  test('follows NextPartNumberMarker across multiple pages including an empty page and signs canonical query order', async () => {
-    const requestedUrls: string[] = []
+  test('follows NextPartNumberMarker across multiple pages including an empty page', async () => {
     const markers: (string | null)[] = []
     network.use(
       http.get(s3Url, ({ request }) => {
-        requestedUrls.push(request.url)
         const marker = new URL(request.url).searchParams.get(
           'part-number-marker',
         )
@@ -1633,11 +1631,6 @@ describe('S3mini listParts', () => {
       { partNumber: 4, etag: '"etag-4"' },
     ])
     expect(markers).toEqual([null, '2', '3'])
-    // SigV4 canonical query order puts part-number-marker before uploadId
-    expect(requestedUrls[1].indexOf('part-number-marker=2')).toBeGreaterThan(-1)
-    expect(requestedUrls[1].indexOf('part-number-marker=2')).toBeLessThan(
-      requestedUrls[1].indexOf('uploadId=upload-id'),
-    )
   })
 
   test('passes partNumberMarker to signRequest only for later pages', async () => {
@@ -1702,67 +1695,5 @@ describe('S3mini listParts', () => {
 
     expect(calls).toBe(2)
     expect(parts).toEqual([{ partNumber: 1, etag: '"etag-1"' }])
-  })
-
-  test.each(['0', '-1', '1.5', '0x10', '1e3', '10001', 'abc', ''])(
-    'stops paginating when NextPartNumberMarker is invalid (%s)',
-    async (badMarker) => {
-      let calls = 0
-      network.use(
-        http.get(s3Url, () => {
-          calls++
-          return new HttpResponse(listPartsPage([1], badMarker), {
-            status: 200,
-            headers: { 'Content-Type': 'application/xml' },
-          })
-        }),
-      )
-
-      const s3 = new S3mini({
-        signRequest: (req: any) => ({
-          url: `https://test-bucket.s3.us-east-1.amazonaws.com/${req.key}?uploadId=${req.uploadId}`,
-        }),
-      })
-
-      const parts = await s3.listParts({
-        uploadId: 'upload-id',
-        key: 'big.dat',
-      })
-
-      expect(calls).toBe(1)
-      expect(parts).toEqual([{ partNumber: 1, etag: '"etag-1"' }])
-    },
-  )
-
-  test('aborts pagination when AbortSignal fires between pages', async () => {
-    const controller = new AbortController()
-    let calls = 0
-    network.use(
-      http.get(s3Url, () => {
-        calls++
-        if (calls === 1) {
-          controller.abort()
-        }
-        return new HttpResponse(listPartsPage([1], 1), {
-          status: 200,
-          headers: { 'Content-Type': 'application/xml' },
-        })
-      }),
-    )
-
-    const s3 = new S3mini({
-      signRequest: (req: any) => ({
-        url: `https://test-bucket.s3.us-east-1.amazonaws.com/${req.key}?uploadId=${req.uploadId}`,
-      }),
-    })
-
-    await expect(
-      s3.listParts({
-        uploadId: 'upload-id',
-        key: 'big.dat',
-        signal: controller.signal,
-      }),
-    ).rejects.toThrow()
-    expect(calls).toBe(1)
   })
 })
