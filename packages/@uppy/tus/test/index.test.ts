@@ -3,7 +3,15 @@ import type { TusBody } from '@uppy/tus'
 
 import Core from '@uppy/core'
 import Tus from '@uppy/tus'
-import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  expectTypeOf,
+  it,
+  vi,
+} from 'vitest'
 
 // Shared fake XHR object and mock control state — must be declared via
 // vi.hoisted so they're available inside the vi.mock factory (which is hoisted
@@ -23,6 +31,10 @@ const { fakeXhr, tusMock } = vi.hoisted(() => ({
     failTerminate: false,
     // Set by `start()`, so tests can wait until the upload is actually running.
     started: false,
+    findPreviousUploadsCount: 0,
+    previousUploads: [] as unknown[],
+    resumedFrom: [] as unknown[],
+    succeedOnStart: false,
   },
 }))
 
@@ -47,6 +59,17 @@ vi.mock('tus-js-client', async (importOriginal) => {
 
       // Leave the upload in flight so the test can abort it itself.
       if (tusMock.failTerminate) return
+
+      if (tusMock.succeedOnStart) {
+        setTimeout(
+          () =>
+            this.options.onSuccess({
+              lastResponse: { getUnderlyingObject: () => ({ status: 204 }) },
+            }),
+          0,
+        )
+        return
+      }
 
       const err = Object.assign(new Error('tus: server responded with 403'), {
         originalResponse: {
@@ -73,9 +96,13 @@ vi.mock('tus-js-client', async (importOriginal) => {
       return Promise.resolve()
     }
 
-    // ponytail: tus calls this before start(); return empty so no resume logic runs
+    resumeFromPreviousUpload(previousUpload: unknown) {
+      tusMock.resumedFrom.push(previousUpload)
+    }
+
     findPreviousUploads() {
-      return Promise.resolve([])
+      tusMock.findPreviousUploadsCount += 1
+      return Promise.resolve(tusMock.previousUploads)
     }
   }
   return { ...actual, Upload: MockUpload }
@@ -223,6 +250,97 @@ describe('Tus', () => {
       await vi.waitFor(() =>
         expect(logSpy).toHaveBeenCalledWith(expect.any(Error), 'warning'),
       )
+    })
+  })
+
+  describe('fingerprint lookup', () => {
+    const reset = () => {
+      tusMock.findPreviousUploadsCount = 0
+      tusMock.previousUploads = []
+      tusMock.resumedFrom = []
+      tusMock.succeedOnStart = false
+    }
+    beforeEach(reset)
+    afterEach(reset)
+
+    it('skips findPreviousUploads when storeFingerprintForResuming is false', async () => {
+      tusMock.succeedOnStart = true
+      tusMock.previousUploads = [
+        {
+          uploadUrl: 'https://stale.example/files/1',
+          creationTime: '2026-01-01',
+        },
+      ]
+
+      using core = new Core<any, TusBody>()
+      core.use(Tus, {
+        endpoint: 'https://fake-endpoint.uppy.io/files/',
+        storeFingerprintForResuming: false,
+      })
+      core.addFile({
+        type: 'text/plain',
+        name: 'doc.txt',
+        data: new Blob(['hello']),
+      })
+
+      const result = await core.upload()
+
+      expect(result?.successful).toHaveLength(1)
+      expect(tusMock.findPreviousUploadsCount).toBe(0)
+      expect(tusMock.resumedFrom).toEqual([])
+    })
+
+    it('only adopts a matching storage entry when uploadUrl is already set', async () => {
+      tusMock.succeedOnStart = true
+      const stale = {
+        uploadUrl: 'https://stale.example/files/1',
+        creationTime: '2026-01-01',
+      }
+      const matching = {
+        uploadUrl: 'https://explicit.example/files/42',
+        creationTime: '2026-01-02',
+      }
+      tusMock.previousUploads = [stale, matching]
+
+      using core = new Core<any, TusBody>()
+      core.use(Tus, { endpoint: 'https://fake-endpoint.uppy.io/files/' })
+      const id = core.addFile({
+        type: 'text/plain',
+        name: 'doc.txt',
+        data: new Blob(['hello']),
+      })
+      core.setFileState(id, {
+        tus: { uploadUrl: 'https://explicit.example/files/42' },
+      })
+
+      const result = await core.upload()
+
+      expect(result?.successful).toHaveLength(1)
+      expect(tusMock.findPreviousUploadsCount).toBe(1)
+      expect(tusMock.resumedFrom).toEqual([matching])
+    })
+
+    it('resumes from previous upload by default when storeFingerprintForResuming is enabled', async () => {
+      tusMock.succeedOnStart = true
+      const previous = {
+        uploadUrl: 'https://fake-endpoint.uppy.io/files/prev',
+        creationTime: '2026-01-01',
+      }
+      tusMock.previousUploads = [previous]
+
+      using core = new Core<any, TusBody>()
+      core.use(Tus, { endpoint: 'https://fake-endpoint.uppy.io/files/' })
+      core.addFile({
+        type: 'text/plain',
+        name: 'doc.txt',
+        data: new Blob(['hello']),
+      })
+
+      const result = await core.upload()
+
+      expect(result?.successful).toHaveLength(1)
+      expect(tusMock.findPreviousUploadsCount).toBe(1)
+      expect(tusMock.resumedFrom).toEqual([previous])
     })
   })
 })
