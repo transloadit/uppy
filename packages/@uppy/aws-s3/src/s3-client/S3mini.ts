@@ -502,7 +502,9 @@ class S3mini extends S3Client {
       // the upload fall back to re-uploading unlisted parts instead of failing.
       // S3 supports at most 10,000 parts, so cap markers there too.
       if (
-        (result.IsTruncated ?? result.isTruncated) !== 'true' ||
+        // Case-insensitive, like the AWS SDK's XML parser.
+        String(result.IsTruncated ?? result.isTruncated).toLowerCase() !==
+          'true' ||
         !(Number.isInteger(next) && next > prev && next <= 10_000)
       ) {
         return [...partsByNumber.values()]
