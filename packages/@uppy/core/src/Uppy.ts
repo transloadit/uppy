@@ -1023,19 +1023,40 @@ export class Uppy<
     const replaced = new Set(
       this.#restricter.getFilesToReplace(files, new Set(addingFiles)),
     )
+    this.#assertReplaceable(replaced)
     return files.filter((f) => !replaced.has(f))
   }
 
   /**
-   * Whether a file can be added now: new uploads are allowed, and the file
-   * limit is not reached, or a new file would replace one
+   * A file in a running upload is replaced only if the uploader can cancel
+   * that file alone; otherwise its upload would carry on.
+   */
+  #assertReplaceable(replaced: ReadonlySet<ValidateableFile<M, B>>): void {
+    const { capabilities, currentUploads, files } = this.getState()
+    if (capabilities.individualCancellation || replaced.size === 0) return
+    for (const upload of Object.values(currentUploads)) {
+      if (upload.fileIDs.some((id) => replaced.has(files[id]))) {
+        throw new RestrictionError(this.i18n('noMoreFilesAllowed'))
+      }
+    }
+  }
+
+  /**
+   * Whether a file can be added now: new uploads are allowed, and one more
+   * file fits the restrictions on all files together, or replaces one
    * (`restrictions.whenFull: 'replace'`). For UI that offers to add files.
    */
   canAddFiles(): boolean {
-    return (
-      this.getState().allowNewUpload &&
-      this.#restricter.hasRoomForAFile(this.getFiles())
-    )
+    if (!this.getState().allowNewUpload) return false
+    const oneMoreFile = { type: '', extension: '', size: 0 }
+    try {
+      this.#restricter.validateFiles(
+        this.#filesAfterAdding(this.getFiles(), [oneMoreFile]),
+      )
+    } catch {
+      return false
+    }
+    return true
   }
 
   #checkRequiredMetaFieldsOnFile(file: UppyFile<M, B>): boolean {
@@ -1288,21 +1309,8 @@ export class Uppy<
       new Set(validFilesToAdd),
     )
     try {
-      // A file in a running upload is replaced only if the uploader can cancel
-      // that file alone; otherwise its upload would carry on.
-      const { capabilities, currentUploads } = this.getState()
-      if (
-        !capabilities.individualCancellation &&
-        replacedFiles.some((file) =>
-          Object.values(currentUploads).some((upload) =>
-            upload.fileIDs.includes(file.id),
-          ),
-        )
-      ) {
-        throw new RestrictionError(this.i18n('noMoreFilesAllowed'))
-      }
-
       const replaced = new Set(replacedFiles)
+      this.#assertReplaceable(replaced)
       this.#restricter.validateFiles(nextFiles.filter((f) => !replaced.has(f)))
     } catch (err) {
       errors.push(err as any)
@@ -1323,6 +1331,21 @@ export class Uppy<
       validFilesToAdd,
       replacedFileIDs: replacedFiles.map((f) => f.id),
       errors,
+    }
+  }
+
+  /**
+   * Puts the files with newly added ones into state. Unless they replace files
+   * (`restrictions.whenFull: 'replace'`), only `files` changes.
+   */
+  #commitAddedFiles(
+    files: State<M, B>['files'],
+    replacedFileIDs: string[],
+  ): void {
+    if (replacedFileIDs.length === 0) {
+      this.setState({ files })
+    } else {
+      this.#commitFiles(files, replacedFileIDs)
     }
   }
 
@@ -1421,7 +1444,7 @@ export class Uppy<
 
     if (errors.length > 0) throw errors[0]
 
-    this.#commitFiles(nextFilesState, replacedFileIDs)
+    this.#commitAddedFiles(nextFilesState, replacedFileIDs)
 
     const [firstValidFileToAdd] = validFilesToAdd
 
@@ -1491,7 +1514,7 @@ export class Uppy<
     // OK, we haven't thrown an error, we can start updating state and emitting events now.
     // With no file to add there is nothing to commit: replacing needs a new file.
     if (validFilesToAdd.length > 0) {
-      this.#commitFiles(nextFilesState, replacedFileIDs)
+      this.#commitAddedFiles(nextFilesState, replacedFileIDs)
     }
 
     for (const file of validFilesToAdd) {

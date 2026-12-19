@@ -142,13 +142,6 @@ class Restricter<M extends Meta, B extends Body> {
     return replaceable.slice(0, excess)
   }
 
-  /** Whether one more file fits under `maxNumberOfFiles`, or would replace one. */
-  hasRoomForAFile(files: ValidateableFile<M, B>[]): boolean {
-    const { maxNumberOfFiles, whenFull } = this.getOpts().restrictions
-    if (!maxNumberOfFiles || whenFull === 'replace') return true
-    return files.filter((f) => !f.isGhost).length < maxNumberOfFiles
-  }
-
   validateSingleFile(file: ValidateableFile<M, B>): void {
     const { maxFileSize, minFileSize, allowedFileTypes } =
       this.getOpts().restrictions

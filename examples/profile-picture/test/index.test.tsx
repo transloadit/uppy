@@ -69,11 +69,10 @@ test('keeps the current photo when a file is refused', async () => {
   )
 
   await expect
-    .element(
-      screen.getByText(
-        'report.pdf can’t be used. Choose an image up to 5 MB. Your current photo is unchanged.',
-      ),
-    )
+    .element(screen.getByText('You can only upload: image/*'))
+    .toBeVisible()
+  await expect
+    .element(screen.getByText('Your current photo is unchanged.'))
     .toBeVisible()
   expect(photoSrc()).toBe(firstSrc)
   expect(await storedPhoto()).toBe('first photo')

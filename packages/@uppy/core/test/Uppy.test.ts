@@ -1260,6 +1260,19 @@ describe('src/Core', () => {
         expect(core.opts.restrictions.whenFull).toBe('reject')
       })
 
+      it('leaves the uploads alone when adding files replaces none', () => {
+        for (const restrictions of [{}, replaceOne]) {
+          using core = new Core({ restrictions })
+          // an upload started with no files, still in a preprocessing step
+          core.setState({ currentUploads: { u1: upload([]) } })
+          const { currentUploads } = core.getState()
+
+          core.addFile(file('a.jpg'))
+
+          expect(core.getState().currentUploads).toBe(currentUploads)
+        }
+      })
+
       it('lets UI know whether a file can be added', () => {
         using reject = new Core({ restrictions: { maxNumberOfFiles: 1 } })
         expect(reject.canAddFiles()).toBe(true)
@@ -1496,6 +1509,16 @@ describe('src/Core', () => {
         expect(names(core)).toEqual(['old.jpg'])
         expect(core.getState().currentUploads.u1.fileIDs).toEqual([oldId])
         expect(fileRemoved).not.toHaveBeenCalled()
+
+        // UI and provider views are told the same before the file is added
+        const newFile = { ...file('new.jpg'), extension: 'jpg', size: 1 }
+        expect(core.canAddFiles()).toBe(false)
+        expect(core.validateRestrictions(newFile)?.message).toBe(
+          core.i18n('noMoreFilesAllowed'),
+        )
+        expect(core.validateAggregateRestrictions([newFile])).toBe(
+          core.i18n('noMoreFilesAllowed'),
+        )
       })
 
       it('does not count or replace ghost files', () => {

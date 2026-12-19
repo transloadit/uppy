@@ -29,15 +29,12 @@ export function ProfilePhoto() {
   // So does the button.
   const { getButtonProps, getInputProps } = useFileInput()
 
-  // A headless UI shows no Uppy messages of its own, so say when a file was refused.
+  // A headless UI shows no Uppy messages of its own, so say why a file was refused.
   const [refused, setRefused] = useState<string>()
   useUppyEvent(
     uppy,
     'restriction-failed',
-    useCallback(
-      (refusedFile) => setRefused(refusedFile?.name ?? 'That file'),
-      [],
-    ),
+    useCallback((_refusedFile, error) => setRefused(error.message), []),
   )
   useUppyEvent(
     uppy,
@@ -147,10 +144,10 @@ export function ProfilePhoto() {
       </p>
 
       {refused && (
-        <p role="alert" className="mt-1 text-sm text-red-700">
-          {refused} can’t be used. Choose an image up to 5 MB.
-          {file && ' Your current photo is unchanged.'}
-        </p>
+        <div role="alert" className="mt-1 text-sm text-red-700">
+          <p>{refused}</p>
+          {file && <p>Your current photo is unchanged.</p>}
+        </div>
       )}
     </section>
   )
