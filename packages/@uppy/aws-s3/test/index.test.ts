@@ -1580,10 +1580,21 @@ describe('AwsS3', () => {
   })
 
   describe('completeMultipartUpload response handling', () => {
-    test('succeeds and derives location from request URL when <Location> is omitted', async () => {
-      const key = 'uploads/file.m4a'
-      const uploadId = 'no-location-upload-id'
-      const objectUrl = `https://t3.storageapi.dev/my-bucket/${key}`
+    /**
+     * Returns a Core with a 6 MB file added, uploading multipart to
+     * `signedUrl` (absolute or relative), whose CompleteMultipartUpload
+     * responds with `completeXml`.
+     */
+    function setupCompleteResponse({
+      signedUrl,
+      key,
+      completeXml,
+    }: {
+      signedUrl: string
+      key: string
+      completeXml: string
+    }) {
+      const objectUrl = new URL(signedUrl, window.location.href).href
 
       const signRequest = vi.fn().mockImplementation((req: any) => {
         const params = new URLSearchParams()
@@ -1591,31 +1602,20 @@ describe('AwsS3', () => {
         if (req.partNumber != null)
           params.set('partNumber', String(req.partNumber))
         params.set('X-Amz-Signature', 'deadbeef')
-        return { url: `${objectUrl}?${params}` }
+        return { url: `${signedUrl}?${params}` }
       })
 
       network.use(
-        http.post(objectUrl, ({ request }) => {
-          const hasUploadId = new URL(request.url).searchParams.has('uploadId')
-          if (!hasUploadId) {
-            return new HttpResponse(
-              s3Responses.createMultipart(uploadId, key),
-              {
-                status: 200,
-                headers: { 'Content-Type': 'application/xml' },
-              },
-            )
-          }
-          return new HttpResponse(
-            `<?xml version="1.0" encoding="UTF-8"?>
-             <CompleteMultipartUploadResult>
-               <Bucket>my-bucket</Bucket>
-               <Key>${key}</Key>
-               <ETag>"baa6b12ad13d3ce815aeeb872c45e597-18"</ETag>
-             </CompleteMultipartUploadResult>`,
-            { status: 200, headers: { 'Content-Type': 'application/xml' } },
-          )
-        }),
+        http.post(
+          objectUrl,
+          ({ request }) =>
+            new HttpResponse(
+              new URL(request.url).searchParams.has('uploadId')
+                ? completeXml
+                : s3Responses.createMultipart('test-upload-id', key),
+              { status: 200, headers: { 'Content-Type': 'application/xml' } },
+            ),
+        ),
         http.put(
           objectUrl,
           () =>
@@ -1626,24 +1626,40 @@ describe('AwsS3', () => {
         ),
       )
 
-      using core = new Core().use(AwsS3, {
+      const core = new Core().use(AwsS3, {
         signRequest,
         shouldUseMultipart: true,
         generateObjectKey: () => key,
       })
-
-      const fileId = core.addFile({
+      core.addFile({
         source: 'test',
-        name: 'file.m4a',
-        type: 'audio/mp4',
-        data: new File([new Uint8Array(6 * MB)], 'file.m4a'),
+        name: 'file.bin',
+        type: 'application/octet-stream',
+        data: new File([new Uint8Array(6 * MB)], 'file.bin'),
+      })
+      return core
+    }
+
+    test('succeeds and derives location from request URL when <Location> is omitted', async () => {
+      const key = 'uploads/file.m4a'
+      const objectUrl = `https://t3.storageapi.dev/my-bucket/${key}`
+
+      using core = setupCompleteResponse({
+        signedUrl: objectUrl,
+        key,
+        completeXml: `<?xml version="1.0" encoding="UTF-8"?>
+          <CompleteMultipartUploadResult>
+            <Bucket>my-bucket</Bucket>
+            <Key>${key}</Key>
+            <ETag>"baa6b12ad13d3ce815aeeb872c45e597-18"</ETag>
+          </CompleteMultipartUploadResult>`,
       })
 
       const result = await core.upload()
 
       expect(result?.failed).toHaveLength(0)
       expect(result?.successful).toHaveLength(1)
-      const uploaded = core.getFile(fileId)
+      const uploaded = core.getFiles()[0]
       expect(uploaded.response?.uploadURL).toBe(objectUrl)
       expect(uploaded.response?.body).toEqual({
         location: objectUrl,
@@ -1653,69 +1669,27 @@ describe('AwsS3', () => {
 
     test('falls back to request URL when <Location> is empty or presigned URL is relative', async () => {
       const key = 'uploads/proxy-file.m4a'
-      const uploadId = 'relative-url-upload-id'
       const relativePath = `/s3-proxy/my-bucket/${key}`
-      const expectedUrl = new URL(relativePath, window.location.href).href
 
-      const signRequest = vi.fn().mockImplementation((req: any) => {
-        const params = new URLSearchParams()
-        if (req.uploadId) params.set('uploadId', req.uploadId)
-        if (req.partNumber != null)
-          params.set('partNumber', String(req.partNumber))
-        return { url: `${relativePath}?${params}` }
-      })
-
-      network.use(
-        http.post(expectedUrl, ({ request }) => {
-          const hasUploadId = new URL(request.url).searchParams.has('uploadId')
-          if (!hasUploadId) {
-            return new HttpResponse(
-              s3Responses.createMultipart(uploadId, key),
-              {
-                status: 200,
-                headers: { 'Content-Type': 'application/xml' },
-              },
-            )
-          }
-          return new HttpResponse(
-            `<?xml version="1.0" encoding="UTF-8"?>
-             <CompleteMultipartUploadResult>
-               <Location></Location>
-               <Bucket>my-bucket</Bucket>
-               <Key>${key}</Key>
-               <ETag>"etag-empty-loc"</ETag>
-             </CompleteMultipartUploadResult>`,
-            { status: 200, headers: { 'Content-Type': 'application/xml' } },
-          )
-        }),
-        http.put(
-          expectedUrl,
-          () =>
-            new HttpResponse('', {
-              status: 200,
-              headers: { ETag: '"part-etag-1"' },
-            }),
-        ),
-      )
-
-      using core = new Core().use(AwsS3, {
-        signRequest,
-        shouldUseMultipart: true,
-        generateObjectKey: () => key,
-      })
-
-      const fileId = core.addFile({
-        source: 'test',
-        name: 'proxy-file.m4a',
-        type: 'audio/mp4',
-        data: new File([new Uint8Array(6 * MB)], 'proxy-file.m4a'),
+      using core = setupCompleteResponse({
+        signedUrl: relativePath,
+        key,
+        completeXml: `<?xml version="1.0" encoding="UTF-8"?>
+          <CompleteMultipartUploadResult>
+            <Location></Location>
+            <Bucket>my-bucket</Bucket>
+            <Key>${key}</Key>
+            <ETag>"etag-empty-loc"</ETag>
+          </CompleteMultipartUploadResult>`,
       })
 
       const result = await core.upload()
 
       expect(result?.failed).toHaveLength(0)
       expect(result?.successful).toHaveLength(1)
-      expect(core.getFile(fileId).response?.uploadURL).toBe(expectedUrl)
+      expect(core.getFiles()[0].response?.uploadURL).toBe(
+        new URL(relativePath, window.location.href).href,
+      )
     })
 
     test.each([
@@ -1737,59 +1711,12 @@ describe('AwsS3', () => {
       ],
     ])(
       'fails when CompleteMultipartUpload returns %s',
-      async (_label, responseXml) => {
-        const key = 'uploads/broken.bin'
-        const uploadId = 'missing-key-upload-id'
-        const objectUrl = `https://test-bucket.s3.us-east-1.amazonaws.com/${key}`
-
-        const signRequest = vi.fn().mockImplementation((req: any) => {
-          const params = new URLSearchParams()
-          if (req.uploadId) params.set('uploadId', req.uploadId)
-          if (req.partNumber != null)
-            params.set('partNumber', String(req.partNumber))
-          return { url: `${objectUrl}?${params}` }
-        })
-
-        network.use(
-          http.post(objectUrl, ({ request }) => {
-            const hasUploadId = new URL(request.url).searchParams.has(
-              'uploadId',
-            )
-            if (!hasUploadId) {
-              return new HttpResponse(
-                s3Responses.createMultipart(uploadId, key),
-                {
-                  status: 200,
-                  headers: { 'Content-Type': 'application/xml' },
-                },
-              )
-            }
-            return new HttpResponse(responseXml, {
-              status: 200,
-              headers: { 'Content-Type': 'application/xml' },
-            })
-          }),
-          http.put(
-            objectUrl,
-            () =>
-              new HttpResponse('', {
-                status: 200,
-                headers: { ETag: '"part-etag-1"' },
-              }),
-          ),
-        )
-
-        using core = new Core().use(AwsS3, {
-          signRequest,
-          shouldUseMultipart: true,
-          generateObjectKey: () => key,
-        })
-
-        core.addFile({
-          source: 'test',
-          name: 'broken.bin',
-          type: 'application/octet-stream',
-          data: new File([new Uint8Array(6 * MB)], 'broken.bin'),
+      async (_label, completeXml) => {
+        using core = setupCompleteResponse({
+          signedUrl:
+            'https://test-bucket.s3.us-east-1.amazonaws.com/uploads/broken.bin',
+          key: 'uploads/broken.bin',
+          completeXml,
         })
 
         const result = await core.upload()

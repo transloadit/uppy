@@ -54,18 +54,10 @@ export function omitContentType(
 
 /** Strips query string and hash from a URL to derive the object location. */
 export function removeQueryString(urlString: string): string {
-  try {
-    const base =
-      typeof globalThis.location?.href === 'string'
-        ? globalThis.location.href
-        : undefined
-    const urlObject = new URL(urlString, base)
-    urlObject.search = ''
-    urlObject.hash = ''
-    return urlObject.href
-  } catch {
-    return urlString.split(/[?#]/, 1)[0]
-  }
+  const urlObject = new URL(urlString, globalThis.location?.href)
+  urlObject.search = ''
+  urlObject.hash = ''
+  return urlObject.href
 }
 
 const textEncoder = new TextEncoder()

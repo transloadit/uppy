@@ -512,15 +512,9 @@ class S3mini extends S3Client {
         // read: every later request would be signed for it, and a signer that
         // derives the key on each request would prefix an already-prefixed key
         // and get `NoSuchUpload`.
-        const rawLocation = r.Location || r.location
-        const resultLocation =
-          typeof rawLocation === 'string' && rawLocation.trim()
-            ? rawLocation
-            : undefined
+        const resultLocation = (r.Location || r.location) as string | undefined
         const resultBucket = (r.Bucket || r.bucket) as string | undefined
-        const rawKey = r.Key || r.key
-        const resultKey =
-          typeof rawKey === 'string' && rawKey.trim() ? rawKey : undefined
+        const resultKey = (r.Key || r.key) as string | undefined
         const rawEtag = (r.ETag || r.eTag || r.etag) as string | undefined
 
         if (!resultKey) {
@@ -535,7 +529,7 @@ class S3mini extends S3Client {
           // Some S3-compatible providers (e.g. Railway Storage Buckets) omit
           // `<Location>` from `CompleteMultipartUploadResult`. Fall back to the
           // request object URL, matching single-part `PutObject`.
-          location: resultLocation ?? U.removeQueryString(url),
+          location: resultLocation || U.removeQueryString(url),
           bucket: resultBucket,
           key: resultKey,
           etag,
