@@ -1370,17 +1370,20 @@ export class Uppy<
       files,
     }
 
-    // `error` and `recoveredState` belong to the files that were there, so
-    // they go once all of those are removed (or replaced). New uploads are
-    // allowed again once no file is left.
+    // Once no file is left, new uploads are allowed again, and `error` and
+    // `recoveredState` go with the files they belonged to. They also go when
+    // new files replace all the files that were there.
     const removedIDs = Object.keys(removedFiles)
-    if (
+    if (Object.keys(files).length === 0) {
+      stateUpdate.allowNewUpload = true
+      stateUpdate.error = null
+      stateUpdate.recoveredState = null
+    } else if (
       removedIDs.length > 0 &&
       removedIDs.length === Object.keys(previousFiles).length
     ) {
       stateUpdate.error = null
       stateUpdate.recoveredState = null
-      if (Object.keys(files).length === 0) stateUpdate.allowNewUpload = true
     }
 
     this.setState(stateUpdate)
@@ -1485,9 +1488,11 @@ export class Uppy<
       }
     }
 
-    // OK, we haven't thrown an error, we can start updating state and emitting events now:
-
-    this.#commitFiles(nextFilesState, replacedFileIDs)
+    // OK, we haven't thrown an error, we can start updating state and emitting events now.
+    // With no file to add there is nothing to commit: replacing needs a new file.
+    if (validFilesToAdd.length > 0) {
+      this.#commitFiles(nextFilesState, replacedFileIDs)
+    }
 
     for (const file of validFilesToAdd) {
       this.emit('file-added', file)

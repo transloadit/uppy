@@ -14,7 +14,7 @@ export type Restrictions = {
    * `'reject'` refuses the new files, `'replace'` removes the oldest files to
    * make room for them, once they have passed the other restrictions.
    */
-  whenFull: 'reject' | 'replace'
+  whenFull?: 'reject' | 'replace'
   minNumberOfFiles: number | null
   allowedFileTypes: string[] | null
   requiredMetaFields: string[]

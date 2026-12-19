@@ -1515,6 +1515,27 @@ describe('src/Core', () => {
         expect(fileRemoved.mock.calls[0][0].name).toBe('a.jpg')
       })
 
+      it('restores a ghost file that is picked again, also with a custom onBeforeFileAdded', () => {
+        using core = new Core({
+          restrictions: replaceOne,
+          onBeforeFileAdded: (f, files) => !Object.hasOwn(files, f.id),
+        })
+        const photo = file('me.jpg')
+        const id = core.addFile(photo)
+        core.setFileState(id, { isGhost: true })
+        const fileRemoved = vi.fn()
+        const restrictionFailed = vi.fn()
+        core.on('file-removed', fileRemoved)
+        core.on('restriction-failed', restrictionFailed)
+
+        expect(core.addFile(photo)).toBe(id)
+
+        expect(core.getFiles()).toHaveLength(1)
+        expect(core.getFile(id).isGhost).toBe(false)
+        expect(fileRemoved).not.toHaveBeenCalled()
+        expect(restrictionFailed).not.toHaveBeenCalled()
+      })
+
       it('checks maxTotalFileSize against the new file alone', () => {
         using core = new Core({
           restrictions: { ...replaceOne, maxTotalFileSize: 10 },
@@ -1573,6 +1594,27 @@ describe('src/Core', () => {
         expect(names(core)).toEqual(['a.jpg'])
         expect(core.getState().error).toBe('boom')
         expect(core.getState().recoveredState).toBe(recoveredState)
+      })
+
+      it('does not touch the state when every new file is refused', () => {
+        using core = new Core({
+          restrictions: { ...replaceOne, allowedFileTypes: ['image/*'] },
+        })
+        core.addFile(file('old.jpg'))
+        const recoveredState = { files: {}, currentUploads: {} }
+        core.setState({ error: 'boom', recoveredState })
+        const stateUpdate = vi.fn()
+        core.on('state-update', stateUpdate)
+
+        core.addFiles([file('notes.txt', 'text/plain')])
+
+        expect(names(core)).toEqual(['old.jpg'])
+        expect(core.getState().error).toBe('boom')
+        expect(core.getState().recoveredState).toBe(recoveredState)
+        // only the restriction error's info message changes the state
+        for (const [, , patch] of stateUpdate.mock.calls) {
+          expect(Object.keys(patch)).toEqual(['info'])
+        }
       })
 
       it('keeps an upload lock that a hook took while the file was being added', () => {
@@ -2050,6 +2092,21 @@ describe('src/Core', () => {
   })
 
   describe('removing a file', () => {
+    it('allows new uploads and clears the error even when no listed file exists', () => {
+      using core = new Core()
+      core.setState({
+        allowNewUpload: false,
+        error: 'boom',
+        recoveredState: { files: {}, currentUploads: {} },
+      })
+
+      core.removeFiles(['unknown'])
+
+      expect(core.getState().allowNewUpload).toBe(true)
+      expect(core.getState().error).toBeNull()
+      expect(core.getState().recoveredState).toBeNull()
+    })
+
     it('should remove the file', async () => {
       const fileRemovedEventMock = vi.fn()
 

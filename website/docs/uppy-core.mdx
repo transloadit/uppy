@@ -335,6 +335,7 @@ const uppy = new Uppy({
   [`bundle: true`](/docs/xhr-upload#bundle), or
   [`@uppy/transloadit`](/docs/transloadit)) is not replaced while that upload
   runs: the new file is refused.
+- Ghost files that [Golden Retriever](/docs/golden-retriever) is waiting to restore don’t count towards `maxNumberOfFiles` and are never replaced. Picking one of them again restores it.
 - Don’t delete a replaced file from your server in a `file-removed` listener:
   the new file may still fail to upload. Let your endpoint swap the stored file
   once the new upload has succeeded.
