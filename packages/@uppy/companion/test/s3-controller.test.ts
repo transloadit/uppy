@@ -599,3 +599,63 @@ describe('multipart target bounds', () => {
     },
   )
 })
+
+describe('NoSuchUpload error handling', () => {
+  test.each([
+    ['name', Object.assign(new Error('not found'), { name: 'NoSuchUpload' })],
+    ['Code', Object.assign(new Error('not found'), { Code: 'NoSuchUpload' })],
+  ])(
+    'returns 404 with code NoSuchUpload for ListParts when S3 error has %s',
+    async (_label, s3Err) => {
+      routeErrors.mockClear()
+      const send = vi.fn(() => Promise.reject(s3Err))
+      const res = await request(makeApp(send))
+        .get('/s3/multipart/stale-upload-id')
+        .query({ key: 'a.jpg' })
+        .expect(404)
+      expect(res.body).toEqual({
+        error: 'The specified multipart upload does not exist.',
+        code: 'NoSuchUpload',
+      })
+      expect(routeErrors).not.toHaveBeenCalled()
+    },
+  )
+
+  test('returns 404 with code NoSuchUpload for CompleteMultipartUpload and AbortMultipartUpload', async () => {
+    routeErrors.mockClear()
+    const send = vi.fn(() =>
+      Promise.reject(
+        Object.assign(new Error('not found'), { name: 'NoSuchUpload' }),
+      ),
+    )
+    const app = makeApp(send)
+
+    const completeRes = await request(app)
+      .post('/s3/multipart/stale-upload-id/complete')
+      .query({ key: 'a.jpg' })
+      .send({ parts: [{ PartNumber: 1, ETag: 'etag-1' }] })
+      .expect(404)
+    expect(completeRes.body.code).toBe('NoSuchUpload')
+
+    const abortRes = await request(app)
+      .delete('/s3/multipart/stale-upload-id')
+      .query({ key: 'a.jpg' })
+      .expect(404)
+    expect(abortRes.body.code).toBe('NoSuchUpload')
+    expect(routeErrors).not.toHaveBeenCalled()
+  })
+
+  test('forwards unrelated S3 errors to next() as 500', async () => {
+    routeErrors.mockClear()
+    const send = vi.fn(() =>
+      Promise.reject(
+        Object.assign(new Error('boom'), { name: 'InternalError' }),
+      ),
+    )
+    await request(makeApp(send))
+      .get('/s3/multipart/upload-1')
+      .query({ key: 'a.jpg' })
+      .expect(500)
+    expect(routeErrors).toHaveBeenCalledTimes(1)
+  })
+})

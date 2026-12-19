@@ -219,3 +219,16 @@ export class S3ServiceError extends S3Error {
     this.body = body
   }
 }
+
+export function isNoSuchUploadError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false
+  const e = err as Error & {
+    status?: unknown
+    code?: unknown
+    serviceCode?: unknown
+  }
+  return (
+    e.status === 404 &&
+    (e.serviceCode === 'NoSuchUpload' || e.code === 'NoSuchUpload')
+  )
+}

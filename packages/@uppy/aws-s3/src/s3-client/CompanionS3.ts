@@ -47,9 +47,20 @@ class S3Companion extends S3Client {
       // error response from Companion and should not be reported as one.
       if (!(err instanceof NetworkError) || !err.request?.status) throw err
       const { request } = err
+      let code: string | undefined
+      try {
+        const parsed = request.responseText
+          ? (JSON.parse(request.responseText) as Record<string, unknown>)
+          : undefined
+        if (parsed && typeof parsed.code === 'string') {
+          code = parsed.code
+        }
+      } catch {
+        // Non-JSON error body (e.g. proxy HTML error page)
+      }
       throw Object.assign(
         new Error(`Companion request failed with status ${request.status}`),
-        { request },
+        { request, status: request.status, ...(code ? { code } : {}) },
       )
     }
   }
