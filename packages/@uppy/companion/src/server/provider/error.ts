@@ -1,3 +1,5 @@
+import type { ProviderUserErrorBody } from '@uppy/companion-protocol'
+
 import { isRecord } from '../helpers/type-guards.js'
 
 type HttpErrorLike = {
@@ -23,25 +25,8 @@ export class ProviderApiError extends Error {
 }
 
 /**
- * What a `ProviderUserError` sends to the browser (as a 400 response body).
- *
- * - `code`: a stable identifier of the failure (`S3_NOT_FOUND`), for every
- *   message Companion itself owns; `@uppy/core` maps it to the locale string
- *   describing it. Older Uppy versions read only `message`, so a code that
- *   replaces a message they used to show is sent together with that message.
- * - `message` alone: text shown verbatim, for what cannot have a code (an
- *   error forwarded from a provider's own API).
- *
- * See https://github.com/transloadit/uppy/issues/5436 for where this is going:
- * codes with typed metadata for every Companion error, not only provider ones.
- */
-export type ProviderUserErrorBody =
-  | { code: string; message?: string }
-  | { message: string; code?: undefined }
-
-/**
  * Error thrown when the provider response should be forwarded to the client
- * as-is (e.g. user-facing validation errors).
+ * as-is (e.g. user-facing validation errors), as a 400 with `json` as body.
  */
 export class ProviderUserError extends ProviderApiError {
   json: ProviderUserErrorBody

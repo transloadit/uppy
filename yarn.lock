@@ -8837,7 +8837,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/companion-protocol@workspace:packages/@uppy/companion-protocol":
+"@uppy/companion-protocol@workspace:^, @uppy/companion-protocol@workspace:packages/@uppy/companion-protocol":
   version: 0.0.0-use.local
   resolution: "@uppy/companion-protocol@workspace:packages/@uppy/companion-protocol"
   dependencies:
@@ -8870,6 +8870,7 @@ __metadata:
     "@types/validator": "npm:^13.15.10"
     "@types/ws": "npm:^8.18.1"
     "@uppy-dev/tsconfig": "workspace:^"
+    "@uppy/companion-protocol": "workspace:^"
     connect-redis: "npm:^7.1.1"
     content-disposition: "npm:^3.0.0"
     cookie: "npm:^0.7.2"
@@ -8976,6 +8977,7 @@ __metadata:
     "@types/mime-match": "npm:^1.0.0"
     "@types/node": "npm:^22.20.1"
     "@uppy-dev/tsconfig": "workspace:^"
+    "@uppy/companion-protocol": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
     classnames: "npm:^2.5.1"
     cssnano: "npm:^10.1.0"
