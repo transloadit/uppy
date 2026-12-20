@@ -1,9 +1,10 @@
 import type locale from '../locale.js'
+import type { OptionalPluralizeLocale } from '../utils/Translator.js'
 
 type LocaleKey = keyof (typeof locale)['strings']
 
 /**
- * The error codes Companion reports (`{ code }` in a 4xx body), each mapped to
+ * The error codes Companion reports (`{ code }` in an error body), each mapped to
  * the locale string that describes it to the user.
  *
  * TODO: derive the codes from `@uppy/companion` (`ProviderErrorCode`) instead of
@@ -26,12 +27,26 @@ const companionErrorLocaleKeys = {
   S3_READ_ONLY_SESSION: 's3ReadOnlySession',
   S3_REQUEST_FAILED: 's3RequestFailed',
   S3_SELECTED_IN_OTHER_SESSION: 's3SelectedInOtherSession',
+  URL_CANNOT_CONNECT: 'urlCannotConnect',
   WEBDAV_CANNOT_CONNECT: 'webdavCannotConnect',
   WEBDAV_INVALID_URL: 'webdavInvalidUrl',
   WEBDAV_LOGIN_FAILED: 'webdavLoginFailed',
 } as const satisfies Record<string, LocaleKey>
 
 export type CompanionErrorCode = keyof typeof companionErrorLocaleKeys
+
+// Check both keys in each locale before falling back to the next one.
+// Otherwise a global English string can mask Link's translated failedToFetch.
+export function getUrlErrorMessage(
+  pluginLocale: OptionalPluralizeLocale,
+  globalLocale: OptionalPluralizeLocale,
+): string | undefined {
+  for (const strings of [pluginLocale?.strings, globalLocale?.strings]) {
+    const message = strings?.urlCannotConnect ?? strings?.failedToFetch
+    if (typeof message === 'string') return message
+  }
+  return undefined
+}
 
 /**
  * What to show the user for a `UserFacingApiError`: the code's locale string

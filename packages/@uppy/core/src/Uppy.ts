@@ -29,6 +29,7 @@ import throttle from 'lodash/throttle.js'
 import { nanoid } from 'nanoid/non-secure'
 
 import packageJson from '../package.json' with { type: 'json' }
+import { getUrlErrorMessage } from './companion-client/errorCodes.js'
 import getFileName from './getFileName.js'
 import locale from './locale.js'
 import { debugLogger, justErrorsLogger } from './loggers.js'
@@ -48,6 +49,7 @@ import {
   isRestrictionError,
   Translator,
   toError,
+  UserFacingApiError,
 } from './utils/index.js'
 import { NETWORK_ERROR_MESSAGE } from './utils/NetworkError.js'
 
@@ -925,10 +927,24 @@ export class Uppy<
     }
   }
 
-  // NetworkError's message is fixed English; its original stays in the logs.
-  // Only the default message is replaced: a wrapper ("Could not post <url>")
-  // or a message an onError callback rewrote is shown as it is.
-  #userFacingMessage(error: { message: string; isNetworkError?: boolean }) {
+  #userFacingMessage(
+    error: { message: string; isNetworkError?: boolean },
+    file?: UppyFile<M, B>,
+  ) {
+    if (
+      error instanceof UserFacingApiError &&
+      error.code === 'URL_CANNOT_CONNECT'
+    ) {
+      const source = file?.source ? this.getPlugin(file.source) : undefined
+      return (
+        getUrlErrorMessage(source?.opts.locale, this.opts.locale) ??
+        this.i18n('urlCannotConnect')
+      )
+    }
+
+    // NetworkError's message is fixed English; its original stays in the logs.
+    // Only the default message is replaced: a wrapper ("Could not post <url>")
+    // or a message an onError callback rewrote is shown as it is.
     return error.isNetworkError && error.message === NETWORK_ERROR_MESSAGE
       ? this.i18n('networkError')
       : error.message
@@ -1805,7 +1821,7 @@ export class Uppy<
       file,
       response,
     ) => {
-      let errorMsg = this.#userFacingMessage(error) || 'Unknown error'
+      let errorMsg = this.#userFacingMessage(error, file) || 'Unknown error'
       if (error.details) {
         errorMsg += ` ${error.details}`
       }
@@ -1831,7 +1847,7 @@ export class Uppy<
           this.i18n('failedToUpload', { file: file?.name ?? '' }),
         ) as any // we may want a new custom error here
         newError.isUserFacing = true // todo maybe don't do this with all errors?
-        newError.details = this.#userFacingMessage(error)
+        newError.details = this.#userFacingMessage(error, file)
         if (error.details) {
           newError.details += ` ${error.details}`
         }
