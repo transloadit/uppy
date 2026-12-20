@@ -1833,8 +1833,9 @@ export class Uppy<
       errorHandler(error, file, response)
 
       const message = this.#userFacingMessage(error, file)
-      if (typeof error === 'object' && message) {
-        this.log(error.message || message, 'error')
+      const logMessage = error.message || message
+      if (typeof error === 'object' && logMessage) {
+        this.log(logMessage, 'error')
         const newError = new Error(
           this.i18n('failedToUpload', { file: file?.name ?? '' }),
         ) as any // we may want a new custom error here

@@ -3306,6 +3306,17 @@ describe('src/Core', () => {
       expect(error.message).toMatch(/network error/)
     })
 
+    it('keeps the upload failure notice when the network error translation is empty', () => {
+      using core = new Core({
+        locale: { strings: { networkError: '' }, pluralize: () => 0 },
+      })
+      const id = core.addFile({ name: 'file.txt', data: new Blob() })
+      core.emit('upload-error', core.getFile(id), new NetworkError('offline'))
+      expect(core.getState().info).toEqual([
+        { message: 'Failed to upload file.txt', details: '', type: 'error' },
+      ])
+    })
+
     it('should keep the message of an error that wraps a network error', () => {
       using core = new Core({
         locale: {
