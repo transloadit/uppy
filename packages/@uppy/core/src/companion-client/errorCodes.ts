@@ -35,8 +35,11 @@ const companionErrorLocaleKeys = {
 
 export type CompanionErrorCode = keyof typeof companionErrorLocaleKeys
 
-// Check both keys in each locale before falling back to the next one.
-// Otherwise a global English string can mask Link's translated failedToFetch.
+/**
+ * Resolve URL_CANNOT_CONNECT from the configured locales, before merging defaults.
+ * Link's translated failedToFetch takes precedence over a global urlCannotConnect.
+ * Returns undefined when the caller should use the built-in message.
+ */
 export function getUrlErrorMessage(
   pluginLocale: OptionalPluralizeLocale,
   globalLocale: OptionalPluralizeLocale,
