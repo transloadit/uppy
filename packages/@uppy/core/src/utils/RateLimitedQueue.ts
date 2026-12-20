@@ -238,7 +238,8 @@ export class RateLimitedQueue {
   resume(): void {
     this.#paused = false
     clearTimeout(this.#pauseTimer)
-    for (let i = 0; i < this.limit; i++) {
+    const count = Math.min(this.limit, this.#queuedHandlers.length)
+    for (let index = 0; index < count; index++) {
       this.#queueNext()
     }
   }
