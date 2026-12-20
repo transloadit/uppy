@@ -668,7 +668,9 @@ app’s `verificationToken` inside `credentials`. If the provider’s `key` is u
 (an empty `COMPANION_<SERVICE>_KEY` counts as set), Facebook and Zoom requests
 other than sign-in that carry no `companionKeysParams`, such as Zoom’s
 deauthorization callback, also ask the endpoint, with `parameters: null`. Token
-refresh and Box logout always use the configured `key` and `secret`.
+refresh asks the endpoint too when the client sets `companionKeysParams`, so it
+uses the same `key` and `secret` as sign-in. Box logout always uses the
+configured `key` and `secret`.
 
 The endpoint must answer directly within 10 seconds: Companion does not follow
 redirects, so configure its final URL. With standalone Companion, set
