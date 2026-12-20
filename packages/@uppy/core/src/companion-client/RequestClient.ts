@@ -56,6 +56,10 @@ class HttpError extends Error {
   }
 }
 
+/**
+ * A `UserFacingApiError` that also keeps the HTTP status, so retries can tell
+ * a 429 (retry) from a 413 (fail now). The status is not shown to the user.
+ */
 class UserFacingHttpError extends UserFacingApiError {
   statusCode: number
 
