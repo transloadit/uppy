@@ -2453,14 +2453,14 @@ describe('src/Core', () => {
       expect(core.i18n('logOut')).toBe('Exit')
     })
 
-    it('refreshes inherited plugin strings when the global locale is cleared', () => {
+    it('refreshes inherited plugin strings when the global strings are reset', () => {
       using core = new Core().use(AcquirerPlugin1)
       const plugin = core.getPlugin('TestSelector1')!
 
       core.setOptions({ locale: { strings: { cancel: 'Stop' } } })
       expect(plugin.i18n('cancel')).toBe('Stop')
 
-      core.setOptions({ locale: undefined })
+      core.setOptions({ locale: { strings: {} } })
       expect(plugin.i18n('cancel')).toBe('Cancel')
     })
 

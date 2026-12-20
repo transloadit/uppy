@@ -705,7 +705,7 @@ export class Uppy<
 
     this.i18nInit()
 
-    if (Object.hasOwn(newOpts, 'locale')) {
+    if (newOpts.locale) {
       this.iteratePlugins((plugin) => {
         // Refresh translations and cached labels without replacing plugin options.
         plugin.setOptions({})

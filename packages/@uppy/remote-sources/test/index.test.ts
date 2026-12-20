@@ -62,7 +62,7 @@ describe('RemoteSources', () => {
       .toBeVisible()
   })
 
-  it('refreshes restrictions on cached files with the locale', async () => {
+  it('refreshes restrictions on cached files only when given a locale', async () => {
     using core = new Core({ restrictions: { allowedFileTypes: ['.png'] } }).use(
       RemoteSources,
       { companionUrl: 'https://example.com', sources: ['Box'] },
@@ -87,10 +87,17 @@ describe('RemoteSources', () => {
     })
     expect((await file())?.restrictionError).toBe('Only .png allowed')
     core.setOptions({
-      locale: undefined,
+      locale: { strings: {} },
       restrictions: { allowedFileTypes: ['.txt'] },
     })
-    expect((await file())?.restrictionError).toBeNull()
+    const allowed = await file()
+    expect(allowed?.restrictionError).toBeNull()
+
+    const box = core.getPlugin('Box')!
+    box.view.toggleCheckbox(allowed!, false)
+    expect(box.view.getSelectedAmount()).toBe(1)
+    core.setOptions({ locale: undefined })
+    expect(core.getPlugin('Box')!.view.getSelectedAmount()).toBe(1)
   })
 
   it('should pass companionKeysParams', () => {
