@@ -24,6 +24,11 @@ test.each([
     expected: 'Link override',
   },
   {
+    global: { urlCannotConnect: 'Global' },
+    link: { urlCannotConnect: '', failedToFetch: 'Link fallback' },
+    expected: 'Link fallback',
+  },
+  {
     global: { urlCannotConnect: 'Cannot connect' },
     link: { failedToFetch: 'Impossible de récupérer ce lien' },
     expected: 'Impossible de récupérer ce lien',
@@ -39,12 +44,22 @@ test.each([
     expected: 'Global fallback',
   },
   {
+    global: { urlCannotConnect: '', failedToFetch: 'Global translation' },
+    link: { failedToFetch: ' ' },
+    expected: 'Global translation',
+  },
+  {
+    global: { urlCannotConnect: '', failedToFetch: '' },
+    link: {},
+    expected: 'Cannot connect to the server hosting this file',
+  },
+  {
     global: {},
     link: {},
     expected: 'Cannot connect to the server hosting this file',
   },
 ])(
-  'shows "$expected" for an unreachable server at lookup and upload',
+  'shows "$expected" for an unreachable server at lookup and upload (case $#)',
   async ({ global, link, expected }) => {
     const companionUrl = 'https://companion.test'
     using uppy = new Uppy({

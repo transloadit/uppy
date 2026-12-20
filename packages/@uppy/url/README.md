@@ -46,8 +46,9 @@ global `window.Uppy` object. See the
 When Companion reports `URL_CANNOT_CONNECT`, Link uses the same message for
 metadata lookup and upload failures. Set `locale.strings.urlCannotConnect` on
 the plugin to customize it. Link tries that key and then `failedToFetch` in
-its own locale before trying the same keys in Uppy’s global locale. Older
-Companion versions that omit the code keep the existing error messages.
+its own locale before trying the same keys in Uppy’s global locale. It skips
+blank translations. Older Companion versions that omit the code keep the
+existing error messages.
 
 Documentation for this plugin can be found on the
 [Uppy website](https://uppy.io/docs/url).

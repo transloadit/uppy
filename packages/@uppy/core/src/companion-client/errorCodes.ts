@@ -1,7 +1,7 @@
-import type locale from '../locale.js'
 import type Uppy from '../Uppy.js'
 import type { Body, Meta } from '../utils/UppyFile.js'
 
+import locale from '../locale.js'
 import { isErrorLike } from '../utils/toError.js'
 
 type LocaleKey = keyof (typeof locale)['strings']
@@ -62,11 +62,13 @@ export function getUrlErrorMessage<M extends Meta, B extends Body>(
     plugin?.opts.locale?.strings,
     uppy.opts.locale?.strings,
   ]) {
-    if (typeof strings?.urlCannotConnect === 'string')
-      return strings.urlCannotConnect
-    if (typeof strings?.failedToFetch === 'string') return strings.failedToFetch
+    for (const key of ['urlCannotConnect', 'failedToFetch']) {
+      const message = strings?.[key]
+      if (typeof message === 'string' && message.trim()) return message
+    }
   }
-  return uppy.i18n('urlCannotConnect')
+  // The merged locale can still contain the empty override.
+  return locale.strings.urlCannotConnect
 }
 
 /**
