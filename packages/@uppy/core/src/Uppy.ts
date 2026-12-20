@@ -1832,13 +1832,14 @@ export class Uppy<
     this.on('upload-error', (file, error, response) => {
       errorHandler(error, file, response)
 
-      if (typeof error === 'object' && error.message) {
-        this.log(error.message, 'error')
+      const message = this.#userFacingMessage(error, file)
+      if (typeof error === 'object' && message) {
+        this.log(error.message || message, 'error')
         const newError = new Error(
           this.i18n('failedToUpload', { file: file?.name ?? '' }),
         ) as any // we may want a new custom error here
         newError.isUserFacing = true // todo maybe don't do this with all errors?
-        newError.details = this.#userFacingMessage(error, file)
+        newError.details = message
         if (error.details) {
           newError.details += ` ${error.details}`
         }

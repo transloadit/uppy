@@ -29,6 +29,12 @@ test.each([
     expected: 'Link fallback',
   },
   {
+    global: {},
+    link: { urlCannotConnect: 'Link override without a server message' },
+    serverMessage: '',
+    expected: 'Link override without a server message',
+  },
+  {
     global: { urlCannotConnect: 'Cannot connect' },
     link: { failedToFetch: 'Impossible de récupérer ce lien' },
     expected: 'Impossible de récupérer ce lien',
@@ -59,8 +65,8 @@ test.each([
     expected: 'Cannot connect to the server hosting this file',
   },
 ])(
-  'shows "$expected" for an unreachable server at lookup and upload (case $#)',
-  async ({ global, link, expected }) => {
+  'shows "$expected" for an unreachable server at lookup and upload (case %#)',
+  async ({ global, link, expected, serverMessage = 'Server message' }) => {
     const companionUrl = 'https://companion.test'
     using uppy = new Uppy({
       locale: { strings: global, pluralize: () => 0 },
@@ -72,7 +78,7 @@ test.each([
     })
     const unreachable = () =>
       Response.json(
-        { code: 'URL_CANNOT_CONNECT', message: 'Server message' },
+        { code: 'URL_CANNOT_CONNECT', message: serverMessage },
         { status: 502 },
       )
     using request = vi
