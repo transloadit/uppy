@@ -121,15 +121,17 @@ export async function resolveAddresses(
   ]
   if (addresses.length > 0) return addresses
   // like dns.lookup(): a name without addresses is ENOTFOUND
-  const timedOut =
-    settled < queries.length ||
-    errors.some(
-      (err) => (err as NodeJS.ErrnoException | undefined)?.code === 'ETIMEOUT',
-    )
+  const codes = errors.map(
+    (err) => (err as NodeJS.ErrnoException | undefined)?.code,
+  )
+  const timedOut = settled < queries.length || codes.includes('ETIMEOUT')
   const code = timedOut ? 'ETIMEOUT' : 'ENOTFOUND'
   throw Object.assign(new Error(`getaddrinfo ${code} ${hostname}`), {
     code,
     hostname,
+    // Keep the lookup code for existing callers such as WebDAV. URL imports
+    // need to distinguish a failed DNS query from a name with no addresses.
+    dnsQueryFailed: codes.some((c) => c !== 'ENOTFOUND' && c !== 'ENODATA'),
   })
 }
 

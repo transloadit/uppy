@@ -1,3 +1,5 @@
+import { Resolver } from 'node:dns/promises'
+
 import nock from 'nock'
 import request from 'supertest'
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest'
@@ -69,6 +71,26 @@ test.each([
 
   upstream.done()
 })
+
+test.each([
+  ['ENOTFOUND', 502, cannotConnect],
+  ['ESERVFAIL', 500, metaFailure],
+])(
+  'no IPv6 address and an IPv4 lookup returning %s',
+  async (code, status, body) => {
+    using _ipv4 = vi
+      .spyOn(Resolver.prototype, 'resolve4')
+      .mockRejectedValue({ code })
+    using _ipv6 = vi
+      .spyOn(Resolver.prototype, 'resolve6')
+      .mockRejectedValue({ code: 'ENODATA' })
+
+    await request(await getMockServer())
+      .post('/url/meta')
+      .send({ url: 'http://url.example.com/files' })
+      .expect(status, body)
+  },
+)
 
 describe('url meta', () => {
   test("return a url's meta data", async () => {

@@ -26,8 +26,9 @@ function isUnreachable(err: unknown): boolean {
   if (err instanceof AggregateError) {
     return err.errors.length > 0 && err.errors.every(isUnreachable)
   }
-  const { code } = asRecord(err)
+  const { code, dnsQueryFailed } = asRecord(err)
   return (
+    !dnsQueryFailed &&
     typeof code === 'string' &&
     ['ENOTFOUND', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH'].includes(code)
   )
