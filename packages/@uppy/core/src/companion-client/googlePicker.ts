@@ -173,8 +173,9 @@ async function authorize({
 
       const tokenClient = google.accounts.oauth2.initTokenClient({
         client_id: clientId,
-        // Authorization scopes required by the API; multiple scopes can be included, separated by spaces.
         scope: scopes.join(' '),
+        // Previously granted scopes like YouTube can conflict with the picker scope.
+        include_granted_scopes: false,
         callback: resolve,
         error_callback: reject,
       })
