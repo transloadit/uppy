@@ -3,7 +3,8 @@ import { HttpResponse, http } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import RequestClient from '../../lib/companion-client/RequestClient.js'
-import Uppy from '../../lib/index.js'
+import Uppy, { UserFacingApiError } from '../../lib/index.js'
+import { RateLimitedQueue } from '../../lib/utils/index.js'
 
 network.configure({ context: { quiet: true } })
 await network.enable()
@@ -41,6 +42,88 @@ describe('RequestClient', () => {
     await client.get('test', { skipPostResponse: true })
     expect(responseHook).not.toHaveBeenCalled()
     expect(client.hostname).toBe('http://companion.test')
+  })
+})
+
+describe('Companion socket token requests', () => {
+  const companionUrl = 'http://companion.test'
+  const url = `${companionUrl}/url/get`
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function upload(uppy: Uppy) {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.setTimerTickMode('nextTimerAsync')
+    const client = new RequestClient(uppy, { companionUrl })
+    const remoteFile = {
+      name: 'image.png',
+      data: { size: 1 },
+      isRemote: true,
+      remote: { companionUrl, url, requestClientId: 'Url' },
+    }
+    const file = uppy.getFile(uppy.addFile(remoteFile))
+    expect.assert(file.isRemote)
+    return client.uploadRemoteFile(
+      file,
+      {},
+      {
+        signal: new AbortController().signal,
+        getQueue: () => new RateLimitedQueue(),
+      },
+    )
+  }
+
+  it.each([
+    { status: 413, body: { message: 'File too large' } },
+    { status: 400, body: { code: 'S3_NOT_FOUND' } },
+    {
+      status: 403,
+      body: { code: 'S3_INVALID_GRANT', message: 'Access denied' },
+    },
+  ])(
+    'reports a $status error once without retrying',
+    async ({ status, body }) => {
+      using uppy = new Uppy()
+      const onError = vi.fn()
+      uppy.on('upload-error', onError)
+      const respond = vi.fn(() => HttpResponse.json(body, { status }))
+      network.use(http.post(url, respond))
+
+      const result = upload(uppy)
+      await expect(result).rejects.toBeInstanceOf(UserFacingApiError)
+      expect(respond).toHaveBeenCalledOnce()
+      expect(onError).toHaveBeenCalledOnce()
+      const [, error] = onError.mock.calls[0]
+      expect(error).toMatchObject({
+        name: 'UserFacingApiError',
+        message: body.message ?? body.code,
+        code: body.code,
+      })
+      await expect(result).rejects.toBe(error)
+    },
+  )
+
+  it.each([
+    { status: 408, body: { message: 'Request timeout' } },
+    { status: 409, body: { code: 'S3_CONFLICT' } },
+    { status: 418, body: { message: 'Teapot' } },
+    { status: 423, body: { message: 'Locked' } },
+    { status: 429, body: { message: 'Too many requests' } },
+    { status: 503, body: { message: 'Service unavailable' } },
+  ])('retries a $status but stops on a plain 404', async ({ status, body }) => {
+    using uppy = new Uppy()
+    const respond = vi
+      .fn(() => HttpResponse.json({}, { status: 404 }))
+      .mockImplementationOnce(() => HttpResponse.json(body, { status }))
+    network.use(http.post(url, respond))
+
+    await expect(upload(uppy)).rejects.toMatchObject({
+      name: 'HttpError',
+      statusCode: 404,
+    })
+    expect(respond).toHaveBeenCalledTimes(2)
   })
 })
 

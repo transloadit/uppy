@@ -16,7 +16,7 @@ import ipaddr from 'ipaddr.js'
 import validator from 'validator'
 
 import { isCompressed } from './content-encoding.js'
-import { hasEmptyQuery } from './utils.js'
+import { HttpError, hasEmptyQuery } from './utils.js'
 
 export const FORBIDDEN_IP_ADDRESS = 'Forbidden IP address'
 
@@ -515,13 +515,15 @@ export async function getURLMeta(
   // (e.g. HEAD doesn't work on signed S3 URLs)
   // We look for status codes in the 400 and 500 ranges here, as 3xx errors are
   // unlikely to have to do with our choice of method
-  // todo add unit test for this
   if (urlMeta.statusCode >= 400 || urlMeta.size === 0 || urlMeta.size == null) {
     urlMeta = await requestWithMethod('GET')
   }
 
   if (urlMeta.statusCode >= 300) {
-    throw new Error(`URL server responded with status: ${urlMeta.statusCode}`)
+    throw new HttpError({
+      statusCode: urlMeta.statusCode,
+      responseJson: undefined,
+    })
   }
 
   const { name, size, type } = urlMeta

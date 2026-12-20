@@ -77,6 +77,21 @@ beforeEach(() => {
 const settle = () => new Promise((r) => setTimeout(r, 100))
 
 describe('downloadURL', () => {
+  test('downloads files from servers that reject JSON requests', async () => {
+    const body = Buffer.from([0xff, 0xd8, 0xff, 0xd9])
+    handler = (req, res) => {
+      if (req.headers.accept?.includes('application/json')) {
+        res.writeHead(406).end()
+        return
+      }
+      res.writeHead(200, { 'content-type': 'image/jpeg' })
+      res.end(body)
+    }
+
+    const { stream } = await downloadURL(`${baseUrl}/photo.jpg`, true)
+    expect(Buffer.concat(await stream.toArray())).toEqual(body)
+  })
+
   test.each(['protected', 'provider'])(
     'rejects and closes an unexpected %s protocol upgrade',
     async (kind) => {
