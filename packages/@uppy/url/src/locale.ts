@@ -8,7 +8,6 @@ export default {
     // Error message shown if Companion could not load a URL.
     failedToFetch:
       'Companion failed to fetch this URL, please make sure it’s correct',
-    urlCannotConnect: 'Cannot connect to the server hosting this file',
     // Error message shown if the input does not look like a URL.
     enterCorrectUrl:
       'Incorrect URL: Please make sure you are entering a direct link to a file',

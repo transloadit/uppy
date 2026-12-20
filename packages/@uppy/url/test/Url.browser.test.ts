@@ -103,6 +103,30 @@ test.each([
   },
 )
 
+test('recognizes errors from another copy of Core', async () => {
+  using uppy = new Uppy().use(Url, {
+    companionUrl: 'https://companion.test',
+    target: render(''),
+    locale: { strings: { urlCannotConnect: 'Link override' } },
+  })
+  const error = Object.assign(new Error('Server message'), {
+    name: 'UserFacingApiError',
+    code: 'URL_CANNOT_CONNECT',
+  })
+  using post = vi
+    .spyOn(uppy.getPlugin('Url')!.client, 'post')
+    .mockRejectedValue(error)
+  await page.getByRole('textbox').fill('https://files.test/file.txt')
+  await page.getByRole('button').click()
+  await expect.poll(() => uppy.getState().info.length).toBe(1)
+  expect(post).toHaveBeenCalledOnce()
+  expect.soft(uppy.getState().info[0].message).toBe('Link override')
+
+  const id = uppy.addFile({ name: 'file.txt', source: 'Url', data: new Blob() })
+  uppy.emit('upload-error', uppy.getFile(id), error)
+  expect(uppy.getFile(id).error).toBe('Link override')
+})
+
 test('keeps the Link fallback for older Companion responses without a code', async () => {
   using uppy = new Uppy().use(Url, {
     companionUrl: 'https://companion.test',

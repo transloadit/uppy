@@ -49,7 +49,6 @@ import {
   isRestrictionError,
   Translator,
   toError,
-  UserFacingApiError,
 } from './utils/index.js'
 import { NETWORK_ERROR_MESSAGE } from './utils/NetworkError.js'
 
@@ -931,16 +930,8 @@ export class Uppy<
     error: { message: string; isNetworkError?: boolean },
     file?: UppyFile<M, B>,
   ) {
-    if (
-      error instanceof UserFacingApiError &&
-      error.code === 'URL_CANNOT_CONNECT'
-    ) {
-      const source = file?.source ? this.getPlugin(file.source) : undefined
-      return (
-        getUrlErrorMessage(source?.opts.locale, this.opts.locale) ??
-        this.i18n('urlCannotConnect')
-      )
-    }
+    const message = getUrlErrorMessage(error, this, file?.source)
+    if (message != null) return message
 
     // NetworkError's message is fixed English; its original stays in the logs.
     // Only the default message is replaced: a wrapper ("Could not post <url>")

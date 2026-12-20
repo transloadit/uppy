@@ -1,5 +1,8 @@
 import type locale from '../locale.js'
-import type { OptionalPluralizeLocale } from '../utils/Translator.js'
+import type Uppy from '../Uppy.js'
+import type { Body, Meta } from '../utils/UppyFile.js'
+
+import { isErrorLike } from '../utils/toError.js'
 
 type LocaleKey = keyof (typeof locale)['strings']
 
@@ -36,19 +39,34 @@ const companionErrorLocaleKeys = {
 export type CompanionErrorCode = keyof typeof companionErrorLocaleKeys
 
 /**
- * Resolve URL_CANNOT_CONNECT from the configured locales, before merging defaults.
- * Link's translated failedToFetch takes precedence over a global urlCannotConnect.
- * Returns undefined when the caller should use the built-in message.
+ * Translate URL_CANNOT_CONNECT for a file source, or return undefined for
+ * unrelated errors. Check the name because the client can use another Core copy.
  */
-export function getUrlErrorMessage(
-  pluginLocale: OptionalPluralizeLocale,
-  globalLocale: OptionalPluralizeLocale,
+export function getUrlErrorMessage<M extends Meta, B extends Body>(
+  error: unknown,
+  uppy: Uppy<M, B>,
+  source?: string,
 ): string | undefined {
-  for (const strings of [pluginLocale?.strings, globalLocale?.strings]) {
-    const message = strings?.urlCannotConnect ?? strings?.failedToFetch
-    if (typeof message === 'string') return message
+  if (
+    !isErrorLike(error) ||
+    error.name !== 'UserFacingApiError' ||
+    !('code' in error) ||
+    error.code !== 'URL_CANNOT_CONNECT'
+  )
+    return undefined
+
+  // Check each locale before merging defaults. A global English string must
+  // not mask Link's translated failedToFetch.
+  const plugin = source ? uppy.getPlugin(source) : undefined
+  for (const strings of [
+    plugin?.opts.locale?.strings,
+    uppy.opts.locale?.strings,
+  ]) {
+    if (typeof strings?.urlCannotConnect === 'string')
+      return strings.urlCannotConnect
+    if (typeof strings?.failedToFetch === 'string') return strings.failedToFetch
   }
-  return undefined
+  return uppy.i18n('urlCannotConnect')
 }
 
 /**

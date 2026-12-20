@@ -6,7 +6,7 @@ import type {
   RemoteUppyFile,
 } from '@uppy/core/utils'
 
-import { UIPlugin, UserFacingApiError } from '@uppy/core'
+import { UIPlugin } from '@uppy/core'
 import { getUrlErrorMessage, RequestClient } from '@uppy/core/companion-client'
 import { getErrorMessage, isRestrictionError } from '@uppy/core/utils'
 // biome-ignore lint/style/useImportType: h is not a type
@@ -80,7 +80,9 @@ type MetaResponse = {
 }
 
 export type UrlOptions = CompanionPluginOptions & {
-  locale?: LocaleStrings<typeof locale>
+  locale?: LocaleStrings<
+    typeof locale & { strings: { urlCannotConnect: string } }
+  >
 }
 
 export default class Url<M extends Meta, B extends Body> extends UIPlugin<
@@ -189,20 +191,8 @@ export default class Url<M extends Meta, B extends Body> extends UIPlugin<
       }
     } catch (err) {
       this.uppy.log(err)
-      if (
-        err instanceof UserFacingApiError &&
-        err.code === 'URL_CANNOT_CONNECT'
-      ) {
-        this.uppy.info(
-          getUrlErrorMessage(this.opts.locale, this.uppy.opts.locale) ??
-            this.i18n('urlCannotConnect'),
-          'error',
-          4000,
-        )
-        return
-      }
       this.uppy.info(
-        {
+        getUrlErrorMessage(err, this.uppy, this.id) ?? {
           message: this.i18n('failedToFetch'),
           details: getErrorMessage(err),
         },
