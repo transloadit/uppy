@@ -11,7 +11,6 @@ import { asRecord } from '../helpers/type-guards.js'
 import { startDownUpload } from '../helpers/upload.js'
 import logger from '../logger.js'
 import { respondWithError } from '../provider/error.js'
-import { userError } from '../provider/errorCodes.js'
 
 const getValidURL = (req: Request): string | undefined => {
   const { url } = asRecord(req.body)
@@ -21,21 +20,29 @@ const getValidURL = (req: Request): string | undefined => {
     : undefined
 }
 
-function mapUrlError(err: unknown) {
-  // Timeouts and temporary DNS failures can be on Companion's side.
-  if (
-    err instanceof RequestError &&
-    !asRecord(err.cause)['dnsQueryFailed'] &&
-    ['ENOTFOUND', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH'].includes(
-      err.code,
-    )
-  ) {
-    return userError(
-      'URL_CANNOT_CONNECT',
-      'Cannot connect to the server hosting this file',
-    )
+function isUnreachable(err: unknown): boolean {
+  // Node copies the first address's code onto the aggregate. Check all
+  // attempts so a timeout isn't hidden by a refusal on another address.
+  if (err instanceof AggregateError) {
+    return err.errors.length > 0 && err.errors.every(isUnreachable)
   }
-  return err
+  const { code } = asRecord(err)
+  return (
+    typeof code === 'string' &&
+    ['ENOTFOUND', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH'].includes(code)
+  )
+}
+
+function respondWithUrlError(err: unknown, res: Response, message?: string) {
+  if (err instanceof RequestError && isUnreachable(err.cause)) {
+    // A bad gateway response keeps the download retryable in Uppy.
+    res.status(502).json({
+      code: 'URL_CANNOT_CONNECT',
+      message: 'Cannot connect to the server hosting this file',
+    })
+    return true
+  }
+  return respondWithError(err, res, message)
 }
 
 /**
@@ -61,7 +68,7 @@ const meta = async (req: Request, res: Response): Promise<void> => {
   } catch (err) {
     logger.error(err, 'controller.url.meta.error', req.id)
     const message = 'failed to fetch URL metadata'
-    if (respondWithError(mapUrlError(err), res, message)) return
+    if (respondWithUrlError(err, res, message)) return
     res.status(500).json({ message })
   }
 }
@@ -89,7 +96,7 @@ const get = async (req: Request, res: Response): Promise<void> => {
     await startDownUpload({ req, res, download, getSize: undefined })
   } catch (err) {
     logger.error(err, 'controller.url.error', req.id)
-    if (respondWithError(mapUrlError(err), res)) return
+    if (respondWithUrlError(err, res)) return
     res.status(500).json({ message: 'failed to fetch URL' })
   }
 }
