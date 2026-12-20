@@ -705,9 +705,16 @@ export class Uppy<
 
     this.i18nInit()
 
-    if (newOpts.locale) {
+    if (Object.hasOwn(newOpts, 'locale')) {
       this.iteratePlugins((plugin) => {
-        plugin.setOptions(newOpts)
+        // Presets reinstall their plugins on setOptions, losing local overrides.
+        // Their plugins are already included in this iteration.
+        if (plugin.type === 'preset') {
+          plugin.i18nInit()
+        } else {
+          // Refresh cached labels (e.g. S3 actions) without replacing plugin options.
+          plugin.setOptions({})
+        }
       })
     }
 

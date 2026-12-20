@@ -39,6 +39,22 @@ describe('RemoteSources', () => {
     )
   })
 
+  it('keeps individual source overrides when the global locale changes', () => {
+    using core = new Core().use(RemoteSources, {
+      companionUrl: 'https://example.com',
+      sources: ['Url'],
+    })
+    core.getPlugin('Url')!.setOptions({
+      locale: { strings: { failedToFetch: 'Link fallback' } },
+    })
+
+    core.setOptions({ locale: { strings: { cancel: 'Stop' } } })
+
+    const link = core.getPlugin('Url')!
+    expect(link.i18n('cancel')).toBe('Stop')
+    expect(link.i18n('failedToFetch')).toBe('Link fallback')
+  })
+
   it('should pass companionKeysParams', () => {
     using core = new Core()
     const companionKeysParams = {
