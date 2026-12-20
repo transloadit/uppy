@@ -1,3 +1,5 @@
+import { Resolver } from 'node:dns/promises'
+
 import nock from 'nock'
 import request from 'supertest'
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest'
@@ -29,6 +31,56 @@ const invalids = [
   123,
   'ftp://url.myendpoint.com/files',
 ]
+
+const cannotConnect = {
+  code: 'URL_CANNOT_CONNECT',
+  message: 'Cannot connect to the server hosting this file',
+}
+const metaFailure = { message: 'failed to fetch URL metadata' }
+
+test.each([
+  ['meta', 'ENOTFOUND', 400, cannotConnect],
+  ['meta', 'EHOSTUNREACH', 400, cannotConnect],
+  ['get', 'ECONNREFUSED', 400, cannotConnect],
+  ['get', 'ENETUNREACH', 400, cannotConnect],
+  ['meta', 'ETIMEDOUT', 500, metaFailure],
+  ['meta', 'EAI_AGAIN', 500, metaFailure],
+])('/url/%s reports %s as a %i', async (route, code, status, body) => {
+  const upstream = nock('http://url.myendpoint.com')
+    .intercept('/files', route === 'meta' ? 'HEAD' : 'GET')
+    .replyWithError(Object.assign(new Error(code), { code }))
+
+  await request(await getMockServer())
+    .post(`/url/${route}`)
+    .send({
+      url: 'http://url.myendpoint.com/files',
+      endpoint: 'http://tusd.tusdemo.net/files',
+      protocol: 'tus',
+    })
+    .expect(status, body)
+
+  upstream.done()
+})
+
+test.each([
+  ['ENOTFOUND', 400, cannotConnect],
+  ['ESERVFAIL', 500, metaFailure],
+])(
+  'no IPv6 address and an IPv4 lookup returning %s',
+  async (code, status, body) => {
+    using _ipv4 = vi
+      .spyOn(Resolver.prototype, 'resolve4')
+      .mockRejectedValue({ code })
+    using _ipv6 = vi
+      .spyOn(Resolver.prototype, 'resolve6')
+      .mockRejectedValue({ code: 'ENODATA' })
+
+    await request(await getMockServer())
+      .post('/url/meta')
+      .send({ url: 'http://url.example.com/files' })
+      .expect(status, body)
+  },
+)
 
 describe('url meta', () => {
   test("return a url's meta data", async () => {

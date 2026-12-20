@@ -6,7 +6,7 @@ import type {
   RemoteUppyFile,
 } from '@uppy/core/utils'
 
-import { UIPlugin } from '@uppy/core'
+import { UIPlugin, UserFacingApiError } from '@uppy/core'
 import { RequestClient } from '@uppy/core/companion-client'
 import { getErrorMessage, isRestrictionError } from '@uppy/core/utils'
 // biome-ignore lint/style/useImportType: h is not a type
@@ -189,6 +189,13 @@ export default class Url<M extends Meta, B extends Body> extends UIPlugin<
       }
     } catch (err) {
       this.uppy.log(err)
+      if (
+        err instanceof UserFacingApiError &&
+        err.code === 'URL_CANNOT_CONNECT'
+      ) {
+        this.uppy.info(err.message, 'error', 4000)
+        return
+      }
       this.uppy.info(
         {
           message: this.i18n('failedToFetch'),

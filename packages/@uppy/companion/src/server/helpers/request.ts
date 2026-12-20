@@ -87,7 +87,7 @@ export async function resolveAddresses(
   if (family !== 6) queries.push([4, resolver.resolve4(hostname)])
   if (family !== 4) queries.push([6, resolver.resolve6(hostname)])
   const found: Record<4 | 6, string[]> = { 4: [], 6: [] }
-  const errors: unknown[] = []
+  const errorCodes: (string | undefined)[] = []
   let settled = 0
   await new Promise<void>((resolve) => {
     let grace: NodeJS.Timeout | undefined
@@ -108,7 +108,7 @@ export async function resolveAddresses(
           }
         },
         (err: unknown) => {
-          errors.push(err)
+          errorCodes.push((err as NodeJS.ErrnoException | undefined)?.code)
           settled++
           if (settled === queries.length) finish()
         },
@@ -121,15 +121,16 @@ export async function resolveAddresses(
   ]
   if (addresses.length > 0) return addresses
   // like dns.lookup(): a name without addresses is ENOTFOUND
-  const timedOut =
-    settled < queries.length ||
-    errors.some(
-      (err) => (err as NodeJS.ErrnoException | undefined)?.code === 'ETIMEOUT',
-    )
+  const timedOut = settled < queries.length || errorCodes.includes('ETIMEOUT')
   const code = timedOut ? 'ETIMEOUT' : 'ENOTFOUND'
   throw Object.assign(new Error(`getaddrinfo ${code} ${hostname}`), {
     code,
     hostname,
+    // Keep the lookup code for other providers, but let URL imports tell a
+    // failed DNS query (e.g. SERVFAIL) from a name with no addresses.
+    dnsQueryFailed: errorCodes.some(
+      (c) => c !== 'ENOTFOUND' && c !== 'ENODATA',
+    ),
   })
 }
 

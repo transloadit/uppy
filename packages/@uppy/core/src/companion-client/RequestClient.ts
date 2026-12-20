@@ -16,6 +16,7 @@ import {
 } from '../utils/index.js'
 import stripTrailingSlash from '../utils/stripTrailingSlash.js'
 import AuthError, { isAuthError } from './AuthError.js'
+import { describeCompanionError } from './errorCodes.js'
 
 export type RequestOptions = {
   method?: string
@@ -238,6 +239,15 @@ export default class RequestClient<M extends Meta, B extends Body> {
 
       return await handleJSONResponse<ResBody>(response)
     } catch (err) {
+      // URL imports have no provider view. Both the Link plugin and upload
+      // errors display the message directly.
+      if (
+        err instanceof UserFacingHttpError &&
+        err.code === 'URL_CANNOT_CONNECT'
+      ) {
+        err.message = describeCompanionError(this.uppy.i18n, err)
+      }
+
       // pass these through
       if (
         isAuthError(err) ||

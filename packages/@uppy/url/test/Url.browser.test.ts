@@ -1,6 +1,6 @@
 import Uppy from '@uppy/core'
 import Url from '@uppy/url'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { page } from 'vitest/browser'
 
 // Normally you would use one of vitest's framework renderers, such as vitest-browser-react,
@@ -12,6 +12,29 @@ function render(html: string) {
   document.body.appendChild(root)
   return root
 }
+
+test('shows the localized connection error when importing an unreachable URL', async () => {
+  render('<div id="uppy"></div>')
+  const message = 'The file server is unreachable'
+  using uppy = new Uppy({
+    locale: { strings: { urlCannotConnect: message }, pluralize: () => 0 },
+  }).use(Url, { companionUrl: 'http://localhost:3020', target: '#uppy' })
+  using _fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(
+      Response.json(
+        { code: 'URL_CANNOT_CONNECT', message: 'Cannot connect' },
+        { status: 400 },
+      ),
+    )
+
+  await page
+    .getByPlaceholder('Enter URL to import a file')
+    .fill('https://example.com/image.jpg')
+  await page.getByText('Import').click()
+  await expect.poll(() => uppy.getState().info[0]?.message).toBe(message)
+  expect(uppy.getFiles()).toHaveLength(0)
+})
 
 test('should return correct file name with URL plugin from remote image with Content-Disposition', async () => {
   render('<div id="uppy"></div>')
