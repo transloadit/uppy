@@ -664,13 +664,13 @@ When the Uppy client sets `companionKeysParams`, Companion sends the endpoint a
 `POST` with the JSON body `{ provider, parameters }`, where `parameters` is that
 `companionKeysParams` value, and expects `{ credentials: { key, secret } }`
 back. Signing in this way also needs `preAuthSecret`. For Zoom, also return the
-app’s `verificationToken` inside `credentials`. If the provider’s `key` is unset
-(an empty `COMPANION_<SERVICE>_KEY` counts as set), Facebook and Zoom requests
-other than sign-in that carry no `companionKeysParams`, such as Zoom’s
-deauthorization callback, also ask the endpoint, with `parameters: null`. Token
-refresh asks the endpoint too when the client sets `companionKeysParams`, so it
-uses the same `key` and `secret` as sign-in. Box logout always uses the
-configured `key` and `secret`.
+app’s `verificationToken` inside `credentials`. Token refresh asks the endpoint
+too, with the client’s `companionKeysParams`. If the provider’s `key` is unset
+(an empty `COMPANION_<SERVICE>_KEY` counts as set), these requests also ask the
+endpoint when they carry no `companionKeysParams`, with `parameters: null`:
+token refresh, Facebook listing, downloads and logout, and Zoom logout and its
+deauthorization callback. Box logout always uses the configured `key` and
+`secret`.
 
 The endpoint must answer directly within 10 seconds: Companion does not follow
 redirects, so configure its final URL. With standalone Companion, set
