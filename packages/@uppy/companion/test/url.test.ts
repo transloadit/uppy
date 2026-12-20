@@ -6,14 +6,6 @@ import { getServer } from './mockserver.js'
 
 vi.mock('express-prom-bundle')
 vi.mock('tus-js-client')
-vi.mock('../dist/server/helpers/request.js', async () => {
-  return {
-    ...(await vi.importActual('../dist/server/helpers/request.js')),
-    getURLMeta: () => {
-      return Promise.resolve({ size: 7580, type: 'image/jpg' })
-    },
-  }
-})
 
 const getMockServer = async () =>
   getServer({ COMPANION_CLIENT_SOCKET_CONNECT_TIMEOUT: '0' })
@@ -40,6 +32,10 @@ const invalids = [
 
 describe('url meta', () => {
   test("return a url's meta data", async () => {
+    nock('http://url.myendpoint.com')
+      .head('/files')
+      .reply(200, '', { 'Content-Length': '7580', 'Content-Type': 'image/jpg' })
+
     const res = await request(await getMockServer())
       .post('/url/meta')
       .set('Content-Type', 'application/json')
@@ -50,6 +46,25 @@ describe('url meta', () => {
 
     expect(res.body.size).toBe(7580)
     expect(res.body.type).toBe('image/jpg')
+  })
+
+  test('reports the remote GET status when HEAD and GET both fail', async () => {
+    const upstream = nock('http://url.myendpoint.com')
+      .head('/files')
+      .reply(405, '', { 'Content-Length': '18' })
+      .get('/files')
+      .reply(403, 'Forbidden')
+
+    const res = await request(await getMockServer())
+      .post('/url/meta')
+      .send({ url: 'http://url.myendpoint.com/files' })
+      .expect(500)
+
+    upstream.done()
+    expect(res.body).toEqual({
+      message: 'failed to fetch URL metadata',
+      statusCode: 403,
+    })
   })
 
   test.each(invalids)('return 400 for invalid url', async (urlCase) => {
