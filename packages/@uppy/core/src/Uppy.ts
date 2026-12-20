@@ -707,14 +707,8 @@ export class Uppy<
 
     if (Object.hasOwn(newOpts, 'locale')) {
       this.iteratePlugins((plugin) => {
-        // Presets reinstall their plugins on setOptions, losing local overrides.
-        // Their plugins are already included in this iteration.
-        if (plugin.type === 'preset') {
-          plugin.i18nInit()
-        } else {
-          // Refresh cached labels (e.g. S3 actions) without replacing plugin options.
-          plugin.setOptions({})
-        }
+        // Refresh translations and cached labels without replacing plugin options.
+        plugin.setOptions({})
       })
     }
 
