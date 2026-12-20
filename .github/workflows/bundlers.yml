@@ -183,8 +183,9 @@ jobs:
             delete pkg.types
             pkg.module = 'output.mjs'
             // @lezer/lr 1.4.14 breaks Parcel's JSON parsing ("Undefined dialect json specified").
-            // Remove this once a fixed @lezer/lr is released.
-            pkg.overrides = { '@lezer/lr': '1.4.13' }
+            // Remove this once a fixed @lezer/lr is released. Keep the other
+            // overrides: they point the @uppy/* packages at this run's tarballs.
+            pkg.overrides = { ...pkg.overrides, '@lezer/lr': '1.4.13' }
             require('node:fs').writeFileSync('./package.json', JSON.stringify(pkg));
           EOF
       - run: npm i --save-dev parcel@${{matrix.bundler-version}}
