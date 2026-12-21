@@ -18,6 +18,7 @@
     { "path": "./packages/@uppy/google-drive/tsconfig.json" },
     { "path": "./packages/@uppy/google-drive-picker/tsconfig.json" },
     { "path": "./packages/@uppy/google-photos-picker/tsconfig.json" },
+    { "path": "./packages/@uppy/heic/tsconfig.json" },
     { "path": "./packages/@uppy/image-editor/tsconfig.json" },
     { "path": "./packages/@uppy/image-generator/tsconfig.json" },
     { "path": "./packages/@uppy/locales/tsconfig.json" },
