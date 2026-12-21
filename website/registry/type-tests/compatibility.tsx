@@ -1,9 +1,10 @@
 import type { AwsBody } from '@uppy/aws-s3'
-import type { Meta, UploadResult } from '@uppy/core'
+import type { Body, Meta, Restrictions, UploadResult } from '@uppy/core'
 import type { TusBody } from '@uppy/tus'
 
 import Uppy from '@uppy/core'
 
+import { ImageUploader } from '@/components/image-uploader'
 import { S3Uploader } from '@/components/s3-uploader'
 import { TusUploader } from '@/components/tus-uploader'
 import { UppyDropzone } from '@/components/uppy-dropzone'
@@ -24,7 +25,74 @@ export function AwsS3UppyFixture() {
 
 export function CustomMetaTusUppyFixture() {
   const uppy = new Uppy<CustomMeta, TusBody>()
-  return <UppyDropzone uppy={uppy} showUploadButton={false} />
+  return <UppyDropzone uppy={uppy} layout="grid" showUploadButton={false} />
+}
+
+export function ControlledImageUploaderFixtures() {
+  const defaultUppy = new Uppy()
+  const s3Uppy = new Uppy<Meta, AwsBody>()
+  const tusUppy = new Uppy<CustomMeta, TusBody>()
+  return (
+    <>
+      <ImageUploader uppy={defaultUppy} note="Up to 6 images" />
+      <ImageUploader uppy={s3Uppy} disabled />
+      <ImageUploader uppy={tusUppy} showUploadButton={false} />
+    </>
+  )
+}
+
+export function EndpointImageUploaderFixture(props: {
+  id?: string | undefined
+  className?: string | undefined
+  quality?: number | undefined
+  maxWidth?: number | undefined
+  restrictions?: Partial<Restrictions> | undefined
+  disabled?: boolean | undefined
+  onComplete?: ((result: UploadResult<Meta, Body>) => void) | undefined
+}) {
+  return (
+    <>
+      <ImageUploader
+        id={props.id}
+        className={props.className}
+        endpoint="/api/upload"
+        method="POST"
+        fieldName="image"
+        headers={(file) => ({ 'x-file-name': file.name })}
+        onBeforeRequest={(xhr) => {
+          xhr.setRequestHeader('Authorization', 'Bearer refreshed')
+        }}
+        getResponseData={() => ({ ok: true })}
+        quality={props.quality}
+        maxWidth={props.maxWidth}
+        maxHeight={2048}
+        restrictions={props.restrictions}
+        disabled={props.disabled}
+        onComplete={(result) => {
+          void result.successful?.[0]?.response?.body
+          props.onComplete?.(result)
+        }}
+      />
+      <ImageUploader endpoint="/api/upload" compress={false} />
+    </>
+  )
+}
+
+export function InvalidImageUploaderFixtures() {
+  const uppy = new Uppy()
+  const mixedSpread = { uppy, quality: 0.7 }
+  return (
+    <>
+      {/* @ts-expect-error cannot combine uppy and endpoint */}
+      <ImageUploader uppy={uppy} endpoint="/api/upload" />
+      {/* @ts-expect-error cannot pass endpoint compression props with uppy */}
+      <ImageUploader uppy={uppy} quality={0.7} />
+      {/* @ts-expect-error spread objects must also enforce mutual exclusion */}
+      <ImageUploader {...mixedSpread} />
+      {/* @ts-expect-error showUploadButton is controlled-mode only */}
+      <ImageUploader endpoint="/api/upload" showUploadButton={false} />
+    </>
+  )
 }
 
 export function S3UploaderFixture(props: {
