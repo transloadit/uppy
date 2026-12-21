@@ -163,6 +163,46 @@ describe('TaskQueue', () => {
     expect(queue.pending).toBe(0)
   })
 
+  it('drops a queued task when the `signal` option is aborted', async () => {
+    const queue = new TaskQueue({ concurrency: 1 })
+    queue.pause()
+
+    const controller = new AbortController()
+    let ran = false
+    const promise = queue.add(
+      async () => {
+        ran = true
+      },
+      { signal: controller.signal },
+    )
+
+    const reason = new Error('signal abort')
+    controller.abort(reason)
+
+    await expect(promise).rejects.toBe(reason)
+    expect(queue.pending).toBe(0)
+    queue.resume()
+    expect(ran).toBe(false)
+  })
+
+  it('never runs a task whose `signal` option is already aborted, even with free capacity', async () => {
+    const queue = new TaskQueue({ concurrency: 1 })
+    const reason = new Error('already aborted')
+    let ran = false
+
+    const promise = queue.add(
+      async () => {
+        ran = true
+      },
+      { signal: AbortSignal.abort(reason) },
+    )
+
+    await expect(promise).rejects.toBe(reason)
+    expect(ran).toBe(false)
+    expect(queue.running).toBe(0)
+    expect(queue.pending).toBe(0)
+  })
+
   it('runs tasks concurrently up to the concurrency limit', async () => {
     const queue = new TaskQueue({ concurrency: 2 })
     const started1 = Promise.withResolvers<void>()

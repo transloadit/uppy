@@ -6,7 +6,7 @@ import BasePlugin, {
   type DefinePluginOpts,
   type PluginOpts,
 } from '../lib/BasePlugin.js'
-import Core from '../lib/index.js'
+import Core, { EventManager } from '../lib/index.js'
 import { debugLogger } from '../lib/loggers.js'
 import { RestrictionError } from '../lib/Restricter.js'
 import UIPlugin from '../lib/UIPlugin.js'
@@ -2313,6 +2313,110 @@ describe('src/Core', () => {
 
       expect(onFileRemoved.mock.calls[0][0]).toBe(file)
       expect(onUploadSuccess.mock.calls[0][0]).toBe(file)
+    })
+  })
+
+  describe('getFileSignal', () => {
+    function addTestFile(core: Core, name = 'foo.jpg') {
+      return core.addFile({
+        source: 'vi',
+        name,
+        type: 'image/jpeg',
+        data: new Blob([new Uint8Array(1024)], { type: 'image/jpeg' }),
+      })
+    }
+
+    it('returns the same signal until the file is removed, then aborts it with an AbortError', () => {
+      using core = new Core()
+      const id = addTestFile(core)
+      const signal = core.getFileSignal(id)
+      expect(core.getFileSignal(id)).toBe(signal)
+      expect(signal.aborted).toBe(false)
+
+      core.removeFile(id)
+
+      expect(signal.aborted).toBe(true)
+      expect(signal.reason).toBeInstanceOf(DOMException)
+      expect(signal.reason.name).toBe('AbortError')
+    })
+
+    it('aborts the signal before file-removed listeners run', () => {
+      using core = new Core()
+      const id = addTestFile(core)
+      const signal = core.getFileSignal(id)
+      let abortedWhenRemovedEmitted: boolean | undefined
+      core.on('file-removed', () => {
+        abortedWhenRemovedEmitted = signal.aborted
+      })
+
+      core.removeFile(id)
+
+      expect(abortedWhenRemovedEmitted).toBe(true)
+    })
+
+    it('aborts the signals on cancelAll() and clear()', () => {
+      using core = new Core()
+      const signal1 = core.getFileSignal(addTestFile(core, 'a.jpg'))
+      core.cancelAll()
+      expect(signal1.aborted).toBe(true)
+
+      const signal2 = core.getFileSignal(addTestFile(core, 'b.jpg'))
+      core.clear()
+      expect(signal2.aborted).toBe(true)
+    })
+
+    it('returns an aborted signal for a file that is not in state', () => {
+      using core = new Core()
+      expect(core.getFileSignal('nope').aborted).toBe(true)
+    })
+
+    it('gives a file that is added again with the same ID a new signal', () => {
+      using core = new Core()
+      const id = addTestFile(core)
+      const oldSignal = core.getFileSignal(id)
+      core.removeFile(id)
+
+      expect(addTestFile(core)).toBe(id)
+      const newSignal = core.getFileSignal(id)
+
+      expect(oldSignal.aborted).toBe(true)
+      expect(newSignal).not.toBe(oldSignal)
+      expect(newSignal.aborted).toBe(false)
+    })
+
+    it('EventManager file listeners stop when the file is removed, also for a file added again with the same ID', () => {
+      using core = new Core()
+      const id = addTestFile(core)
+      const eventManager = new EventManager(core)
+      const onRetryAll = vi.fn()
+      const onFileRemove = vi.fn()
+      eventManager.onRetryAll(id, onRetryAll)
+      eventManager.onFileRemove(id, onFileRemove)
+
+      core.emit('retry-all', [])
+      expect(onRetryAll).toHaveBeenCalledTimes(1)
+
+      core.removeFile(id)
+      expect(onFileRemove).toHaveBeenCalledExactlyOnceWith(id)
+
+      addTestFile(core)
+      core.emit('retry-all', [])
+      core.removeFile(id)
+      expect(onRetryAll).toHaveBeenCalledTimes(1)
+      expect(onFileRemove).toHaveBeenCalledTimes(1)
+    })
+
+    it('EventManager.remove() also removes the onFileRemove callbacks', () => {
+      using core = new Core()
+      const id = addTestFile(core)
+      const eventManager = new EventManager(core)
+      const onFileRemove = vi.fn()
+      eventManager.onFileRemove(id, onFileRemove)
+
+      eventManager.remove()
+      core.removeFile(id)
+
+      expect(onFileRemove).not.toHaveBeenCalled()
     })
   })
 

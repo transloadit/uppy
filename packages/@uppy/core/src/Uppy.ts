@@ -475,6 +475,10 @@ const coreFileArgIndexByEvent: {
   'upload-success': 0,
 }
 
+/** The reason a signal from `uppy.getFileSignal()` is aborted with. `isAbortError()` recognizes it. */
+const fileRemovedError = (fileID: string) =>
+  new DOMException(`File ${fileID} was removed`, 'AbortError')
+
 /** `OmitFirstArg<typeof someArray>` is the type of the returned value of `someArray.slice(1)`. */
 type OmitFirstArg<T> = T extends [any, ...infer U] ? U : never
 
@@ -503,6 +507,9 @@ export class Uppy<
   #storeUnsubscribe
 
   #emitter = ee()
+
+  /** See `getFileSignal()`. */
+  #fileAbortControllers = new Map<string, AbortController>()
 
   /** See `registerFileEvent()`. */
   #fileArgIndexByEvent = new Map<PropertyKey, number>(
@@ -613,6 +620,9 @@ export class Uppy<
 
     this.#storeUnsubscribe = this.store.subscribe(
       (prevState, nextState, patch) => {
+        if (prevState.files !== nextState.files) {
+          this.#abortSignalsOfRemovedFiles(nextState.files)
+        }
         this.emit('state-update', prevState, nextState, patch)
         this.updateAll(nextState)
       },
@@ -942,6 +952,37 @@ export class Uppy<
     const newMeta = { ...updatedFiles[fileID].meta, ...data }
     updatedFiles[fileID] = { ...updatedFiles[fileID], meta: newMeta }
     this.setState({ files: updatedFiles })
+  }
+
+  /**
+   * Get an `AbortSignal` that is aborted as soon as the file is removed from state, however that happens
+   * (`removeFile()`, `cancelAll()`, `clear()`, …). Use it to cancel or skip work for the file, instead of listening to
+   * `file-removed` or checking `getFile()` after every async step.
+   *
+   * The signal belongs to this instance of the file: if the file is removed and then added again (it then gets the
+   * same ID), the new instance gets a new signal, and work for the removed instance stays aborted.
+   * If the file is not in state, the returned signal is already aborted.
+   */
+  getFileSignal(fileID: string): AbortSignal {
+    const existing = this.#fileAbortControllers.get(fileID)
+    if (existing != null) return existing.signal
+
+    const controller = new AbortController()
+    if (this.getState().files[fileID] == null) {
+      controller.abort(fileRemovedError(fileID))
+    } else {
+      this.#fileAbortControllers.set(fileID, controller)
+    }
+    return controller.signal
+  }
+
+  #abortSignalsOfRemovedFiles(files: State<M, B>['files']): void {
+    for (const [fileID, controller] of this.#fileAbortControllers) {
+      if (files[fileID] == null) {
+        this.#fileAbortControllers.delete(fileID)
+        controller.abort(fileRemovedError(fileID))
+      }
+    }
   }
 
   /**

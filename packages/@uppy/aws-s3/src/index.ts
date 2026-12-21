@@ -238,17 +238,15 @@ export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
         // via getQueue(), so no outer queue wrapping is needed here.
         return this.#uploadRemoteFile(file)
       }
-      return this.#queue.add(async () => {
-        // File may have been removed while waiting in the queue.
-        // Unlike actively uploading files, queued files don't have an S3Uploader
-        // instance yet, so there's no event listener to catch the removal.
-        // Re-fetch the file to ensure it still exists before starting upload.
-        const currentFile = this.uppy.getFile(file.id)
-        if (!currentFile) {
-          return
-        }
-        return this.#uploadLocalFile(currentFile as LocalUppyFile<M, B>) // assume it's still a local file since remote files aren't queued
-      })
+      // If the file is removed while waiting in the queue, the file signal drops it from the queue.
+      return this.#queue.add(
+        async () => {
+          // Read the file again: its state may have changed while it was waiting in the queue.
+          const currentFile = this.uppy.getFile(file.id) as LocalUppyFile<M, B> // remote files aren't queued
+          return this.#uploadLocalFile(currentFile)
+        },
+        { signal: this.uppy.getFileSignal(file.id) },
+      )
     })
 
     await Promise.allSettled(promises)
@@ -376,23 +374,12 @@ export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
   async #uploadRemoteFile(file: RemoteUppyFile<M, B>): Promise<void> {
     this.#setResumableUploadsCapability(false)
 
-    const controller = new AbortController()
-
-    const removedHandler = (removedFile: UppyFile<M, B>) => {
-      if (removedFile.id === file.id) controller.abort()
-    }
-    this.uppy.on('file-removed', removedHandler)
-
-    try {
-      await this.uppy
-        .getRequestClientForFile<RequestClient<M, B>>(file)
-        .uploadRemoteFile(file, this.#getCompanionClientArgs(file), {
-          signal: controller.signal,
-          getQueue: () => this.#queue,
-        })
-    } finally {
-      this.uppy.off('file-removed', removedHandler)
-    }
+    await this.uppy
+      .getRequestClientForFile<RequestClient<M, B>>(file)
+      .uploadRemoteFile(file, this.#getCompanionClientArgs(file), {
+        signal: this.uppy.getFileSignal(file.id),
+        getQueue: () => this.#queue,
+      })
   }
 }
 

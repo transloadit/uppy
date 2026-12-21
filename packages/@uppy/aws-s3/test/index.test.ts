@@ -821,6 +821,47 @@ describe('AwsS3', () => {
       expect(result?.successful).toHaveLength(0)
     })
 
+    test('never starts a file that is removed while waiting in the queue, even if it is added again', async () => {
+      const signRequest = vi
+        .fn()
+        .mockImplementation(
+          () => new Promise((resolve) => setTimeout(resolve, 100)),
+        )
+
+      using core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://companion.example.com',
+        region: 'us-east-1',
+        signRequest,
+        shouldUseMultipart: false,
+        limit: 1,
+      })
+
+      core.addFile({
+        source: 'test',
+        name: 'first.txt',
+        type: 'text/plain',
+        data: new File([new Uint8Array(1024)], 'first.txt'),
+      })
+      const queuedFile = {
+        source: 'test',
+        name: 'queued.txt',
+        type: 'text/plain',
+        data: new File([new Uint8Array(1024)], 'queued.txt'),
+      }
+      const queuedFileId = core.addFile(queuedFile)
+
+      const uploadPromise = core.upload()
+      setTimeout(() => {
+        core.removeFile(queuedFileId)
+        // Same file, so same ID. It must not be picked up by the removed file's queued upload.
+        expect(core.addFile(queuedFile)).toBe(queuedFileId)
+      }, 10)
+      await uploadPromise.catch(() => {})
+
+      expect(signRequest).toHaveBeenCalledTimes(1)
+      expect(signRequest.mock.calls[0][0].key).toContain('first')
+    })
+
     test('aborts when cancelAll is called', async () => {
       const signRequest = vi
         .fn()

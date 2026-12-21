@@ -55,9 +55,14 @@ export class TaskQueue {
    * Add a task to the queue.
    *
    * @param task - Function receiving AbortSignal, returns Promise
+   * @param options.signal - Abort the task (or drop it from the queue, if it hasn't started yet) when this signal is
+   * aborted. If it is already aborted, the task never runs.
    * @returns AbortablePromise that resolves with task result
    */
-  add<T>(task: (signal: AbortSignal) => Promise<T>): AbortablePromise<T> {
+  add<T>(
+    task: (signal: AbortSignal) => Promise<T>,
+    options?: { signal?: AbortSignal },
+  ): AbortablePromise<T> {
     const controller = new AbortController()
 
     let resolve!: (value: T) => void
@@ -106,6 +111,19 @@ export class TaskQueue {
         )
       }
       return promise
+    }
+
+    const signal = options?.signal
+    if (signal?.aborted) {
+      promise.abort(signal.reason)
+      reject(controller.signal.reason)
+      return promise
+    }
+    if (signal != null) {
+      const onAbort = () => promise.abort(signal.reason)
+      signal.addEventListener('abort', onAbort, { once: true })
+      const cleanup = () => signal.removeEventListener('abort', onAbort)
+      promise.then(cleanup, cleanup)
     }
 
     // Run immediately or queue
