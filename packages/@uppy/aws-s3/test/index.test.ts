@@ -1910,6 +1910,267 @@ describe('AwsS3', () => {
     })
   })
 
+  describe('setOptions', () => {
+    const addSmallFile = (core: Core<any, any>, name: string) =>
+      core.addFile({
+        source: 'test',
+        name,
+        type: 'text/plain',
+        data: new File([new Uint8Array(100)], name, { type: 'text/plain' }),
+      })
+    const okPut = () =>
+      new HttpResponse('', { status: 200, headers: { ETag: '"etag"' } })
+    const signer = (host: string) =>
+      vi.fn((req: { key: string }) => ({ url: `https://${host}/${req.key}` }))
+
+    test('swapping signRequest: in-flight upload keeps the old signer, later uploads use the new one', async () => {
+      let firstStarted!: () => void
+      const started = new Promise<void>((resolve) => {
+        firstStarted = resolve
+      })
+      let finishFirst!: () => void
+      const hold = new Promise<void>((resolve) => {
+        finishFirst = resolve
+      })
+      network.use(
+        http.put('https://first.example.com/:key', async () => {
+          firstStarted()
+          await hold
+          return okPut()
+        }),
+        http.put('https://second.example.com/:key', okPut),
+      )
+      const signFirst = signer('first.example.com')
+      const signSecond = signer('second.example.com')
+
+      using core = new Core().use(AwsS3, {
+        signRequest: signFirst,
+        shouldUseMultipart: false,
+      })
+      addSmallFile(core, 'first.txt')
+      const firstUpload = core.upload()
+      await started
+
+      core.getPlugin<AwsS3<any, any>>('AwsS3')!.setOptions({
+        signRequest: signSecond,
+      })
+      finishFirst()
+      await firstUpload
+
+      addSmallFile(core, 'second.txt')
+      await core.upload()
+
+      expect(signFirst).toHaveBeenCalledTimes(1)
+      expect(signSecond).toHaveBeenCalledTimes(1)
+    })
+
+    test('changing s3Endpoint rebuilds the client, unchanged options keep cached credentials', async () => {
+      const requestedHosts: string[] = []
+      network.use(
+        http.put(/\.s3\.us-east-1\.amazonaws\.com\//, ({ request }) => {
+          requestedHosts.push(new URL(request.url).host)
+          return okPut()
+        }),
+      )
+
+      const getCredentials = vi.fn(() => ({
+        credentials: {
+          accessKeyId: 'AKIA',
+          secretAccessKey: 'secret',
+          sessionToken: 'token',
+        },
+        region: 'us-east-1',
+      }))
+      using core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://bucket-a.s3.us-east-1.amazonaws.com',
+        getCredentials,
+        shouldUseMultipart: false,
+      })
+      const plugin = core.getPlugin<AwsS3<any, any>>('AwsS3')!
+
+      addSmallFile(core, 'a1.txt')
+      await core.upload()
+
+      // Re-passing the same signing options keeps the cached credentials
+      plugin.setOptions({
+        s3Endpoint: 'https://bucket-a.s3.us-east-1.amazonaws.com',
+        getCredentials,
+      })
+      addSmallFile(core, 'a2.txt')
+      await core.upload()
+      expect(getCredentials).toHaveBeenCalledTimes(1)
+
+      plugin.setOptions({
+        s3Endpoint: 'https://bucket-b.s3.us-east-1.amazonaws.com',
+      })
+      addSmallFile(core, 'b1.txt')
+      await core.upload()
+      expect(getCredentials).toHaveBeenCalledTimes(2)
+      expect(requestedHosts).toEqual([
+        'bucket-a.s3.us-east-1.amazonaws.com',
+        'bucket-a.s3.us-east-1.amazonaws.com',
+        'bucket-b.s3.us-east-1.amazonaws.com',
+      ])
+    })
+
+    test('setting another signing mode switches to it', async () => {
+      const companionHosts: string[] = []
+      network.use(
+        http.get('https://companion-a.example.com/s3/params', ({ request }) => {
+          companionHosts.push(new URL(request.url).host)
+          return HttpResponse.json({
+            url: 'https://s3-post.example.com/',
+            fields: { key: 'from-companion' },
+          })
+        }),
+        http.post(
+          'https://s3-post.example.com/',
+          () =>
+            new HttpResponse('', {
+              status: 204,
+              headers: { Location: 'https://s3-post.example.com/uploaded' },
+            }),
+        ),
+        http.put('https://direct.example.com/:key', okPut),
+      )
+
+      const signRequest = signer('direct.example.com')
+      using core = new Core().use(AwsS3, {
+        signRequest,
+        generateObjectKey: (file) => `custom-${file.name}`,
+        shouldUseMultipart: false,
+      })
+      const plugin = core.getPlugin<AwsS3<any, any>>('AwsS3')!
+
+      plugin.setOptions({
+        companionEndpoint: 'https://companion-a.example.com',
+      })
+      addSmallFile(core, 'one.txt')
+      await core.upload()
+      expect(companionHosts).toEqual(['companion-a.example.com'])
+      expect(signRequest).not.toHaveBeenCalled()
+
+      // Leaving companion mode brings back generateObjectKey
+      plugin.setOptions({ signRequest })
+      addSmallFile(core, 'two.txt')
+      await core.upload()
+      expect(signRequest).toHaveBeenCalledTimes(1)
+      expect(signRequest.mock.calls[0][0].key).toBe('custom-two.txt')
+    })
+
+    test('invalid signing options throw and leave the old options and client intact', async () => {
+      network.use(http.put('https://bucket-ok.example.com/:key', okPut))
+      const signA = signer('bucket-ok.example.com')
+      using core = new Core().use(AwsS3, {
+        signRequest: signA,
+        shouldUseMultipart: false,
+      })
+      const plugin = core.getPlugin<AwsS3<any, any>>('AwsS3')!
+      const optsBefore = plugin.opts
+
+      expect(() =>
+        plugin.setOptions({
+          signRequest: signA,
+          companionEndpoint: 'https://companion.example.com',
+        } as any),
+      ).toThrow('mutually exclusive')
+      expect(() =>
+        plugin.setOptions({ signRequest: 'not-a-fn' } as any),
+      ).toThrow('signRequest must be a function')
+      expect(() =>
+        plugin.setOptions({ signRequest: undefined } as any),
+      ).toThrow('is required')
+
+      expect(plugin.opts).toBe(optsBefore)
+      addSmallFile(core, 'ok.txt')
+      await core.upload()
+      expect(signA).toHaveBeenCalledTimes(1)
+    })
+
+    test('clears stale s3Endpoint and region when switching away from getCredentials', () => {
+      using core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://old-bucket.s3.us-east-1.amazonaws.com',
+        region: 'us-east-1',
+        getCredentials: async () => ({
+          credentials: {
+            accessKeyId: 'AKIAOLD',
+            secretAccessKey: 'secret',
+            sessionToken: 'token',
+          },
+          region: 'us-east-1',
+        }),
+      })
+      const plugin = core.getPlugin('AwsS3')!
+
+      plugin.setOptions({
+        signRequest: () => ({
+          url: 'https://other.example.com/key',
+        }),
+      })
+
+      expect(() =>
+        plugin.setOptions({
+          getCredentials: async () => ({
+            credentials: {
+              accessKeyId: 'AKIANEW',
+              secretAccessKey: 'secret',
+              sessionToken: 'token',
+            },
+            region: 'eu-west-1',
+          }),
+        }),
+      ).toThrow('s3Endpoint must be a string')
+    })
+
+    test('keeps active client in sync if a state-update listener calls setOptions reentrantly', async () => {
+      const signA = vi.fn().mockImplementation((req: any) => ({
+        url: `https://a.example.com/${req.key}`,
+      }))
+      const signB = vi.fn().mockImplementation((req: any) => ({
+        url: `https://b.example.com/${req.key}`,
+      }))
+      const signC = vi.fn().mockImplementation((req: any) => ({
+        url: `https://c.example.com/${req.key}`,
+      }))
+      network.use(
+        http.put(
+          'https://c.example.com/:key',
+          () =>
+            new HttpResponse('', {
+              status: 200,
+              headers: { ETag: '"etag-c"' },
+            }),
+        ),
+      )
+
+      using core = new Core().use(AwsS3, {
+        signRequest: signA,
+        shouldUseMultipart: false,
+      })
+      const plugin = core.getPlugin('AwsS3')!
+
+      let redirected = false
+      core.on('state-update', () => {
+        if (
+          !redirected &&
+          'signRequest' in plugin.opts &&
+          plugin.opts.signRequest === signB
+        ) {
+          redirected = true
+          plugin.setOptions({ signRequest: signC })
+        }
+      })
+
+      plugin.setOptions({ signRequest: signB })
+      addSmallFile(core, 'reentrant.txt')
+      const result = await core.upload()
+
+      expect(result?.failed).toHaveLength(0)
+      expect(signB).not.toHaveBeenCalled()
+      expect(signC).toHaveBeenCalledTimes(1)
+    })
+  })
+
   describe('completeMultipartUpload response handling', () => {
     /**
      * Returns a Core with a 6 MB file added, uploading multipart to
