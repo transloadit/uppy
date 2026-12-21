@@ -17,6 +17,7 @@ function MockCore() {
     files[id] = f
   }
   core.getFile = (id) => files[id]
+  core.registerFileEvent = () => {}
   core.log = (message, level = 'log') => {
     if (level === 'warn' || level === 'error') {
       console[level](message)

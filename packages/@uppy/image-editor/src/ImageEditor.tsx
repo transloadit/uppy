@@ -484,6 +484,10 @@ export default class ImageEditor<
   }
 
   override install(): void {
+    this.uppy.registerFileEvent('file-editor:start', 0)
+    this.uppy.registerFileEvent('file-editor:complete', 0)
+    this.uppy.registerFileEvent('file-editor:cancel', 0)
+
     this.resetEditorState(null)
     this.uppy.on('file-removed', this.handleFileRemoved)
 

@@ -175,6 +175,7 @@ export default class Compressor<
   }
 
   override install(): void {
+    this.uppy.registerFileEvent('compressor:complete', 0)
     this.uppy.addPreProcessor(this.prepareUpload)
   }
 

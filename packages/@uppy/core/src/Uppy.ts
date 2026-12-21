@@ -434,13 +434,26 @@ export interface UppyEventMap<M extends Meta, B extends Body>
   'upload-start': (files: UppyFile<M, B>[]) => void
 }
 
+/** The index of an argument in `Args` that carries a file or an array of files. */
+type FileArgIndex<Args extends unknown[]> = {
+  [I in keyof Args]: NonNullable<Args[I]> extends
+    | UppyFile<any, any>
+    | UppyFile<any, any>[]
+    ? I extends `${infer N extends number}`
+      ? N
+      : never
+    : never
+}[number]
+
 /**
  * For each core event that carries file objects: the index of the argument holding the file (or the array of files).
  * `emit()` uses it to hand listeners the latest version of each file from state, instead of whatever (possibly stale)
- * object the emitter happened to have.
+ * object the emitter happened to have. Plugins register their own events with `uppy.registerFileEvent()`.
  */
-const fileArgIndexByEvent: {
-  readonly [K in keyof UppyEventMap<any, any>]?: number
+const coreFileArgIndexByEvent: {
+  readonly [K in keyof UppyEventMap<any, any>]?: FileArgIndex<
+    Parameters<UppyEventMap<any, any>[K]>
+  >
 } = {
   error: 1,
   'file-added': 0,
@@ -490,6 +503,11 @@ export class Uppy<
   #storeUnsubscribe
 
   #emitter = ee()
+
+  /** See `registerFileEvent()`. */
+  #fileArgIndexByEvent = new Map<PropertyKey, number>(
+    Object.entries(coreFileArgIndexByEvent),
+  )
 
   /**
    * Core's own state updates in reaction to events (see `#addStateUpdater`).
@@ -634,7 +652,7 @@ export class Uppy<
   }
 
   #withLatestFiles<A extends unknown[]>(event: PropertyKey, args: A): A {
-    const index = fileArgIndexByEvent[event as keyof typeof fileArgIndexByEvent]
+    const index = this.#fileArgIndexByEvent.get(event)
     if (index == null || index >= args.length) return args
     const arg = args[index]
     const latest = Array.isArray(arg)
@@ -644,6 +662,25 @@ export class Uppy<
     const newArgs = [...args] as A
     newArgs[index] = latest
     return newArgs
+  }
+
+  /**
+   * Tell Uppy which argument of an event carries a file (or an array of files). `emit()` then swaps it for the latest
+   * version of the file(s) from state, so that listeners always receive up-to-date files and emitters don't need to
+   * call `getFile()` before emitting. Core events are registered already; plugins should call this in `install()` for
+   * their own events that carry files. Registering the same event again with the same index is a no-op.
+   */
+  registerFileEvent<K extends keyof UppyEventMap<M, B>>(
+    event: K,
+    fileArgIndex: FileArgIndex<Parameters<UppyEventMap<M, B>[K]>>,
+  ): void {
+    const existing = this.#fileArgIndexByEvent.get(event)
+    if (existing != null && existing !== fileArgIndex) {
+      throw new Error(
+        `The file argument of '${String(event)}' is already registered at index ${existing}`,
+      )
+    }
+    this.#fileArgIndexByEvent.set(event, fileArgIndex)
   }
 
   /**
@@ -1999,7 +2036,7 @@ export class Uppy<
     })
 
     // @ts-expect-error should fix itself when dashboard it typed (also this doesn't belong here)
-    this.on('dashboard:file-edit-complete', (file) => {
+    this.#addStateUpdater('dashboard:file-edit-complete', (file) => {
       if (file) {
         this.#checkRequiredMetaFieldsOnFile(file)
       }

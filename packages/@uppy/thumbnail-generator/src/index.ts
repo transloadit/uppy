@@ -379,11 +379,7 @@ export default class ThumbnailGenerator<
           this.uppy.log(
             `[ThumbnailGenerator] Generated thumbnail for ${file.id}`,
           )
-          this.uppy.emit(
-            'thumbnail:generated',
-            this.uppy.getFile(file.id),
-            preview,
-          )
+          this.uppy.emit('thumbnail:generated', file, preview)
         })
         .catch((err) => {
           this.uppy.log(
@@ -391,7 +387,7 @@ export default class ThumbnailGenerator<
             'warning',
           )
           this.uppy.log(err, 'warning')
-          this.uppy.emit('thumbnail:error', this.uppy.getFile(file.id), err)
+          this.uppy.emit('thumbnail:error', file, err)
         })
     }
     return Promise.resolve()
@@ -477,6 +473,11 @@ export default class ThumbnailGenerator<
   }
 
   override install(): void {
+    this.uppy.registerFileEvent('thumbnail:generated', 0)
+    this.uppy.registerFileEvent('thumbnail:error', 0)
+    this.uppy.registerFileEvent('thumbnail:request', 0)
+    this.uppy.registerFileEvent('thumbnail:cancel', 0)
+
     this.uppy.on('file-removed', this.onFileRemoved)
     this.uppy.on('cancel-all', this.onAllFilesRemoved)
 

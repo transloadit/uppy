@@ -1335,6 +1335,9 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
   }
 
   override install = (): void => {
+    this.uppy.registerFileEvent('dashboard:file-edit-start', 0)
+    this.uppy.registerFileEvent('dashboard:file-edit-complete', 0)
+
     // Set default state for Dashboard
     this.setPluginState({
       isHidden: true,

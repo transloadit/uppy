@@ -139,6 +139,7 @@ export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
   }
 
   override install(): void {
+    this.uppy.registerFileEvent('s3-multipart:part-uploaded', 0)
     this.#setResumableUploadsCapability(true)
     this.#initS3Client()
     this.uppy.addUploader(this.#upload)

@@ -1,5 +1,5 @@
 import { prettierBytes } from '@transloadit/prettier-bytes'
-import type { Body, Meta } from '@uppy/core'
+import type { Body, Meta, UppyFile } from '@uppy/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import sampleImage from '../../compressor/fixtures/image.jpg'
 import BasePlugin, {
@@ -19,6 +19,12 @@ import DeepFrozenStore from './mocks/DeepFrozenStore.mjs'
 import InvalidPlugin from './mocks/invalidPlugin.js'
 import InvalidPluginWithoutId from './mocks/invalidPluginWithoutId.js'
 import InvalidPluginWithoutType from './mocks/invalidPluginWithoutType.js'
+
+declare module '../lib/Uppy.js' {
+  interface UppyEventMap<M extends Meta, B extends Body> {
+    'test:file-event': (message: string, file: UppyFile<M, B>) => void
+  }
+}
 
 async function fetchTestImage(): Promise<File> {
   const response = await fetch(sampleImage)
@@ -2259,6 +2265,38 @@ describe('src/Core', () => {
       core.emit('upload-success', staleFile, { status: 200, body: {} })
 
       expect(responseInState).toEqual({ status: 200, body: {} })
+    })
+
+    it('receive the latest file on plugin events registered with registerFileEvent()', () => {
+      using core = new Core()
+      const id = addTestFile(core)
+      const staleFile = core.getFile(id)
+      core.setFileMeta(id, { caption: 'updated' })
+      const listener = vi.fn()
+      core.on('test:file-event', listener)
+
+      core.emit('test:file-event', 'unregistered', staleFile)
+      core.registerFileEvent('test:file-event', 1)
+      core.emit('test:file-event', 'registered', staleFile)
+
+      expect(listener.mock.calls[0][1]).toBe(staleFile)
+      expect(listener.mock.calls[1][0]).toBe('registered')
+      expect(listener.mock.calls[1][1]).toBe(core.getFile(id))
+      expect(listener.mock.calls[1][1].meta.caption).toBe('updated')
+    })
+
+    it('registerFileEvent() accepts the same index again but not a different one', () => {
+      using core = new Core()
+      core.registerFileEvent('test:file-event', 1)
+      expect(() => core.registerFileEvent('test:file-event', 1)).not.toThrow()
+      expect(() =>
+        // @ts-expect-error argument 0 of this event is not a file
+        core.registerFileEvent('test:file-event', 0),
+      ).toThrow(/already registered at index 1/)
+      expect(() =>
+        // @ts-expect-error argument 1 of upload-success is the response, not a file
+        core.registerFileEvent('upload-success', 1),
+      ).toThrow(/already registered at index 0/)
     })
 
     it('receive the file as emitted when it is no longer in state', () => {
