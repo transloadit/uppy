@@ -2521,11 +2521,13 @@ export class Uppy<
     // retry any failed files from a previous upload() call
     const filesToRetry = this.#getFilesToRetry()
     if (filesToRetry.length > 0) {
+      const cancelCount = this.#cancelCount
       let hasNewFiles = false
       const retryResult = await this.#doRetryAll((result) => {
-        hasNewFiles = this.getFiles().some(
-          (file) => file.progress.uploadStarted == null,
-        )
+        // Files added after cancelAll() belong to a future upload.
+        hasNewFiles =
+          this.#cancelCount === cancelCount &&
+          this.getFiles().some((file) => file.progress.uploadStarted == null)
         // New files are uploaded next, and that upload reports completion.
         if (!hasNewFiles) this.#emitComplete(result)
       })

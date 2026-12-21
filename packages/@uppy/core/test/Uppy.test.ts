@@ -433,6 +433,28 @@ describe('src/Core', () => {
     },
   )
 
+  it('leaves files added after cancelling an automatic retry queued', async () => {
+    using core = new Core({ autoProceed: false })
+    const uploader = vi.fn()
+    core.addUploader(uploader)
+    const id = core.addFile(new File(['failed'], 'failed.txt'))
+    core.setFileState(id, { error: 'Upload failed' })
+    core.once('upload', () => {
+      core.cancelAll()
+      core.addFile(new File(['new'], 'new.txt'))
+    })
+
+    await core.upload()
+
+    expect(uploader).not.toHaveBeenCalled()
+    expect(core.getFiles().map((file) => file.name)).toEqual(['new.txt'])
+  })
+
+  it('rejects an unknown upload ID on restore', async () => {
+    using core = new Core()
+    await expect(core.restore('missing')).rejects.toThrow('Nonexistent upload')
+  })
+
   it('should allow remove all uploads when individualCancellation is disabled', async () => {
     using core = new Core()
 
