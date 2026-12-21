@@ -281,6 +281,7 @@ uppy.use(Transloadit, {
 - [Next.js uploads to S3 or Cloudflare R2](https://uppy.io/docs/guides/nextjs-s3.md)
 - [Resumable uploads to Supabase Storage](https://uppy.io/docs/guides/supabase-storage.md)
 - [Direct uploads to Vercel Blob](https://uppy.io/docs/guides/vercel-blob.md)
+- [Handle iPhone HEIC and HEIF photo uploads](https://uppy.io/docs/guides/heic-uploads.md)
 - [`@uppy/aws-s3`](https://uppy.io/docs/aws-s3.md)
 - [`@uppy/tus`](https://uppy.io/docs/tus.md)
 - [Uppy with Transloadit](https://uppy.io/docs/guides/uppy-transloadit.md)

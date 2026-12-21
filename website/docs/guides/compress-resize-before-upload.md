@@ -344,7 +344,9 @@ in the Compressor reference):
 - Unsupported formats: formats the browser cannot decode natively (such as HEIC
   in browsers without native HEIC support) cause Compressor.js to throw.
   `@uppy/compressor` catches the error, logs a warning, and leaves the original
-  file in the upload.
+  file in the upload. See
+  [Handle iPhone HEIC and HEIF photo uploads](/docs/guides/heic-uploads) for
+  converting HEIC reliably with Transloadit or a server-side worker.
 - Remote files: files imported through [Companion](/docs/companion)
   (`file.isRemote`) are skipped because their bytes never pass through the
   browser.
