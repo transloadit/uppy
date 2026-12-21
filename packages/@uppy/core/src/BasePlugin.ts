@@ -104,7 +104,8 @@ export default class BasePlugin<
     if (key && 'title' in this) {
       // Stop translating a changed title, even if a later translation matches it.
       // To pin the current wording, set it in the source's locale.
-      if (this.title !== this.i18n(key)) this.titleLocaleKey = undefined
+      if (this.i18n && this.title !== this.i18n(key))
+        this.titleLocaleKey = undefined
       else this.title = translator.translate(key)
     }
     this.i18n = translator.translate.bind(translator)

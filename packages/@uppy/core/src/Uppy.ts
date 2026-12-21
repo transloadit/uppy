@@ -690,6 +690,7 @@ export class Uppy<
   }
 
   setOptions(newOpts: MinimalRequiredOptions<M, B>): void {
+    const previousLocale = this.opts.locale
     this.opts = {
       ...this.opts,
       ...(newOpts as UppyOptions<M, B>),
@@ -707,11 +708,16 @@ export class Uppy<
 
     if (Object.hasOwn(newOpts, 'locale')) {
       this.iteratePlugins((plugin) => {
-        if (plugin.type === 'acquirer') {
+        if ('titleLocaleKey' in plugin) {
           // Re-read Uppy's locale without replacing the source's own translations.
           plugin.setOptions({})
         } else if (newOpts.locale) {
           plugin.setOptions(newOpts)
+        } else if (plugin.type === 'orchestrator') {
+          // Reset Dashboard's panel labels, keeping any locale it set itself.
+          plugin.setOptions(
+            plugin.opts.locale === previousLocale ? { locale: undefined } : {},
+          )
         }
       })
     }

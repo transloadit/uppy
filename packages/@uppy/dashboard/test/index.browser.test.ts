@@ -26,13 +26,20 @@ test('keeps the open panel and tab in sync with the source title', async () => {
     .use(Url, { target: Dashboard, companionUrl: 'http://localhost:3020' })
   await page.getByRole('tab', { name: 'Link' }).click()
 
-  uppy.setOptions({ locale: { strings: { pluginNameUrl: 'Web link' } } })
+  uppy.setOptions({
+    locale: {
+      strings: { importFrom: 'Add from %{name}', pluginNameUrl: 'Web link' },
+    },
+  })
   await expect
-    .element(page.getByRole('heading', { name: 'Import from Web link' }))
+    .element(page.getByRole('heading', { name: 'Add from Web link' }))
     .toBeVisible()
   await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('tab', { name: 'Web link' }).click()
+
+  uppy.setOptions({ locale: undefined })
   await expect
-    .element(page.getByRole('tab', { name: 'Web link' }))
+    .element(page.getByRole('heading', { name: 'Import from Link' }))
     .toBeVisible()
 })
 
