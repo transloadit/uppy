@@ -5,11 +5,13 @@ import type {
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import { parseArgs } from 'node:util'
 
-import merge from 'lodash/merge.js'
+import mergeWith from 'lodash/mergeWith.js'
 import z from 'zod'
 
 import packageJson from '../../package.json' with { type: 'json' }
+import { isRecord } from '../server/helpers/type-guards.js'
 import * as utils from '../server/helpers/utils.js'
 import logger from '../server/logger.js'
 import { toKeyList } from '../server/provider/s3/grant.js'
@@ -371,33 +373,47 @@ const getConfigFromEnv = (): StandaloneCompanionOptions => {
 }
 
 const getConfigPath = (): string | undefined => {
-  let configPath: string | undefined
-
-  for (let i = process.argv.length - 1; i >= 0; i--) {
-    const isConfigFlag =
-      process.argv[i] === '-c' || process.argv[i] === '--config'
-    const flagHasValue = i + 1 <= process.argv.length
-    if (isConfigFlag && flagHasValue) {
-      configPath = process.argv[i + 1]
-      break
-    }
+  // Also handles `--config=path` and `-cpath`.
+  const { config } = parseArgs({
+    options: { config: { type: 'string', short: 'c' } },
+    strict: false,
+  }).values
+  if (config === undefined) return process.env['COMPANION_CONFIG_FILE']
+  // A bare flag parses as `true`, `--config=` as an empty string.
+  if (typeof config !== 'string' || !config) {
+    throw new Error('--config requires a config file path')
   }
-
-  return configPath
+  return config
 }
 
-// todo use zod schema
 const getConfigFromFile = () => {
   const path = getConfigPath()
-  if (!path) return {}
+  const inline = process.env['COMPANION_CONFIG_JSON']?.trim() || undefined
+  if (path && inline !== undefined) {
+    throw new Error(
+      'Choose either a Companion config file or COMPANION_CONFIG_JSON',
+    )
+  }
+  if (!path && inline === undefined) return {}
 
-  const rawdata = fs.readFileSync(path)
-  const config = JSON.parse(rawdata.toString('utf8'))
+  const rawdata = path ? fs.readFileSync(path, 'utf8') : String(inline)
+  let config: unknown
+  try {
+    config = JSON.parse(rawdata)
+  } catch {
+    // Parser errors can contain values from the configuration.
+  }
+  if (!isRecord(config)) {
+    throw new Error(
+      `Invalid Companion JSON configuration${path ? ` in ${path}` : ''}`,
+    )
+  }
 
   // JSON cannot hold a RegExp either, so patterns are resolved here too.
-  config.uploadUrls = parseAllowlistArray(config.uploadUrls)
-  if (config.server?.validHosts != null) {
-    config.server.validHosts = parseAllowlistArray(config.server.validHosts)
+  config['uploadUrls'] = parseAllowlistArray(config['uploadUrls'])
+  const server = config['server']
+  if (isRecord(server) && server['validHosts'] != null) {
+    server['validHosts'] = parseAllowlistArray(server['validHosts'])
   }
   return config
 }
@@ -405,7 +421,16 @@ const getConfigFromFile = () => {
 export const getCompanionOptions = (
   options?: CompanionInitOptions | undefined,
 ): CompanionInitOptions => {
-  return merge({}, getConfigFromEnv(), getConfigFromFile(), options)
+  // Arrays replace instead of merging by index, so a list in the JSON (such
+  // as `uploadUrls`) overrides the one from the environment.
+  return mergeWith(
+    {},
+    getConfigFromEnv(),
+    getConfigFromFile(),
+    options,
+    (_value: unknown, source: unknown) =>
+      Array.isArray(source) ? source : undefined,
+  )
   // This schema is intentionally tolerant and should not change runtime behavior.
 }
 

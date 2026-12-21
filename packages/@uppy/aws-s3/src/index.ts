@@ -344,7 +344,11 @@ export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
       })
     } catch (err) {
       // Also reached by errors thrown before the upload starts, e.g. no `crypto.randomUUID` outside a secure context
-      this.uppy.emit('upload-error', file, toError(err))
+      this.uppy.emit(
+        'upload-error',
+        this.uppy.getFile(file.id) ?? file,
+        toError(err),
+      )
       throw err
     } finally {
       // Clean up uploader instance after upload completes or fails. A retry

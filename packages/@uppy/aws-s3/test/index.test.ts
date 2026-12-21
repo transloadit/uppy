@@ -10,6 +10,7 @@ import { HttpResponse, http } from 'msw'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 
 import AwsS3 from '../lib/index.js'
+import S3mini from '../lib/s3-client/S3mini.js'
 
 const KB = 1024
 const MB = KB * KB
@@ -1907,5 +1908,271 @@ describe('AwsS3', () => {
       expect(partUploadIds).toEqual([freshUploadId, freshUploadId])
       expect(observedPercentages).toContain(0)
     })
+  })
+
+  describe('completeMultipartUpload response handling', () => {
+    /**
+     * Returns a Core with a 6 MB file added, uploading multipart to
+     * `signedUrl` (absolute or relative), whose CompleteMultipartUpload
+     * responds with `completeXml`.
+     */
+    function setupCompleteResponse({
+      signedUrl,
+      key,
+      completeXml,
+    }: {
+      signedUrl: string
+      key: string
+      completeXml: string
+    }) {
+      const objectUrl = new URL(signedUrl, window.location.href).href
+
+      const signRequest = vi.fn().mockImplementation((req: any) => {
+        const params = new URLSearchParams()
+        if (req.uploadId) params.set('uploadId', req.uploadId)
+        if (req.partNumber != null)
+          params.set('partNumber', String(req.partNumber))
+        params.set('X-Amz-Signature', 'deadbeef')
+        return { url: `${signedUrl}?${params}` }
+      })
+
+      network.use(
+        http.post(
+          objectUrl,
+          ({ request }) =>
+            new HttpResponse(
+              new URL(request.url).searchParams.has('uploadId')
+                ? completeXml
+                : s3Responses.createMultipart('test-upload-id', key),
+              { status: 200, headers: { 'Content-Type': 'application/xml' } },
+            ),
+        ),
+        http.put(
+          objectUrl,
+          () =>
+            new HttpResponse('', {
+              status: 200,
+              headers: { ETag: '"part-etag-1"' },
+            }),
+        ),
+      )
+
+      const core = new Core().use(AwsS3, {
+        signRequest,
+        shouldUseMultipart: true,
+        generateObjectKey: () => key,
+      })
+      core.addFile({
+        source: 'test',
+        name: 'file.bin',
+        type: 'application/octet-stream',
+        data: new File([new Uint8Array(6 * MB)], 'file.bin'),
+      })
+      return core
+    }
+
+    test('succeeds and derives location from request URL when <Location> is omitted', async () => {
+      const key = 'uploads/file.m4a'
+      const objectUrl = `https://t3.storageapi.dev/my-bucket/${key}`
+
+      using core = setupCompleteResponse({
+        signedUrl: objectUrl,
+        key,
+        completeXml: `<?xml version="1.0" encoding="UTF-8"?>
+          <CompleteMultipartUploadResult>
+            <Bucket>my-bucket</Bucket>
+            <Key>${key}</Key>
+            <ETag>"baa6b12ad13d3ce815aeeb872c45e597-18"</ETag>
+          </CompleteMultipartUploadResult>`,
+      })
+
+      const result = await core.upload()
+
+      expect(result?.failed).toHaveLength(0)
+      expect(result?.successful).toHaveLength(1)
+      const uploaded = core.getFiles()[0]
+      expect(uploaded.response?.uploadURL).toBe(objectUrl)
+      expect(uploaded.response?.body).toEqual({
+        location: objectUrl,
+        key,
+      })
+    })
+
+    test('falls back to request URL when <Location> is empty or presigned URL is relative', async () => {
+      const key = 'uploads/proxy-file.m4a'
+      const relativePath = `/s3-proxy/my-bucket/${key}`
+
+      using core = setupCompleteResponse({
+        signedUrl: relativePath,
+        key,
+        completeXml: `<?xml version="1.0" encoding="UTF-8"?>
+          <CompleteMultipartUploadResult>
+            <Location></Location>
+            <Bucket>my-bucket</Bucket>
+            <Key>${key}</Key>
+            <ETag>"etag-empty-loc"</ETag>
+          </CompleteMultipartUploadResult>`,
+      })
+
+      const result = await core.upload()
+
+      expect(result?.failed).toHaveLength(0)
+      expect(result?.successful).toHaveLength(1)
+      expect(core.getFiles()[0].response?.uploadURL).toBe(
+        new URL(relativePath, window.location.href).href,
+      )
+    })
+
+    test.each([
+      [
+        'CompleteMultipartUploadResult missing <Key>',
+        `<?xml version="1.0" encoding="UTF-8"?>
+         <CompleteMultipartUploadResult>
+           <Bucket>test-bucket</Bucket>
+           <ETag>"etag-no-key"</ETag>
+         </CompleteMultipartUploadResult>`,
+      ],
+      [
+        'HTTP 200 <Error> XML body',
+        `<?xml version="1.0" encoding="UTF-8"?>
+         <Error>
+           <Code>InternalError</Code>
+           <Message>We encountered an internal error. Please try again.</Message>
+         </Error>`,
+      ],
+    ])(
+      'fails when CompleteMultipartUpload returns %s',
+      async (_label, completeXml) => {
+        using core = setupCompleteResponse({
+          signedUrl:
+            'https://test-bucket.s3.us-east-1.amazonaws.com/uploads/broken.bin',
+          key: 'uploads/broken.bin',
+          completeXml,
+        })
+
+        const result = await core.upload()
+
+        expect(result?.successful).toHaveLength(0)
+        expect(result?.failed).toHaveLength(1)
+        expect(result?.failed?.[0].error).toContain('missing Key')
+      },
+    )
+  })
+})
+
+describe('S3mini listParts', () => {
+  const listPartsPage = (partNumbers: number[], nextMarker?: number | string) =>
+    `<?xml version="1.0" encoding="UTF-8"?>
+     <ListPartsResult>
+       <IsTruncated>${nextMarker != null}</IsTruncated>
+       ${nextMarker != null ? `<NextPartNumberMarker>${nextMarker}</NextPartNumberMarker>` : ''}
+       ${partNumbers.map((n) => `<Part><PartNumber>${n}</PartNumber><ETag>"etag-${n}"</ETag></Part>`).join('')}
+     </ListPartsResult>`
+
+  test('follows NextPartNumberMarker across multiple pages including an empty page', async () => {
+    const markers: (string | null)[] = []
+    network.use(
+      http.get(s3Url, ({ request }) => {
+        const marker = new URL(request.url).searchParams.get(
+          'part-number-marker',
+        )
+        markers.push(marker)
+        const body =
+          marker == null
+            ? listPartsPage([1, 2], 2)
+            : marker === '2'
+              ? listPartsPage([], 3)
+              : listPartsPage([4])
+        return new HttpResponse(body, {
+          status: 200,
+          headers: { 'Content-Type': 'application/xml' },
+        })
+      }),
+    )
+
+    const s3 = new S3mini({
+      endpoint: 'https://test-bucket.s3.us-east-1.amazonaws.com',
+      getCredentials: () => ({
+        credentials: {
+          accessKeyId: 'test-access-key',
+          secretAccessKey: 'test-secret-key',
+          sessionToken: 'test-session-token',
+        },
+        region: 'us-east-1',
+      }),
+    })
+
+    const parts = await s3.listParts({ uploadId: 'upload-id', key: 'big.dat' })
+
+    expect(parts).toEqual([
+      { partNumber: 1, etag: '"etag-1"' },
+      { partNumber: 2, etag: '"etag-2"' },
+      { partNumber: 4, etag: '"etag-4"' },
+    ])
+    expect(markers).toEqual([null, '2', '3'])
+  })
+
+  test('passes partNumberMarker to signRequest only for later pages', async () => {
+    network.use(
+      http.get(s3Url, ({ request }) => {
+        const marker = new URL(request.url).searchParams.get(
+          'part-number-marker',
+        )
+        const body = marker == null ? listPartsPage([1], 1) : listPartsPage([2])
+        return new HttpResponse(body, {
+          status: 200,
+          headers: { 'Content-Type': 'application/xml' },
+        })
+      }),
+    )
+
+    const signRequest = vi.fn((req: any) => {
+      const params = new URLSearchParams({ uploadId: req.uploadId })
+      if (req.partNumberMarker != null) {
+        params.set('part-number-marker', String(req.partNumberMarker))
+      }
+      return {
+        url: `https://test-bucket.s3.us-east-1.amazonaws.com/${req.key}?${params}`,
+      }
+    })
+    const s3 = new S3mini({ signRequest })
+
+    const parts = await s3.listParts({ uploadId: 'upload-id', key: 'big.dat' })
+
+    expect(parts.map((p) => p.partNumber)).toEqual([1, 2])
+    expect(signRequest.mock.calls.map(([req]) => req)).toStrictEqual([
+      { method: 'GET', key: 'big.dat', uploadId: 'upload-id' },
+      {
+        method: 'GET',
+        key: 'big.dat',
+        uploadId: 'upload-id',
+        partNumberMarker: 1,
+      },
+    ])
+  })
+
+  test('stops paginating and deduplicates parts if NextPartNumberMarker does not advance', async () => {
+    let calls = 0
+    network.use(
+      http.get(s3Url, () => {
+        calls++
+        // Simulates a legacy custom signer that ignores partNumberMarker
+        return new HttpResponse(listPartsPage([1], 1), {
+          status: 200,
+          headers: { 'Content-Type': 'application/xml' },
+        })
+      }),
+    )
+
+    const s3 = new S3mini({
+      signRequest: (req: any) => ({
+        url: `https://test-bucket.s3.us-east-1.amazonaws.com/${req.key}?uploadId=${req.uploadId}`,
+      }),
+    })
+
+    const parts = await s3.listParts({ uploadId: 'upload-id', key: 'big.dat' })
+
+    expect(calls).toBe(2)
+    expect(parts).toEqual([{ partNumber: 1, etag: '"etag-1"' }])
   })
 })

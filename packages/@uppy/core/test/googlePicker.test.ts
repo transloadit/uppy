@@ -3,19 +3,17 @@ import type { AsyncStore } from '../lib/index.js'
 
 import { expect, it, onTestFinished, vi } from 'vitest'
 
-import {
-  createGooglePickerController,
-  createGooglePickerStoreAdapter,
-} from '../lib/companion-client/googlePicker.js'
+import * as googlePicker from '../lib/companion-client/googlePicker.js'
 import Core from '../lib/index.js'
 
 function setup(
   uppy: Core,
   getItem: AsyncStore['getItem'],
   pickerType: 'drive' | 'photos' = 'drive',
+  picker = googlePicker,
 ) {
   let state: GooglePickerState = { accessToken: undefined, loading: false }
-  const controller = createGooglePickerController({
+  const controller = picker.createGooglePickerController({
     uppy,
     pickerType,
     clientId: 'client-id',
@@ -23,7 +21,7 @@ function setup(
     appId: 'app-id',
     requestClientId: 'GooglePicker',
     companionUrl: 'https://companion.example.com',
-    store: createGooglePickerStoreAdapter({
+    store: picker.createGooglePickerStoreAdapter({
       uppy,
       getPluginState: () => state,
       setPluginState: (patch) => {
@@ -88,6 +86,9 @@ it('ignores a token read that settles after reset()', async () => {
 
 it('a show reset while scripts load leaves the next flow alone', async () => {
   using uppy = new Core()
+  const coldPicker = await vi.importActual<typeof googlePicker>(
+    '../lib/companion-client/googlePicker.js?cold',
+  )
   const scripts: HTMLScriptElement[] = []
   vi.spyOn(document.head, 'appendChild').mockImplementation((node) => {
     scripts.push(node as HTMLScriptElement)
@@ -99,7 +100,12 @@ it('a show reset while scripts load leaves the next flow alone', async () => {
   onTestFinished(() => {
     vi.restoreAllMocks()
   })
-  const { controller, getState } = setup(uppy, async () => 'token', 'photos')
+  const { controller, getState } = setup(
+    uppy,
+    async () => 'token',
+    'photos',
+    coldPicker,
+  )
 
   const first = controller.show()
   await vi.waitFor(() => expect(scripts).toHaveLength(2))
@@ -113,4 +119,38 @@ it('a show reset while scripts load leaves the next flow alone', async () => {
 
   expect(fetchSpy).not.toHaveBeenCalled()
   expect(getState()).toEqual({ accessToken: 'token', loading: true })
+})
+
+it.each([
+  ['drive', 'drive.file'],
+  ['photos', 'photospicker.mediaitems.readonly'],
+] as const)('requests only the %s picker scope', async (pickerType, scope) => {
+  using uppy = new Core()
+  using _scripts = vi
+    .spyOn(document.head, 'appendChild')
+    .mockImplementation((node) => {
+      node.dispatchEvent(new Event('load'))
+      return node
+    })
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  vi.stubGlobal('gapi', {
+    load: (_name: string, ready: () => void) => ready(),
+    client: { load: async () => {} },
+  })
+  const initTokenClient = vi.fn(({ callback }) => ({
+    requestAccessToken: () => callback({ error: 'access_denied' }),
+  }))
+  vi.stubGlobal('google', { accounts: { oauth2: { initTokenClient } } })
+
+  const { controller } = setup(uppy, async () => null, pickerType)
+  await controller.show()
+
+  expect(initTokenClient).toHaveBeenCalledWith(
+    expect.objectContaining({
+      scope: `https://www.googleapis.com/auth/${scope}`,
+      include_granted_scopes: false,
+    }),
+  )
 })
