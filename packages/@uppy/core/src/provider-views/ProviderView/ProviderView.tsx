@@ -1341,6 +1341,7 @@ export default class ProviderView<M extends Meta, B extends Body> {
       return (
         <AuthView
           pluginName={this.plugin.title}
+          isGoogleDrive={this.provider.provider === 'drive'}
           pluginIcon={pluginIcon}
           handleAuth={this.handleAuth}
           i18n={this.plugin.uppy.i18n}

@@ -52,7 +52,7 @@ export default class BasePlugin<
 
   defaultLocale: OptionalPluralizeLocale
 
-  protected titleLocaleKey?: string
+  declare protected titleLocaleKey?: string | undefined
 
   i18n!: I18n
 
@@ -88,7 +88,6 @@ export default class BasePlugin<
 
   setOptions(newOpts: Partial<Opts>): void {
     this.opts = { ...this.opts, ...newOpts }
-    this.setPluginState(undefined) // so that UI re-renders with new options
     this.i18nInit()
   }
 
@@ -101,10 +100,11 @@ export default class BasePlugin<
       this.uppy.opts.locale,
       this.opts.locale,
     ])
-    // Refresh translated titles before notifying subscribers, but keep custom titles.
     const key = this.titleLocaleKey
-    if (key && 'title' in this && this.title === this.i18n?.(key)) {
-      this.title = translator.translate(key)
+    if (key && 'title' in this) {
+      // Once the app sets its own title, a later translation might match it.
+      if (this.title !== this.i18n(key)) this.titleLocaleKey = undefined
+      else this.title = translator.translate(key)
     }
     this.i18n = translator.translate.bind(translator)
     this.i18nArray = translator.translateArray.bind(translator)

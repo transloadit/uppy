@@ -140,6 +140,7 @@ export default function GooglePickerView({
   if (googlePicker.accessToken == null) {
     return (
       <AuthView
+        isGoogleDrive={pickerType === 'drive'}
         pluginName={
           pickerType === 'drive'
             ? i18n('pluginNameGoogleDrivePicker')

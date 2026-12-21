@@ -707,7 +707,8 @@ export class Uppy<
 
     if (newOpts.locale) {
       this.iteratePlugins((plugin) => {
-        plugin.setOptions(newOpts)
+        // Refresh translations and cached labels without replacing plugin options.
+        plugin.setOptions({})
       })
     }
 

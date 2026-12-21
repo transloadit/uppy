@@ -1,5 +1,6 @@
 import type { CompanionFile } from '../../lib/utils/index.js'
 
+import { render } from 'preact'
 import { expect, it } from 'vitest'
 
 import BasePlugin from '../../lib/BasePlugin.js'
@@ -20,6 +21,8 @@ const item = (id: string, name: string, isFolder: boolean) =>
 
 class FakeProvider extends BasePlugin<any, any, any, any> {
   rootFolderId = 'root'
+
+  title = ''
 
   provider: any
 
@@ -52,6 +55,18 @@ const french = {
   strings: { sharedWithMe: 'Partagés avec moi' },
   pluralize: () => 0 as const,
 }
+
+it('keeps the Google sign-in button when the Drive title is translated', () => {
+  using uppy = new Core()
+  const drive = new FakeProvider(uppy, 'drive')
+  drive.title = 'My Drive'
+  drive.setPluginState({ didFirstRender: true, authenticated: false })
+  const target = document.createElement('div')
+  render(drive.view.render(), target)
+  expect(target.querySelector('button')?.textContent).toBe(
+    'Sign in with Google',
+  )
+})
 
 it('shows the translated name of the Google Drive "Shared with me" folder', async () => {
   using uppy = new Core({ locale: french })

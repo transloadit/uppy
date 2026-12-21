@@ -15,8 +15,17 @@ describe('Webcam', () => {
     expect(webcam.title).toBe('Record')
 
     webcam.title = 'My camera'
+    uppy.setOptions({ locale: { strings: { pluginNameCamera: 'My camera' } } })
     uppy.setOptions({ locale: { strings: {} } })
     expect(webcam.title).toBe('My camera')
+  })
+
+  it('keeps individual camera names when a global label changes', () => {
+    using uppy = new Uppy().use(Webcam, {
+      locale: { strings: { pluginNameCamera: 'Front camera' } },
+    })
+    uppy.setOptions({ locale: { strings: { cancel: 'Stop' } } })
+    expect(uppy.getPlugin('Webcam')?.title).toBe('Front camera')
   })
 
   describe('_getMediaRecorderOptions', () => {

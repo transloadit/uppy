@@ -23,7 +23,7 @@ test('refreshes the standalone title when the locale changes', () => {
   expect(url.title).toBe('Web link')
 
   let renderedTitle = url.title
-  uppy.on('state-update', () => {
+  uppy.once('state-update', () => {
     renderedTitle = url.title
   })
   url.setOptions({ locale: { strings: { pluginNameUrl: 'Paste a URL' } } })
