@@ -56,6 +56,7 @@ export interface PresignRequest {
   key?: string
   uploadId?: string
   partNumber?: string | number
+  partNumberMarker?: string | number
   contentType?: string
 }
 
@@ -74,7 +75,14 @@ export interface PresignCommand {
  * Returns `undefined` for unsupported operations.
  */
 export function buildPresignCommand(
-  { method, key, uploadId, partNumber, contentType }: PresignRequest,
+  {
+    method,
+    key,
+    uploadId,
+    partNumber,
+    partNumberMarker,
+    contentType,
+  }: PresignRequest,
   bucket: string | undefined,
 ): PresignCommand | undefined {
   if (method === 'PUT' && uploadId && partNumber) {
@@ -141,6 +149,9 @@ export function buildPresignCommand(
         Bucket: bucket,
         Key: key,
         UploadId: uploadId,
+        ...(partNumberMarker != null && {
+          PartNumberMarker: String(partNumberMarker),
+        }),
       }),
     }
   }
@@ -173,7 +184,8 @@ export const presign = router.post('/s3/presign', async (req, res, next) => {
   // For the sake of simplification, we skip that check in this example.
 
   try {
-    const { method, key, uploadId, partNumber, contentType } = req.body
+    const { method, key, uploadId, partNumber, partNumberMarker, contentType } =
+      req.body
 
     if (!method || !key) {
       return res.status(400).json({ error: 'method and key are required' })
@@ -181,7 +193,7 @@ export const presign = router.post('/s3/presign', async (req, res, next) => {
 
     const result = await createPresignedUrl(
       getS3Client(),
-      { method, key, uploadId, partNumber, contentType },
+      { method, key, uploadId, partNumber, partNumberMarker, contentType },
       process.env.COMPANION_AWS_BUCKET,
     )
     if (!result) {

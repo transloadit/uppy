@@ -2,6 +2,8 @@
 // Note: type annotations allow type checking and IDEs autocompletion
 
 const { themes } = require('prism-react-renderer')
+const transloaditUtm = require('./src/rehype/transloadit-utm.cjs')
+const transloaditUrl = require('./src/utils/transloadit-url.cjs')
 
 /**
  * prism-react-renderer's github theme sets five token colours that miss 4.5:1
@@ -132,6 +134,7 @@ const config = {
         sitemap: { lastmod: 'datetime' },
         docs: {
           breadcrumbs: false,
+          rehypePlugins: [[transloaditUtm, { section: 'docs' }]],
           remarkPlugins: [
             require('./src/remark/comparison-icons.cjs'),
             require('./src/remark/options-toc.cjs'),
@@ -140,9 +143,13 @@ const config = {
           editUrl: 'https://github.com/transloadit/uppy/blob/main/website/',
         },
         blog: {
+          rehypePlugins: [[transloaditUtm, { section: 'blog' }]],
           showReadingTime: true,
           editUrl: 'https://github.com/transloadit/uppy/tree/main/website/',
           blogSidebarCount: 0,
+        },
+        pages: {
+          rehypePlugins: [[transloaditUtm, { section: 'pages' }]],
         },
         theme: {
           customCss: require.resolve('./src/css/custom.css'),
@@ -258,7 +265,11 @@ const config = {
             position: 'left',
           },
           {
-            href: 'https://transloadit.com/open-source/support/',
+            href: transloaditUrl(
+              'https://transloadit.com/open-source/support/',
+              'navbar',
+              'navbar-support',
+            ),
             label: 'Support',
             position: 'left',
           },

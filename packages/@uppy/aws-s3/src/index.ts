@@ -158,13 +158,18 @@ export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
   }
 
   override setOptions(newOpts: Partial<this['opts']>): void {
-    let opts: Record<string, unknown> = newOpts
-    // Setting one signing mode unsets the others, so the mode can be switched
+    let opts: Record<string, unknown> = newOpts ?? {}
+    // Setting one signing mode unsets the others (and credential-only fields
+    // when leaving getCredentials), so the mode can be switched cleanly.
     if (SIGNING_MODE_KEYS.some((key) => opts[key] != null)) {
       opts = {
         companionEndpoint: undefined,
         getCredentials: undefined,
         signRequest: undefined,
+        ...(opts.getCredentials == null && {
+          s3Endpoint: undefined,
+          region: undefined,
+        }),
         ...opts,
       }
     }
@@ -177,10 +182,22 @@ export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
       super.setOptions(opts)
       return
     }
-    // Throws on invalid options before anything changes
+    // Throws on invalid options before anything changes. Assign the new client
+    // before super.setOptions() notifies listeners so a reentrant setOptions()
+    // or throwing listener cannot desync `this.opts` and `this.#s3Client`.
     const client = this.#createS3Client({ ...current, ...opts } as this['opts'])
-    super.setOptions(opts)
+    const prevOpts = this.opts
+    const prevClient = this.#s3Client
     this.#s3Client = client
+    try {
+      super.setOptions(opts)
+    } catch (err) {
+      if (this.#s3Client === client) {
+        this.opts = prevOpts
+        this.#s3Client = prevClient
+      }
+      throw err
+    }
   }
 
   override uninstall(): void {

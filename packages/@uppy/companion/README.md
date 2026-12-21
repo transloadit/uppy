@@ -98,6 +98,11 @@ Companion as a standalone server.
 $ companion
 ```
 
+Besides environment variables, standalone Companion reads a JSON configuration
+from `companion --config path/to/config.json`, `COMPANION_CONFIG_FILE` or
+`COMPANION_CONFIG_JSON`; see the
+[standalone mode documentation](https://uppy.io/docs/companion/#standalone-mode).
+
 If you cloned the repo from GitHub and want to run it as a standalone server,
 you may also run the following command from within its directory
 

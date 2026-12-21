@@ -96,6 +96,7 @@ export function parseHttpError(err: unknown): HttpErrorLike | undefined {
  */
 function errorToResponse(
   err: unknown,
+  httpErrorMessage?: string,
 ): { code: number; json: Record<string, unknown> } | undefined {
   if (!isRecord(err)) return undefined
 
@@ -134,7 +135,11 @@ function errorToResponse(
     // We proxy the response purely for ease of debugging
     return {
       code: 500,
-      json: { statusCode: httpError.statusCode, body: httpError.body },
+      json: {
+        message: httpErrorMessage,
+        statusCode: httpError.statusCode,
+        body: httpError.body,
+      },
     }
   }
 
@@ -144,8 +149,9 @@ function errorToResponse(
 export function respondWithError(
   err: unknown,
   res: { status: (n: number) => { json: (v: unknown) => void } },
+  httpErrorMessage?: string,
 ): boolean {
-  const errResp = errorToResponse(err)
+  const errResp = errorToResponse(err, httpErrorMessage)
   if (errResp) {
     res.status(errResp.code).json(errResp.json)
     return true

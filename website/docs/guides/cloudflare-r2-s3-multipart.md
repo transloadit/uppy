@@ -107,7 +107,7 @@ operation, Uppy calls `signRequest(request)` with one of six request shapes:
 | `{ method: 'PUT', key, uploadId, partNumber }` | `UploadPart`              | Must sign incoming `key` as-is; return `{ url }` |
 | `{ method: 'POST', key, uploadId }`            | `CompleteMultipartUpload` | Must sign incoming `key` as-is; return `{ url }` |
 | `{ method: 'DELETE', key, uploadId }`          | `AbortMultipartUpload`    | Must sign incoming `key` as-is; return `{ url }` |
-| `{ method: 'GET', key, uploadId }`             | `ListParts`               | Must sign incoming `key` as-is; return `{ url }` |
+| `{ method: 'GET', key, uploadId, partNumberMarker? }` | `ListParts`               | Must sign incoming `key` as-is; return `{ url }` |
 
 ### Configure `S3Client` for Cloudflare R2 or AWS S3
 
@@ -161,6 +161,7 @@ export interface PresignPayload {
   key?: string
   uploadId?: string
   partNumber?: number | string
+  partNumberMarker?: number | string
   contentType?: string
 }
 
@@ -220,7 +221,14 @@ export async function signUppyS3Request(
   userPrefix: string,
   payload: PresignPayload,
 ): Promise<PresignResult | undefined> {
-  const { method, key, uploadId, partNumber, contentType: requestedType } = payload
+  const {
+    method,
+    key,
+    uploadId,
+    partNumber,
+    partNumberMarker,
+    contentType: requestedType,
+  } = payload
   if (typeof method !== 'string' || typeof key !== 'string' || !method || !key) {
     return undefined
   }
@@ -357,6 +365,9 @@ export async function signUppyS3Request(
       Bucket: bucket,
       Key: key,
       UploadId: uploadId,
+      ...(partNumberMarker != null && {
+        PartNumberMarker: String(partNumberMarker),
+      }),
     })
     const url = await getSignedUrl(client, command, {
       expiresIn: EXPIRES_IN_SECONDS,

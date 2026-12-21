@@ -41,8 +41,9 @@ const meta = async (req: Request, res: Response): Promise<void> => {
     res.json(urlMeta)
   } catch (err) {
     logger.error(err, 'controller.url.meta.error', req.id)
-    if (respondWithError(err, res)) return
-    res.status(500).json({ message: 'failed to fetch URL metadata' })
+    const message = 'failed to fetch URL metadata'
+    if (respondWithError(err, res, message)) return
+    res.status(500).json({ message })
   }
 }
 
