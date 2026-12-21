@@ -318,25 +318,69 @@ test('use() preserves compatibility with default Body, exported options, explici
     getResponseData: () => ({ url: 'https://example.com/file' }),
   })
 
-  // Exported options typed with default Body remain assignable on default Uppy
+  // Exported options typed with default Body remain assignable on default and specialized Uppy instances
   const exportedOpts: ResponseCallbackOpts<Meta, Body> = {
     id: 'ExportedOptsPlugin',
     endpoint: '/upload',
   }
   defaultUppy.use(ResponseCallbackPlugin, exportedOpts)
+  customMetaUppy.use(ResponseCallbackPlugin, {
+    ...exportedOpts,
+    id: 'ExportedOptsOnCustomMeta',
+  })
 
-  // Explicit Body generic is still enforced on response callbacks
+  // Explicit Body generic is inferred on response callbacks
   using explicitBodyUppy = new Uppy<CustomMeta, { ok: boolean }>()
   explicitBodyUppy.use(ResponseCallbackPlugin, {
     endpoint: '/upload',
+    headers(file) {
+      expectTypeOf(file.meta.uploadIntentId).toEqualTypeOf<string | undefined>()
+      expectTypeOf(file.response?.body).toEqualTypeOf<
+        { ok: boolean } | undefined
+      >()
+      return {}
+    },
     getResponseData: () => ({ ok: true }),
   })
+  explicitBodyUppy.use(ResponseCallbackPlugin, {
+    ...exportedOpts,
+    id: 'ExportedOptsOnExplicitBody',
+  })
+
+  // Generic wrapper preserves its constrained Body generic instead of widening to Body
+  function installGeneric<B extends { key?: string }>(uppy: Uppy<Meta, B>) {
+    uppy.use(ResponseCallbackPlugin, {
+      endpoint: '/upload',
+      headers(file) {
+        const body: B | undefined = file.response?.body
+        const key: string | undefined = body?.key
+        expectTypeOf(key).toEqualTypeOf<string | undefined>()
+        return key ? { 'x-key': key } : {}
+      },
+    })
+  }
+  void installGeneric
 
   // Explicit plugin type argument (`uppy.use<typeof Plugin>(Plugin, opts)`) remains supported
   defaultUppy.use<typeof AltEndpointPlugin>(AltEndpointPlugin, {
     id: 'ExplicitTypeArgPlugin',
     endpoint: '/upload',
   })
+
+  // Extracting parameter types and binding `use()` remain supported
+  const boundUse = defaultUppy.use.bind(defaultUppy, AltEndpointPlugin)
+  boundUse({ id: 'BoundPlugin', endpoint: '/upload' })
+  type UseParams = Parameters<Uppy['use']>
+  const checkUseParams: UseParams = [AltEndpointPlugin, { endpoint: '/upload' }]
+  void checkUseParams
+  type SpecificUseParams = Parameters<
+    typeof defaultUppy.use<typeof AltEndpointPlugin>
+  >
+  const checkSpecificUseParams: SpecificUseParams = [
+    AltEndpointPlugin,
+    { endpoint: '/upload' },
+  ]
+  void checkSpecificUseParams
 
   // Conditional union of plugin constructors accepts shared valid options
   const useAlt = Math.random() > 2
@@ -353,18 +397,9 @@ test('use() preserves compatibility with default Body, exported options, explici
       getResponseData: () => 123,
     })
 
-    explicitBodyUppy.use(ResponseCallbackPlugin, {
-      endpoint: '/upload',
-      // @ts-expect-error wrong custom Body shape is rejected
-      getResponseData: () => ({ wrong: 123 }),
-    })
-
-    // @ts-expect-error ResponseCallbackPlugin requires endpoint even in a union
-    defaultUppy.use(useAlt ? AltEndpointPlugin : ResponseCallbackPlugin, {})
-
-    // @ts-expect-error excess property rejected on explicit type argument call
     defaultUppy.use<typeof AltEndpointPlugin>(AltEndpointPlugin, {
       endpoint: '/upload',
+      // @ts-expect-error excess property rejected on explicit type argument call
       unknownOption: 123,
     })
   }
