@@ -413,6 +413,9 @@ export interface _UppyEventMap<M extends Meta, B extends Body> {
   'upload-pause': (file: UppyFile<M, B> | undefined, isPaused: boolean) => void
   'upload-progress': (
     file: UppyFile<M, B> | undefined,
+    // TODO next major: drop `uploadStarted` from this argument (or make it optional). Core ignores it, because it keeps
+    // its own `uploadStarted` in state, and listeners can read `file.progress.uploadStarted` instead. Requiring it only
+    // forces emitters to call `getFile()` to fill it in, which they do inconsistently (`?? 0` vs `?? Date.now()`).
     progress: FileProgressStarted,
   ) => void
   'upload-retry': (file: UppyFile<M, B>) => void

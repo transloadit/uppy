@@ -259,8 +259,8 @@ export default class XHRUpload<
 
           const uploadURL = typeof body?.url === 'string' ? body.url : undefined
 
-          for (const { id } of files) {
-            this.uppy.emit('upload-success', this.uppy.getFile(id), {
+          for (const file of files) {
+            this.uppy.emit('upload-success', file, {
               status: res.status,
               body,
               uploadURL,
@@ -281,7 +281,7 @@ export default class XHRUpload<
           for (const file of files) {
             this.uppy.emit(
               'upload-error',
-              this.uppy.getFile(file.id),
+              file,
               buildResponseError(request, error),
               request,
             )
