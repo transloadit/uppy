@@ -651,7 +651,11 @@ class S3mini extends S3Client {
     getHeader: (name: string) => string | null,
     body: string,
   ): { svcCode?: string; errorMessage?: string } {
-    if (getHeader('content-type') !== 'application/xml') {
+    const contentType = getHeader('content-type')
+    if (
+      !contentType ||
+      !/^(application|text)\/xml(\s*;|$)/i.test(contentType.trim())
+    ) {
       return {}
     }
     const parsedBody = U.parseXml(body)

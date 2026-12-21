@@ -297,6 +297,28 @@ const contentLengthRanges = (conditions: Conditions) =>
 // ListParts quotes ETags; Uppy sends them without.
 const unquote = (etag: string) => etag.replace(/^"|"$/g, '')
 
+// SDK v3 sets `name` to the S3 error code.
+const isNoSuchUpload = (err: unknown) =>
+  (err as { name?: unknown } | null)?.name === 'NoSuchUpload'
+
+function handleNoSuchUpload(
+  res: Response,
+  next: NextFunction,
+): (err: unknown) => void {
+  return (err) => {
+    if (isNoSuchUpload(err)) {
+      if (!res.headersSent && !clientGone(res)) {
+        res.status(404).json({
+          error: 'The specified multipart upload does not exist.',
+          code: 'NoSuchUpload',
+        })
+      }
+      return
+    }
+    next(err)
+  }
+}
+
 export default function s3(
   config: Pick<
     CompanionRuntimeOptions['s3'],
@@ -570,10 +592,13 @@ export default function s3(
       { Bucket: bucket, Key: key, UploadId: uploadId },
       req,
       res,
-    ).then((parts) => {
-      // undefined: the client has gone, so there is no one to answer
-      if (parts) res.json(parts)
-    }, next)
+    ).then(
+      (parts) => {
+        // undefined: the client has gone, so there is no one to answer
+        if (parts) res.json(parts)
+      },
+      handleNoSuchUpload(res, next),
+    )
   }
 
   /**
@@ -720,7 +745,7 @@ export default function s3(
           UploadId: uploadId,
         }),
       )
-      .then(() => res.json({}), next)
+      .then(() => res.json({}), handleNoSuchUpload(res, next))
   }
 
   /**
@@ -817,7 +842,7 @@ export default function s3(
           bucket: data.Bucket,
         })
       })
-      .catch(next)
+      .catch(handleNoSuchUpload(res, next))
   }
 
   const policy = {
