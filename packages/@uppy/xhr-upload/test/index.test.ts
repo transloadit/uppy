@@ -1,8 +1,8 @@
 import '@uppy-dev/msw-setup'
 import { network } from 'virtual:msw'
-import Core, { type UppyEventMap } from '@uppy/core'
+import Core, { type UppyEventMap, type UppyFile } from '@uppy/core'
 import XHRUpload from '@uppy/xhr-upload'
-import { HttpResponse, http } from 'msw'
+import { delay, HttpResponse, http } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 
 const corsHeaders = { 'access-control-allow-origin': '*' }
@@ -123,6 +123,50 @@ describe('XHRUpload', () => {
     ])
 
     expect(shouldRetry).toHaveBeenCalledTimes(1)
+  })
+
+  it('never starts a file that is removed while waiting in the queue, even if it is added again', async () => {
+    network.use(
+      http.post('https://fake-endpoint.uppy.io/', async () => {
+        await delay(50)
+        return HttpResponse.json(
+          { url: 'https://fake-endpoint.uppy.io/random-id' },
+          { headers: corsHeaders },
+        )
+      }),
+    )
+
+    using core = new Core()
+    const endpoint = vi.fn(
+      async (_fileOrBundle: UppyFile<any, any> | UppyFile<any, any>[]) =>
+        'https://fake-endpoint.uppy.io',
+    )
+    core.use(XHRUpload, { endpoint, limit: 1 })
+
+    core.addFile({
+      source: 'test',
+      name: 'first.txt',
+      type: 'text/plain',
+      data: new Blob([new Uint8Array(1024)]),
+    })
+    const queuedFile = {
+      source: 'test',
+      name: 'queued.txt',
+      type: 'text/plain',
+      data: new Blob([new Uint8Array(1024)]),
+    }
+    const queuedFileId = core.addFile(queuedFile)
+
+    const uploadPromise = core.upload()
+    setTimeout(() => {
+      core.removeFile(queuedFileId)
+      // Same file, so same ID. It must not be picked up by the removed file's queued upload.
+      expect(core.addFile(queuedFile)).toBe(queuedFileId)
+    }, 10)
+    await uploadPromise
+
+    expect(endpoint).toHaveBeenCalledTimes(1)
+    expect(endpoint.mock.calls[0][0]).toMatchObject({ name: 'first.txt' })
   })
 
   describe('headers', () => {

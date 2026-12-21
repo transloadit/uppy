@@ -608,29 +608,12 @@ export default class Tus<M extends Meta, B extends Body> extends BasePlugin<
     await Promise.allSettled(
       filesFiltered.map((file) => {
         if (file.isRemote) {
-          const getQueue = () => this.requests
-          const controller = new AbortController()
-
-          const removedHandler = (removedFile: UppyFile<M, B>) => {
-            if (removedFile.id === file.id) controller.abort()
-          }
-          this.uppy.on('file-removed', removedHandler)
-
-          const uploadPromise = this.uppy
+          return this.uppy
             .getRequestClientForFile<RequestClient<M, B>>(file)
             .uploadRemoteFile(file, this.#getCompanionClientArgs(file), {
-              signal: controller.signal,
-              getQueue,
+              signal: this.uppy.getFileSignal(file.id),
+              getQueue: () => this.requests,
             })
-
-          this.requests.wrapSyncFunction(
-            () => {
-              this.uppy.off('file-removed', removedHandler)
-            },
-            { priority: -1 },
-          )()
-
-          return uploadPromise
         }
 
         return this.#uploadLocalFile(file)

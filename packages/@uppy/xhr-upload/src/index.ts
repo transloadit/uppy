@@ -7,7 +7,7 @@ import type {
   Uppy,
   UppyFile,
 } from '@uppy/core'
-import { BasePlugin, EventManager } from '@uppy/core'
+import { BasePlugin, type EventManager } from '@uppy/core'
 import type { RequestClient } from '@uppy/core/companion-client'
 import {
   type FetcherOptions,
@@ -387,36 +387,29 @@ export default class XHRUpload<
   }
 
   async #uploadLocalFile(file: LocalUppyFile<M, B>) {
-    const events = new EventManager(this.uppy)
-    const controller = new AbortController()
-
-    events.onFileRemove(file.id, () => controller.abort())
-    events.onCancelAll(file.id, () => controller.abort())
-
     try {
-      await this.#queue.add(async (signal) => {
-        const opts = this.getOptions(file)
-        const fetch = this.#getFetcher([file])
-        const body = opts.formData
-          ? this.createFormDataUpload(file, opts)
-          : file.data
-        const endpoint =
-          typeof opts.endpoint === 'string'
-            ? opts.endpoint
-            : await opts.endpoint(file)
-        return fetch(endpoint, {
-          ...opts,
-          body,
-          signal: AbortSignal.any([signal, controller.signal]),
-        })
-      })
+      // The file signal is aborted when the file is removed (also by `cancelAll()`): the task is then dropped from the
+      // queue if it hasn't started yet, and otherwise the `signal` it receives is aborted.
+      await this.#queue.add(
+        async (signal) => {
+          const opts = this.getOptions(file)
+          const fetch = this.#getFetcher([file])
+          const body = opts.formData
+            ? this.createFormDataUpload(file, opts)
+            : file.data
+          const endpoint =
+            typeof opts.endpoint === 'string'
+              ? opts.endpoint
+              : await opts.endpoint(file)
+          return fetch(endpoint, { ...opts, body, signal })
+        },
+        { signal: this.uppy.getFileSignal(file.id) },
+      )
     } catch (error) {
       if (isAbortError(error)) {
         return
       }
       throw error
-    } finally {
-      events.remove()
     }
   }
 
@@ -485,22 +478,11 @@ export default class XHRUpload<
     await Promise.allSettled(
       files.map((file) => {
         if (file.isRemote) {
-          const getQueue = () => this.#queue
-          const controller = new AbortController()
-
-          const removedHandler = (removedFile: UppyFile<M, B>) => {
-            if (removedFile.id === file.id) controller.abort()
-          }
-          this.uppy.on('file-removed', removedHandler)
-
           return this.uppy
             .getRequestClientForFile<RequestClient<M, B>>(file)
             .uploadRemoteFile(file, this.#getCompanionClientArgs(file), {
-              signal: controller.signal,
-              getQueue,
-            })
-            .finally(() => {
-              this.uppy.off('file-removed', removedHandler)
+              signal: this.uppy.getFileSignal(file.id),
+              getQueue: () => this.#queue,
             })
         }
 

@@ -572,9 +572,9 @@ export default class RequestClient<M extends Meta, B extends Body> {
           if (socket) sendState()
         }
 
-        const onFileRemove = (targetFile: UppyFile<M, B>) => {
+        const fileSignal = this.uppy.getFileSignal(file.id)
+        const onFileRemove = () => {
           if (!capabilities.individualCancellation) return
-          if (targetFile.id !== file.id) return
           socketSend('cancel')
           socketAbortController?.abort?.()
           this.uppy.log(`upload ${file.id} was removed`)
@@ -599,14 +599,14 @@ export default class RequestClient<M extends Meta, B extends Body> {
         const onPauseAll = () => pause(true)
         const onResumeAll = () => pause(false)
 
-        this.uppy.on('file-removed', onFileRemove)
+        fileSignal.addEventListener('abort', onFileRemove, { once: true })
         this.uppy.on('cancel-all', onCancelAll)
         this.uppy.on('upload-pause', onFilePausedChange)
         this.uppy.on('pause-all', onPauseAll)
         this.uppy.on('resume-all', onResumeAll)
 
         removeEventHandlers = () => {
-          this.uppy.off('file-removed', onFileRemove)
+          fileSignal.removeEventListener('abort', onFileRemove)
           this.uppy.off('cancel-all', onCancelAll)
           this.uppy.off('upload-pause', onFilePausedChange)
           this.uppy.off('pause-all', onPauseAll)

@@ -194,11 +194,12 @@ export default class ImageEditor<
     if (!currentImage) return
     if (!this.cropper) return
 
-    const saveBlobCallback: BlobCallback = (blob) => {
-      if (!blob) return
-      const fileId = currentImage.id
+    const fileId = currentImage.id
+    // Producing the blob is async: the file may be removed in the meantime (and even added again).
+    const fileSignal = this.uppy.getFileSignal(fileId)
 
-      if (!this.uppy.getFile(fileId)) return
+    const saveBlobCallback: BlobCallback = (blob) => {
+      if (!blob || fileSignal.aborted) return
 
       this.uppy.setFileState(fileId, {
         // Reinserting image's name and type, because .toBlob loses both.
