@@ -2252,6 +2252,27 @@ describe('src/Core', () => {
       expect(file.response).toEqual({ status: 500, body: {} })
     })
 
+    it('receive the latest file on upload-pause, including the new isPaused', () => {
+      using core = new Core()
+      const id = addTestFile(core)
+      core.setState({
+        capabilities: {
+          ...core.getState().capabilities,
+          resumableUploads: true,
+        },
+      })
+      const listener = vi.fn()
+      core.on('upload-pause', listener)
+
+      core.pauseResume(id)
+      core.pauseResume(id)
+
+      expect(listener.mock.calls[0][0].isPaused).toBe(true)
+      expect(listener.mock.calls[0][1]).toBe(true)
+      expect(listener.mock.calls[1][0].isPaused).toBe(false)
+      expect(listener.mock.calls[1][1]).toBe(false)
+    })
+
     it('core state is updated before any listener runs, also for listeners added before core', () => {
       using core = new Core()
       const id = addTestFile(core)
