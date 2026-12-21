@@ -431,6 +431,34 @@ export interface UppyEventMap<M extends Meta, B extends Body>
   'upload-start': (files: UppyFile<M, B>[]) => void
 }
 
+/**
+ * For each core event that carries file objects: the index of the argument holding the file (or the array of files).
+ * `emit()` uses it to hand listeners the latest version of each file from state, instead of whatever (possibly stale)
+ * object the emitter happened to have.
+ */
+const fileArgIndexByEvent: {
+  readonly [K in keyof UppyEventMap<any, any>]?: number
+} = {
+  error: 1,
+  'file-added': 0,
+  'file-removed': 0,
+  'files-added': 0,
+  'postprocess-complete': 0,
+  'postprocess-progress': 0,
+  'preprocess-complete': 0,
+  'preprocess-progress': 0,
+  'restriction-failed': 0,
+  'retry-all': 0,
+  upload: 1,
+  'upload-error': 0,
+  'upload-pause': 0,
+  'upload-progress': 0,
+  'upload-retry': 0,
+  'upload-stalled': 1,
+  'upload-start': 0,
+  'upload-success': 0,
+}
+
 /** `OmitFirstArg<typeof someArray>` is the type of the returned value of `someArray.slice(1)`. */
 type OmitFirstArg<T> = T extends [any, ...infer U] ? U : never
 
@@ -459,6 +487,14 @@ export class Uppy<
   #storeUnsubscribe
 
   #emitter = ee()
+
+  /**
+   * Core's own state updates in reaction to events (see `#addStateUpdater`).
+   * At most one per event, and they run inside `emit()` before any listener.
+   */
+  #stateUpdaters: {
+    [K in keyof UppyEventMap<M, B>]?: UppyEventMap<M, B>[K]
+  } = {}
 
   #preProcessors: Set<Processor> = new Set()
 
@@ -570,11 +606,56 @@ export class Uppy<
     this.#addListeners()
   }
 
+  /**
+   * Emit an event. Before any listener is called, core applies its own state updates for the event (e.g. setting
+   * `file.response` on `upload-success`), and then every file object in the arguments is swapped for its latest
+   * version from state (if the file is still in state). This means that emitters don't need to `getFile()` before
+   * emitting, and listeners always receive up-to-date files, including the changes core just made.
+   */
   emit<T extends keyof UppyEventMap<M, B>>(
     event: T,
     ...args: Parameters<UppyEventMap<M, B>[T]>
   ): void {
-    this.#emitter.emit(event, ...args)
+    const updateState = this.#stateUpdaters[event] as
+      | ((...updaterArgs: Parameters<UppyEventMap<M, B>[T]>) => void)
+      | undefined
+    updateState?.(...this.#withLatestFiles(event, args))
+    this.#emitter.emit(event, ...this.#withLatestFiles(event, args))
+  }
+
+  #getLatestFile<F>(file: F): F {
+    if (file == null || typeof file !== 'object' || !('id' in file)) return file
+    const { id } = file
+    if (typeof id !== 'string') return file
+    return (this.getState().files[id] as F | undefined) ?? file
+  }
+
+  #withLatestFiles<A extends unknown[]>(event: PropertyKey, args: A): A {
+    const index = fileArgIndexByEvent[event as keyof typeof fileArgIndexByEvent]
+    if (index == null || index >= args.length) return args
+    const arg = args[index]
+    const latest = Array.isArray(arg)
+      ? arg.map((file) => this.#getLatestFile(file))
+      : this.#getLatestFile(arg)
+    if (latest === arg) return args
+    const newArgs = [...args] as A
+    newArgs[index] = latest
+    return newArgs
+  }
+
+  /**
+   * Register core's own state update for an event. Unlike a listener added with `on()`, it runs inside `emit()`
+   * *before* any listener, so that listeners see the updated state and receive the updated file objects.
+   * (When these were regular listeners, every other listener received a file object that core had just made stale.)
+   */
+  #addStateUpdater<K extends keyof UppyEventMap<M, B>>(
+    event: K,
+    updater: UppyEventMap<M, B>[K],
+  ): void {
+    if (this.#stateUpdaters[event] != null) {
+      throw new Error(`A state updater for '${String(event)}' already exists`)
+    }
+    this.#stateUpdaters[event] = updater
   }
 
   on<K extends keyof UppyEventMap<M, B>>(
@@ -1708,8 +1789,8 @@ export class Uppy<
   }
 
   /**
-   * Registers listeners for all global actions, like:
-   * `error`, `file-removed`, `upload-progress`
+   * Registers core's state updaters and listeners for global actions, like:
+   * `error`, `upload-success`, `upload-progress`
    */
   #addListeners(): void {
     // Type inference only works for inline functions so we have to type it again
@@ -1733,9 +1814,9 @@ export class Uppy<
       }
     }
 
-    this.on('error', errorHandler)
+    this.#addStateUpdater('error', errorHandler)
 
-    this.on('upload-error', (file, error, response) => {
+    this.#addStateUpdater('upload-error', (file, error, response) => {
       errorHandler(error, file, response)
 
       if (typeof error === 'object' && error.message) {
@@ -1800,11 +1881,11 @@ export class Uppy<
       this.patchFilesState(filesState)
     }
 
-    this.on('upload-start', onUploadStarted)
+    this.#addStateUpdater('upload-start', onUploadStarted)
 
-    this.on('upload-progress', this.#handleUploadProgress)
+    this.#addStateUpdater('upload-progress', this.#handleUploadProgress)
 
-    this.on('upload-success', (file, uploadResp) => {
+    this.#addStateUpdater('upload-success', (file, uploadResp) => {
       if (file == null || !this.getFile(file.id)) {
         this.log(
           `Not setting progress for a file that has been removed: ${file?.id}`,
@@ -1844,7 +1925,7 @@ export class Uppy<
       this.#updateTotalProgressThrottled()
     })
 
-    this.on('preprocess-progress', (file, progress) => {
+    this.#addStateUpdater('preprocess-progress', (file, progress) => {
       if (file == null || !this.getFile(file.id)) {
         this.log(
           `Not setting progress for a file that has been removed: ${file?.id}`,
@@ -1856,7 +1937,7 @@ export class Uppy<
       })
     })
 
-    this.on('preprocess-complete', (file) => {
+    this.#addStateUpdater('preprocess-complete', (file) => {
       if (file == null || !this.getFile(file.id)) {
         this.log(
           `Not setting progress for a file that has been removed: ${file?.id}`,
@@ -1873,7 +1954,7 @@ export class Uppy<
       this.setState({ files })
     })
 
-    this.on('postprocess-progress', (file, progress) => {
+    this.#addStateUpdater('postprocess-progress', (file, progress) => {
       if (file == null || !this.getFile(file.id)) {
         this.log(
           `Not setting progress for a file that has been removed: ${file?.id}`,
@@ -1888,7 +1969,7 @@ export class Uppy<
       })
     })
 
-    this.on('postprocess-complete', (fileIn) => {
+    this.#addStateUpdater('postprocess-complete', (fileIn) => {
       const file = fileIn && this.getFile(fileIn.id)
       if (file == null) {
         this.log(

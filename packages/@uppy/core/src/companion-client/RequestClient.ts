@@ -513,15 +513,11 @@ export default class RequestClient<M extends Meta, B extends Body> {
                         // to companion, or the JSON.parse will crash
                         const text = payload.response?.responseText
 
-                        this.uppy.emit(
-                          'upload-success',
-                          this.uppy.getFile(file.id),
-                          {
-                            uploadURL: payload.url,
-                            status: payload.response?.status ?? 200,
-                            body: text ? (JSON.parse(text) as B) : undefined,
-                          },
-                        )
+                        this.uppy.emit('upload-success', file, {
+                          uploadURL: payload.url,
+                          status: payload.response?.status ?? 200,
+                          body: text ? (JSON.parse(text) as B) : undefined,
+                        })
                         socketAbortController?.abort?.()
                         resolve()
                         break

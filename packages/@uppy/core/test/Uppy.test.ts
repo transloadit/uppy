@@ -2157,6 +2157,127 @@ describe('src/Core', () => {
     })
   })
 
+  describe('file objects passed to event listeners', () => {
+    function addTestFile(core: Core) {
+      return core.addFile({
+        source: 'vi',
+        name: 'foo.jpg',
+        type: 'image/jpeg',
+        data: new Blob([new Uint8Array(1024)], { type: 'image/jpeg' }),
+      })
+    }
+
+    it('receive the latest file on upload-start, including the progress core just set', () => {
+      using core = new Core()
+      const id = addTestFile(core)
+      const staleFile = core.getFile(id)
+      const listener = vi.fn()
+      core.on('upload-start', listener)
+
+      core.emit('upload-start', [staleFile])
+
+      const [[files]] = listener.mock.calls
+      expect(files[0]).toBe(core.getFile(id))
+      expect(files[0].progress.uploadStarted).toEqual(expect.any(Number))
+    })
+
+    it('receive the latest file on upload-progress, even when emitted with a stale file', () => {
+      using core = new Core()
+      const id = addTestFile(core)
+      const staleFile = core.getFile(id)
+      core.emit('upload-start', [staleFile])
+      const listener = vi.fn()
+      core.on('upload-progress', listener)
+
+      core.emit('upload-progress', staleFile, {
+        uploadStarted: Date.now(),
+        bytesUploaded: 512,
+        bytesTotal: 1024,
+      })
+
+      const [[file]] = listener.mock.calls
+      expect(file).toBe(core.getFile(id))
+      expect(file.progress).toMatchObject({
+        bytesUploaded: 512,
+        percentage: 50,
+        uploadStarted: expect.any(Number),
+      })
+    })
+
+    it('receive the latest file on upload-success, including the response core just set', () => {
+      using core = new Core()
+      const id = addTestFile(core)
+      const staleFile = core.getFile(id)
+      core.emit('upload-start', [staleFile])
+      const listener = vi.fn()
+      core.on('upload-success', listener)
+
+      core.emit('upload-success', staleFile, {
+        status: 200,
+        body: {},
+        uploadURL: 'https://example.com/foo.jpg',
+      })
+
+      const [[file, response]] = listener.mock.calls
+      expect(file).toBe(core.getFile(id))
+      expect(file.uploadURL).toBe('https://example.com/foo.jpg')
+      expect(file.response).toBe(response)
+      expect(file.progress).toMatchObject({
+        uploadComplete: true,
+        percentage: 100,
+      })
+    })
+
+    it('receive the latest file on upload-error, including the error core just set', () => {
+      using core = new Core()
+      const id = addTestFile(core)
+      const staleFile = core.getFile(id)
+      const listener = vi.fn()
+      core.on('upload-error', listener)
+
+      core.emit('upload-error', staleFile, new Error('nope'), {
+        status: 500,
+        body: {},
+      })
+
+      const [[file]] = listener.mock.calls
+      expect(file).toBe(core.getFile(id))
+      expect(file.error).toBe('nope')
+      expect(file.response).toEqual({ status: 500, body: {} })
+    })
+
+    it('core state is updated before any listener runs, also for listeners added before core', () => {
+      using core = new Core()
+      const id = addTestFile(core)
+      const staleFile = core.getFile(id)
+      core.emit('upload-start', [staleFile])
+      let responseInState: unknown
+      core.on('upload-success', () => {
+        responseInState = core.getFile(id).response
+      })
+
+      core.emit('upload-success', staleFile, { status: 200, body: {} })
+
+      expect(responseInState).toEqual({ status: 200, body: {} })
+    })
+
+    it('receive the file as emitted when it is no longer in state', () => {
+      using core = new Core()
+      const id = addTestFile(core)
+      const file = core.getFile(id)
+      const onFileRemoved = vi.fn()
+      const onUploadSuccess = vi.fn()
+      core.on('file-removed', onFileRemoved)
+      core.on('upload-success', onUploadSuccess)
+
+      core.removeFile(id)
+      core.emit('upload-success', file, { status: 200, body: {} })
+
+      expect(onFileRemoved.mock.calls[0][0]).toBe(file)
+      expect(onUploadSuccess.mock.calls[0][0]).toBe(file)
+    })
+  })
+
   describe('clear', () => {
     it('should reset state to default', async () => {
       using core = new Core()

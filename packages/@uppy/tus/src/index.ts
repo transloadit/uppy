@@ -370,7 +370,7 @@ export default class Tus<M extends Meta, B extends Body> extends BasePlugin<
           } as unknown as B,
         }
 
-        this.uppy.emit('upload-success', this.uppy.getFile(file.id), uploadResp)
+        this.uppy.emit('upload-success', file, uploadResp)
 
         this.#abortUploader(file.id)
         this.#resetUploaderReferences(file.id)
