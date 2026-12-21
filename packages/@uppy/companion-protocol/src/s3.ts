@@ -13,6 +13,11 @@
 /** The body of an error Companion's S3 endpoints report themselves. */
 export interface S3ErrorBody {
   error: string
+  /**
+   * `NoSuchUpload` (with a 404) when listing, completing or aborting a
+   * multipart upload that S3 no longer has: the client can start it over.
+   */
+  code?: 'NoSuchUpload'
 }
 
 /**

@@ -941,6 +941,96 @@
           "error": "s3: `parts` do not match the uploaded parts."
         }
       }
+    },
+    {
+      "name": "list parts: the upload does not exist",
+      "request": {
+        "method": "GET",
+        "path": "/s3/multipart/upload-1?key=photo.jpg"
+      },
+      "aws": {
+        "ListPartsCommand": {
+          "$error": {
+            "name": "NoSuchUpload",
+            "message": "The specified upload does not exist.",
+            "httpStatusCode": 404
+          }
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "error": "The specified multipart upload does not exist.",
+          "code": "NoSuchUpload"
+        }
+      }
+    },
+    {
+      "name": "complete: the upload does not exist",
+      "request": {
+        "method": "POST",
+        "path": "/s3/multipart/upload-1/complete?key=photo.jpg",
+        "body": {
+          "parts": [
+            {
+              "PartNumber": 1,
+              "ETag": "etag-1"
+            },
+            {
+              "PartNumber": 2,
+              "ETag": "etag-2"
+            }
+          ]
+        }
+      },
+      "aws": {
+        "CompleteMultipartUploadCommand": {
+          "$error": {
+            "name": "NoSuchUpload",
+            "message": "The specified upload does not exist.",
+            "httpStatusCode": 404
+          }
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "error": "The specified multipart upload does not exist.",
+          "code": "NoSuchUpload"
+        }
+      }
+    },
+    {
+      "name": "abort: the upload does not exist",
+      "request": {
+        "method": "DELETE",
+        "path": "/s3/multipart/upload-1?key=photo.jpg"
+      },
+      "aws": {
+        "AbortMultipartUploadCommand": {
+          "$error": {
+            "name": "NoSuchUpload",
+            "message": "The specified upload does not exist.",
+            "httpStatusCode": 404
+          }
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "error": "The specified multipart upload does not exist.",
+          "code": "NoSuchUpload"
+        }
+      }
     }
   ]
 }

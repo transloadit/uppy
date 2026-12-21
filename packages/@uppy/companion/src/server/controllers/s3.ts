@@ -346,7 +346,7 @@ const isNoSuchUpload = (err: unknown) =>
   (err as { name?: unknown } | null)?.name === 'NoSuchUpload'
 
 function handleNoSuchUpload(
-  res: Response,
+  res: Response<S3ErrorBody>,
   next: NextFunction,
 ): (err: unknown) => void {
   return (err) => {
