@@ -147,7 +147,8 @@ export default class ScreenCapture<
     this.defaultLocale = locale
 
     this.i18nInit()
-    this.title = this.i18n('pluginNameScreenCapture')
+    this.titleLocaleKey = 'pluginNameScreenCapture'
+    this.title = this.i18n(this.titleLocaleKey)
 
     // uppy plugin class related
     this.install = this.install.bind(this)

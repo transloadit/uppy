@@ -91,7 +91,8 @@ export default class Dropbox<M extends Meta, B extends Body>
     this.defaultLocale = locale
 
     this.i18nInit()
-    this.title = this.i18n('pluginNameDropbox')
+    this.titleLocaleKey = 'pluginNameDropbox'
+    this.title = this.i18n(this.titleLocaleKey)
 
     this.render = this.render.bind(this)
   }

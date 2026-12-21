@@ -101,7 +101,8 @@ export default class Webdav<M extends Meta, B extends Body>
 
     this.defaultLocale = locale
     this.i18nInit()
-    this.title = this.i18n('pluginNameWebdav')
+    this.titleLocaleKey = 'pluginNameWebdav'
+    this.title = this.i18n(this.titleLocaleKey)
     this.icon = () => (
       <svg
         className="uppy-DashboardTab-iconWebdav"

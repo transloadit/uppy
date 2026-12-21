@@ -100,7 +100,8 @@ export default class Audio<M extends Meta, B extends Body> extends UIPlugin<
     this.opts = { ...opts }
 
     this.i18nInit()
-    this.title = this.i18n('pluginNameAudio')
+    this.titleLocaleKey = 'pluginNameAudio'
+    this.title = this.i18n(this.titleLocaleKey)
 
     this.setPluginState({
       hasAudio: false,

@@ -139,7 +139,8 @@ export default class TransloaditStorage<
       strings: { ...this.defaultLocale?.strings, ...locale.strings },
     }
     this.i18nInit()
-    this.title = this.i18n('pluginNameTransloaditStorage')
+    this.titleLocaleKey = 'pluginNameTransloaditStorage'
+    this.title = this.i18n(this.titleLocaleKey)
     this.icon = () => <StorageIcon color="#0d8ceb" />
   }
 

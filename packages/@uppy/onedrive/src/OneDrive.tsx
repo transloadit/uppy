@@ -97,7 +97,8 @@ export default class OneDrive<M extends Meta, B extends Body>
     this.defaultLocale = locale
 
     this.i18nInit()
-    this.title = this.i18n('pluginNameOneDrive')
+    this.titleLocaleKey = 'pluginNameOneDrive'
+    this.title = this.i18n(this.titleLocaleKey)
 
     this.render = this.render.bind(this)
   }

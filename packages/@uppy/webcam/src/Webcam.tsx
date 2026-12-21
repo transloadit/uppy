@@ -183,7 +183,8 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
     this.defaultLocale = locale
 
     this.i18nInit()
-    this.title = this.i18n('pluginNameCamera')
+    this.titleLocaleKey = 'pluginNameCamera'
+    this.title = this.i18n(this.titleLocaleKey)
 
     this.#enableMirror = this.opts.mirror
 

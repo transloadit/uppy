@@ -52,6 +52,8 @@ export default class BasePlugin<
 
   defaultLocale: OptionalPluralizeLocale
 
+  protected titleLocaleKey?: string
+
   i18n!: I18n
 
   i18nArray!: Translator['translateArray']
@@ -99,6 +101,11 @@ export default class BasePlugin<
       this.uppy.opts.locale,
       this.opts.locale,
     ])
+    // Refresh translated titles before notifying subscribers, but keep custom titles.
+    const key = this.titleLocaleKey
+    if (key && 'title' in this && this.title === this.i18n?.(key)) {
+      this.title = translator.translate(key)
+    }
     this.i18n = translator.translate.bind(translator)
     this.i18nArray = translator.translateArray.bind(translator)
     this.setPluginState(undefined) // so that UI re-renders and we see the updated locale

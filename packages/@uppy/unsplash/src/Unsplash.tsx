@@ -55,7 +55,8 @@ export default class Unsplash<M extends Meta, B extends Body>
 
     this.defaultLocale = locale
     this.i18nInit()
-    this.title = this.i18n('pluginNameUnsplash')
+    this.titleLocaleKey = 'pluginNameUnsplash'
+    this.title = this.i18n(this.titleLocaleKey)
 
     this.icon = () => (
       <svg
