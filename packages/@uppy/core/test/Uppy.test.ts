@@ -408,47 +408,70 @@ describe('src/Core', () => {
     expect(Object.keys(core.getState().files).length).toEqual(0)
   })
 
-  it.each([0, 1])(
-    'honors cancelAll() in an upload listener with %i file(s)',
-    async (fileCount) => {
-      using core = new Core({ allowMultipleUploadBatches: false })
-      const uploader = vi.fn()
-      const onComplete = vi.fn()
-      const onError = vi.fn()
-      core.addUploader(uploader)
-      core.on('complete', onComplete)
-      core.on('error', onError)
-      core.on('upload', () => core.cancelAll())
-      if (fileCount) core.addFile(new File(['test'], 'example.txt'))
+  it.each([
+    { fileCount: 0, autoProceed: false },
+    { fileCount: 1, autoProceed: false },
+    { fileCount: 1, autoProceed: true },
+  ])(
+    'honors cancelAll() in an upload listener ($fileCount files, autoProceed $autoProceed)',
+    async ({ fileCount, autoProceed }) => {
+      vi.useFakeTimers()
+      try {
+        using core = new Core({
+          allowMultipleUploadBatches: false,
+          autoProceed,
+        })
+        const uploader = vi.fn()
+        const onComplete = vi.fn()
+        const onError = vi.fn()
+        core.addUploader(uploader)
+        core.on('complete', onComplete)
+        core.on('error', onError)
+        core.once('upload', () => core.cancelAll())
+        if (fileCount) core.addFile(new File(['test'], 'example.txt'))
 
-      const result = await core.upload()
+        const result = await core.upload()
+        await vi.runOnlyPendingTimersAsync()
 
-      expect(uploader).not.toHaveBeenCalled()
-      expect(onError).not.toHaveBeenCalled()
-      expect(result).toMatchObject({ successful: [], failed: [] })
-      expect(onComplete).toHaveBeenCalledTimes(1)
-      expect(onComplete.mock.calls[0][0]).toBe(result)
-      expect(core.isUploadSessionComplete(result!)).toBe(false)
-      expect(core.getState().allowNewUpload).toBe(true)
+        expect(uploader).not.toHaveBeenCalled()
+        expect(onError).not.toHaveBeenCalled()
+        expect(result).toMatchObject({ successful: [], failed: [] })
+        expect(onComplete).toHaveBeenCalledTimes(1)
+        expect(onComplete.mock.calls[0][0]).toBe(result)
+        expect(core.isUploadSessionComplete(result!)).toBe(false)
+        expect(core.getState().allowNewUpload).toBe(true)
+      } finally {
+        vi.useRealTimers()
+      }
     },
   )
 
-  it('leaves files added after cancelling an automatic retry queued', async () => {
-    using core = new Core({ autoProceed: false })
-    const uploader = vi.fn()
-    core.addUploader(uploader)
-    const id = core.addFile(new File(['failed'], 'failed.txt'))
-    core.setFileState(id, { error: 'Upload failed' })
-    core.once('upload', () => {
-      core.cancelAll()
-      core.addFile(new File(['new'], 'new.txt'))
-    })
+  it.each([false, true])(
+    'leaves files added after cancelling a retry queued (overlapping upload: %s)',
+    async (overlap) => {
+      using core = new Core({ autoProceed: false })
+      const uploader = vi.fn()
+      core.addUploader(uploader)
+      const id = core.addFile(new File(['failed'], 'failed.txt'))
+      core.setFileState(id, { error: 'Upload failed' })
+      core.addFile(new File(['waiting'], 'waiting.txt'))
 
-    await core.upload()
+      const retry = overlap ? core.upload() : undefined
+      // In the overlapping case, cancel between the retry and its next batch.
+      if (retry) await Promise.resolve()
+      core.once('upload', () => {
+        core.cancelAll()
+        core.addFile(new File(['new'], 'new.txt'))
+      })
+      const results = await Promise.all([core.upload(), retry])
 
-    expect(uploader).not.toHaveBeenCalled()
-    expect(core.getFiles().map((file) => file.name)).toEqual(['new.txt'])
-  })
+      expect(uploader).toHaveBeenCalledTimes(overlap ? 1 : 0)
+      expect(core.getFiles().map((file) => file.name)).toEqual(['new.txt'])
+      for (const result of results) {
+        if (result) expect(core.isUploadSessionComplete(result)).toBe(false)
+      }
+    },
+  )
 
   it('rejects an unknown upload ID on restore', async () => {
     using core = new Core()

@@ -1622,6 +1622,11 @@ export class Uppy<
     this.#cancelCount += 1
     this.emit('cancel-all')
 
+    if (this.scheduledAutoProceed != null) {
+      clearTimeout(this.scheduledAutoProceed)
+      this.scheduledAutoProceed = null
+    }
+
     const { files } = this.getState()
 
     const fileIDs = Object.keys(files)
@@ -2532,8 +2537,14 @@ export class Uppy<
         if (!hasNewFiles) this.#emitComplete(result)
       })
 
-      // if no new files, make it idempotent and return
-      if (!hasNewFiles) {
+      if (!hasNewFiles || !retryResult) {
+        return retryResult
+      }
+      // Another upload may have cancelled while we awaited the retry.
+      // Finish the interrupted call without picking up any replacement files.
+      if (this.#cancelCount !== cancelCount) {
+        this.#abandonedResults.add(retryResult)
+        this.#emitComplete(retryResult)
         return retryResult
       }
       // reload files which might have  changed after retry
