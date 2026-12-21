@@ -5,9 +5,10 @@
  * `test/wire/s3-*.json` has recorded examples of each.
  *
  * Companion answers a request that fails its own checks with a 4xx (or a 500
- * when it is misconfigured) and an `S3ErrorBody`. Errors from S3 or STS
- * themselves, and body parser errors, go to the host app's error handler; the
- * standalone server answers those with `{ message }`.
+ * when it is misconfigured) and an `S3ErrorBody`, and so S3's `NoSuchUpload`
+ * (see `S3ErrorBody['code']`). Other errors from S3 or STS, and body parser
+ * errors, go to the host app's error handler; the standalone server answers
+ * those with `{ message }`.
  */
 
 /** The body of an error Companion's S3 endpoints report themselves. */
@@ -15,7 +16,8 @@ export interface S3ErrorBody {
   error: string
   /**
    * `NoSuchUpload` (with a 404) when listing, completing or aborting a
-   * multipart upload that S3 no longer has: the client can start it over.
+   * multipart upload that S3 no longer has (it expired, or was completed or
+   * aborted).
    */
   code?: 'NoSuchUpload'
 }
