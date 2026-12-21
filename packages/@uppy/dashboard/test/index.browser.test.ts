@@ -19,6 +19,23 @@ function render(html: string) {
   return root
 }
 
+test('keeps the open panel and tab in sync with the source title', async () => {
+  render('<div id="uppy"></div>')
+  using uppy = new Uppy()
+    .use(Dashboard, { target: '#uppy', inline: true })
+    .use(Url, { target: Dashboard, companionUrl: 'http://localhost:3020' })
+  await page.getByRole('tab', { name: 'Link' }).click()
+
+  uppy.setOptions({ locale: { strings: { pluginNameUrl: 'Web link' } } })
+  await expect
+    .element(page.getByRole('heading', { name: 'Import from Web link' }))
+    .toBeVisible()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect
+    .element(page.getByRole('tab', { name: 'Web link' }))
+    .toBeVisible()
+})
+
 test('Basic Dashboard functionality works in the browser', async () => {
   render('<div id="uppy"></div>')
   new Uppy().use(Dashboard, {

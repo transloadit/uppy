@@ -30,6 +30,9 @@ test('refreshes the standalone title when the locale changes', () => {
   expect(renderedTitle).toBe('Paste a URL')
   url.setOptions({ locale: { strings: {} } })
   expect(url.title).toBe('Web link')
+
+  uppy.setOptions({ locale: undefined })
+  expect(url.title).toBe('Link')
 })
 
 test('should return correct file name with URL plugin from remote image with Content-Disposition', async () => {

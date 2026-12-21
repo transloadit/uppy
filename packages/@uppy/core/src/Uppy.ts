@@ -705,10 +705,14 @@ export class Uppy<
 
     this.i18nInit()
 
-    if (newOpts.locale) {
+    if (Object.hasOwn(newOpts, 'locale')) {
       this.iteratePlugins((plugin) => {
-        // Refresh translations and cached labels without replacing plugin options.
-        plugin.setOptions({})
+        if (plugin.type === 'acquirer') {
+          // Re-read Uppy's locale without replacing the source's own translations.
+          plugin.setOptions({})
+        } else if (newOpts.locale) {
+          plugin.setOptions(newOpts)
+        }
       })
     }
 

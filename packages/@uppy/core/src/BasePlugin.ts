@@ -102,7 +102,8 @@ export default class BasePlugin<
     ])
     const key = this.titleLocaleKey
     if (key && 'title' in this) {
-      // Once the app sets its own title, a later translation might match it.
+      // Stop translating a changed title, even if a later translation matches it.
+      // To pin the current wording, set it in the source's locale.
       if (this.title !== this.i18n(key)) this.titleLocaleKey = undefined
       else this.title = translator.translate(key)
     }
