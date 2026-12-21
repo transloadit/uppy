@@ -779,8 +779,9 @@ export default class Transloadit<
           // A file that was reserved but not uploaded yet has no `id`.
           if (uploadedFile.id == null) continue
           const file = this.#findFile(uploadedFile)
+          if (!file) continue
           files[uploadedFile.id] = {
-            id: file!.id,
+            id: file.id,
             assembly: id,
             uploadedFile,
           }

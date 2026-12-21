@@ -1053,6 +1053,55 @@ describe('Transloadit', () => {
     await uploadPromise
   })
 
+  it('skips unmatched uploads without tus_upload_url when restoring an Assembly', async () => {
+    using _connect = vi
+      .spyOn(Assembly.prototype, 'connect')
+      .mockImplementation(() => {})
+    using _update = vi
+      .spyOn(Assembly.prototype, 'update')
+      .mockResolvedValue(undefined)
+
+    using uppy = new Core()
+    uppy.use(Transloadit, {
+      waitForEncoding: false,
+      waitForMetadata: false,
+      assemblyOptions: {
+        params: { auth: { key: 'test-key' }, template_id: 'test-template' },
+      },
+    })
+
+    uppy.addFile({
+      source: 'test',
+      name: 'remaining.jpg',
+      data: new File([new Uint8Array(3)], 'remaining.jpg', {
+        type: 'image/jpeg',
+      }),
+    })
+
+    const plugin = uppy.getPlugin('Transloadit')
+    uppy.emit('restored', {
+      [plugin.id]: {
+        assemblyResponse: {
+          ok: 'ASSEMBLY_EXECUTING',
+          assembly_id: 'restored-assembly',
+          assembly_ssl_url: 'https://api2.transloadit.com/assemblies/restored',
+          uploads: [
+            {
+              id: 'tl-unmatched',
+              name: 'removed.jpg',
+              size: 99,
+              is_tus_file: false,
+            },
+          ],
+          results: {},
+        },
+      },
+    })
+
+    await expect(plugin.restored).resolves.toBeUndefined()
+    expect(plugin.getPluginState().files['tl-unmatched']).toBeUndefined()
+  })
+
   it('clears stale tus uploadUrl on remote files when creating a new Assembly', async () => {
     using _connect = vi
       .spyOn(Assembly.prototype, 'connect')
