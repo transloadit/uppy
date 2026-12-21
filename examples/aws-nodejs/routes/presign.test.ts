@@ -47,6 +47,25 @@ describe('createS3Client', () => {
     assert.equal(searchParams.get('partNumber'), '3')
     assert.equal(searchParams.get('uploadId'), 'test-upload-id')
   })
+
+  it('presigns ListParts URLs with part-number-marker when provided', async () => {
+    const result = await createPresignedUrl(
+      createS3Client(config),
+      {
+        method: 'GET',
+        key: 'uppy-nodejs-example/big.bin',
+        uploadId: 'test-upload-id',
+        partNumberMarker: 1000,
+      },
+      bucket,
+    )
+
+    assert.ok(result)
+    assert.equal(result.key, undefined)
+    const { searchParams } = new URL(result.url)
+    assert.equal(searchParams.get('uploadId'), 'test-upload-id')
+    assert.equal(searchParams.get('part-number-marker'), '1000')
+  })
 })
 
 describe('createPresignedUrl', () => {

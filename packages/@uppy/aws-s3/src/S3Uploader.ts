@@ -2,9 +2,12 @@ import type { Uppy } from '@uppy/core'
 import type { Body, LocalUppyFile, Meta, TaskQueue } from '@uppy/core/utils'
 
 import type S3Client from './s3-client/S3Client.js'
+import type { UploadPart } from './s3-client/types.js'
 
 import { EventManager } from '@uppy/core'
 import { toError } from '@uppy/core/utils'
+
+import { isNoSuchUploadError } from './s3-client/utils.js'
 
 // ============================================================================
 // Constants
@@ -266,9 +269,46 @@ export default class S3Uploader<M extends Meta, B extends Body> {
       throw new Error('Missing S3 object key for resuming upload')
     }
     const key = this.#resolvedKey
-    const existingParts = await this.#queued(signal, () =>
-      this.#options.s3Client.listParts({ uploadId, key, signal }),
-    )
+    let existingParts: UploadPart[]
+    try {
+      existingParts = await this.#queued(signal, () =>
+        this.#options.s3Client.listParts({ uploadId, key, signal }),
+      )
+    } catch (err) {
+      if (signal.aborted || !isNoSuchUploadError(err)) {
+        throw err
+      }
+      // The multipart upload no longer exists in S3 (e.g. completed after the
+      // last Golden Retriever snapshot, aborted server-side, or expired).
+      // Clear the stale resume state and start a fresh upload instead of
+      // failing permanently on every retry.
+      this.#options.log?.(
+        `[AwsS3] Multipart upload ${uploadId} no longer exists; starting a fresh upload`,
+      )
+      this.#uploadId = undefined
+      this.#resolvedKey = undefined
+      this.#chunkState = this.#chunks.map(() => ({ uploaded: 0 }))
+
+      // Reset percentage/bytesUploaded in file state as well: Uppy Core ignores
+      // `upload-progress` events while `file.progress.percentage === 100`, which
+      // can happen on a restored file whose parts finished before reload.
+      const currentFile = this.#options.uppy.getFile(this.#options.file.id)
+      if (currentFile) {
+        this.#options.uppy.setFileState(this.#options.file.id, {
+          s3Multipart: undefined,
+          progress: {
+            ...currentFile.progress,
+            uploadStarted: currentFile.progress.uploadStarted ?? Date.now(),
+            percentage: 0,
+            bytesUploaded: 0,
+          },
+        })
+      }
+      this.#onProgress()
+
+      await this.#uploadMultipart(signal)
+      return
+    }
     // Drop progress reported by the aborted attempt; those parts restart.
     for (const state of this.#chunkState) {
       if (!state.etag) state.uploaded = 0

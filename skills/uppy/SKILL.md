@@ -152,13 +152,22 @@ Uppy 6 components directly from Uppy’s static registry at
 npx shadcn@latest add https://uppy.io/r/s3-uploader.json
 ```
 
-Available items (replace `s3-uploader` in the URL). All three install
+Available items (replace `s3-uploader` in the URL). All four install
 `@uppy/core`, `@uppy/react`, `lucide-react`, and the `shadcn/ui` `Button` and
-`Progress` components; the uploader blocks also install their uploader plugin:
+`Progress` components; the uploader blocks also pull in `UppyDropzone` and
+their Uppy plugins:
 
 - `dropzone`: `UppyDropzone` (`@/components/uppy-dropzone`) — drop area, file
-  list, per-file progress, retry, cancel, clear, and pause/resume when supported
-  by the uploader; pass your own `Uppy` instance.
+  list or thumbnail grid (`layout="grid"`), per-file progress, retry, cancel,
+  clear, and pause/resume when supported by the uploader; pass your own `Uppy`
+  instance.
+- `image-uploader`: `ImageUploader` (`@/components/image-uploader`) +
+  `UppyDropzone` (`@uppy/compressor`, `@uppy/xhr-upload`) — thumbnail-grid
+  image uploader. Pass an HTTP `endpoint` for `@uppy/xhr-upload` (expects JSON
+  by default, or pass `getResponseData`) with raster defaults (`image/jpeg`,
+  `image/png`, `image/webp`) and `@uppy/compressor` compression, or pass your
+  own `Uppy` instance (configure `restrictions` and `@uppy/compressor` on that
+  instance for S3, R2, or tus).
 - `s3-uploader`: `S3Uploader` (`@/components/s3-uploader`) + `UppyDropzone`
   (`@uppy/aws-s3`) — direct S3/R2 single-part and multipart uploads via a
   configurable server signing route (`signEndpoint`, `/api/s3/sign` by default).
@@ -180,7 +189,8 @@ with S3-compatible services (R2, MinIO, DigitalOcean Spaces).
    - `CreateMultipartUpload`: `{ method: 'POST', key }`
    - `UploadPart`: `{ method: 'PUT', key, uploadId, partNumber }`
    - `CompleteMultipartUpload` (`POST`), `AbortMultipartUpload` (`DELETE`),
-     and `ListParts` (`GET`) also carry `uploadId`.
+     and `ListParts` (`GET`, with optional `partNumberMarker` on pages after the
+     first) also carry `uploadId`.
 2. **`getCredentials` + `s3Endpoint`**: client-side SigV4 with temporary
    credentials. `getCredentials()` must return `{ credentials, region }`;
    `region` is required by the `CredentialsResponse` type.

@@ -93,6 +93,12 @@ export function createSigV4Presigner(config: SignerConfig) {
     if ('partNumber' in request) {
       url.searchParams.set('partNumber', String(request.partNumber))
     }
+    if ('partNumberMarker' in request && request.partNumberMarker != null) {
+      url.searchParams.set(
+        'part-number-marker',
+        String(request.partNumberMarker),
+      )
+    }
 
     // For CreateMultipartUpload, add uploads param
     if (method === 'POST' && !('uploadId' in request)) {
