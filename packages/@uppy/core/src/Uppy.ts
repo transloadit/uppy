@@ -1616,7 +1616,10 @@ export class Uppy<
     )
   }
 
+  #cancelCount = 0
+
   cancelAll(): void {
+    this.#cancelCount += 1
     this.emit('cancel-all')
 
     const { files } = this.getState()
@@ -2305,6 +2308,12 @@ export class Uppy<
 
     const uploadID = nanoid()
 
+    // The batch isn't registered yet, so cancelAll() can't remove it. Checking
+    // the files alone would miss empty batches and files added back by a listener.
+    const cancelCount = this.#cancelCount
+    this.emit('upload', uploadID, this.getFilesByIds(fileIDs))
+    if (this.#cancelCount !== cancelCount) return uploadID
+
     // A file belongs to one upload at a time. A retried file may still be
     // listed in its earlier upload if that one is still running: move it here,
     // so only this upload reports it, and drop uploads that this leaves empty.
@@ -2331,15 +2340,6 @@ export class Uppy<
       },
     })
 
-    // Register the upload first so listeners can cancel it or remove files.
-    try {
-      this.emit('upload', uploadID, this.getFilesByIds(fileIDs))
-    } catch (err) {
-      if (this.#getUpload(uploadID)) {
-        this.#removeUpload(uploadID, allowNewUpload)
-      }
-      throw err
-    }
     return uploadID
   }
 
@@ -2378,14 +2378,13 @@ export class Uppy<
    * Remove an upload, eg. if it has been canceled or completed.
    *
    */
-  #removeUpload(
-    uploadID: string,
-    allowNewUpload = this.getState().allowNewUpload,
-  ): void {
+  #removeUpload(uploadID: string): void {
     const { [uploadID]: _deleted, ...currentUploads } =
       this.getState().currentUploads
 
-    this.setState({ currentUploads, allowNewUpload })
+    this.setState({
+      currentUploads,
+    })
   }
 
   /**
