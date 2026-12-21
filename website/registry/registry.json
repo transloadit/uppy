@@ -8,7 +8,7 @@
       "type": "registry:component",
       "title": "Uppy Dropzone",
       "description": "Headless drag-and-drop file uploader with file queue, per-file progress, pause/resume, retry, and cancel powered by Uppy.",
-      "docs": "Pass the dropzone an Uppy instance with an uploader plugin, or install s3-uploader or tus-uploader instead. See https://uppy.io/docs/guides/headless-tailwind-shadcn/",
+      "docs": "Pass the dropzone an Uppy instance with an uploader plugin, or install image-uploader, s3-uploader, or tus-uploader instead. See https://uppy.io/docs/guides/headless-tailwind-shadcn/",
       "dependencies": ["@uppy/core@^6", "@uppy/react@^6", "lucide-react"],
       "registryDependencies": ["button", "progress"],
       "files": [
@@ -44,6 +44,26 @@
       "files": [
         {
           "path": "components/tus-uploader.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "image-uploader",
+      "type": "registry:block",
+      "title": "Uppy Image Uploader",
+      "description": "Image uploader with live thumbnail previews; adds raster defaults and client-side @uppy/compressor compression when used with an HTTP endpoint, or wraps your own Uppy instance.",
+      "docs": "Pass an HTTP endpoint for @uppy/xhr-upload (expects JSON by default or pass getResponseData) with raster defaults and @uppy/compressor compression, or pass your own Uppy instance configured with restrictions and @uppy/compressor (for S3, R2, or tus). See https://uppy.io/docs/guides/headless-tailwind-shadcn/ and https://uppy.io/docs/compressor/",
+      "dependencies": [
+        "@uppy/core@^6",
+        "@uppy/react@^6",
+        "@uppy/compressor@^4",
+        "@uppy/xhr-upload@^6"
+      ],
+      "registryDependencies": ["https://uppy.io/r/dropzone.json"],
+      "files": [
+        {
+          "path": "components/image-uploader.tsx",
           "type": "registry:component"
         }
       ]

@@ -27,9 +27,15 @@ with the `shadcn` CLI:
 npx shadcn@latest add https://uppy.io/r/s3-uploader.json
 ```
 
-- `dropzone`: `UppyDropzone`, a drop area with a file list, per-file progress,
-  and upload, pause/resume, retry, and cancel buttons. Pass it your own `Uppy`
-  instance.
+- `dropzone`: `UppyDropzone`, a drop area with a file list or thumbnail grid
+  (`layout="grid"`), per-file progress, and upload, pause/resume, retry, and
+  cancel buttons. Pass it your own `Uppy` instance.
+- `image-uploader`: `ImageUploader` plus the dropzone in thumbnail grid layout.
+  Pass an HTTP `endpoint` for [`@uppy/xhr-upload`](/docs/xhr-upload) with
+  raster defaults (`image/jpeg`, `image/png`, `image/webp`) and client-side
+  compression via [`@uppy/compressor`](/docs/compressor), or pass your own
+  `Uppy` instance (configure `restrictions` and `@uppy/compressor` on that
+  instance when using S3, R2, or tus).
 - `s3-uploader`: `S3Uploader` plus the dropzone, for direct uploads to S3 or
   Cloudflare R2. It needs a [signing route](/docs/aws-s3#sign-on-your-server),
   at `/api/s3/sign` by default.
