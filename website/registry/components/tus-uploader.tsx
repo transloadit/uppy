@@ -109,20 +109,23 @@ export function TusUploader({
   // keeps its own defaults.
   const retryDelaysKey = JSON.stringify(retryDelays)
   useEffect(() => {
-    const instance = new Uppy<Meta, TusBody>({ id: uppyId }).use(Tus, {
-      endpoint,
-      ...(chunkSize !== undefined && { chunkSize }),
-      ...(withCredentials !== undefined && { withCredentials }),
-      ...(retryDelaysKey !== undefined && {
-        retryDelays: JSON.parse(retryDelaysKey),
-      }),
-      headers: (file) => {
-        const { headers } = latest.current
-        return typeof headers === 'function' ? headers(file) : (headers ?? {})
+    const instance = new Uppy<Meta, TusBody>({ id: uppyId }).use(
+      Tus<Meta, TusBody>,
+      {
+        endpoint,
+        ...(chunkSize !== undefined && { chunkSize }),
+        ...(withCredentials !== undefined && { withCredentials }),
+        ...(retryDelaysKey !== undefined && {
+          retryDelays: JSON.parse(retryDelaysKey),
+        }),
+        headers: (file) => {
+          const { headers } = latest.current
+          return typeof headers === 'function' ? headers(file) : (headers ?? {})
+        },
+        onBeforeRequest: (req, file) =>
+          latest.current.onBeforeRequest?.(req, file),
       },
-      onBeforeRequest: (req, file) =>
-        latest.current.onBeforeRequest?.(req, file),
-    })
+    )
     instance.on('complete', (result) => {
       // Ignore empty batches, such as after "Cancel all".
       if (result.successful?.length || result.failed?.length) {

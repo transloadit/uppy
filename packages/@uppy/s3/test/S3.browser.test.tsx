@@ -3,7 +3,6 @@ import '@uppy/core/provider-views/css/style.css'
 import '@uppy/dashboard/css/style.css'
 import '@uppy-dev/msw-setup'
 
-import type { Meta } from '@uppy/core'
 import type {
   MockS3Companion,
   MockS3CompanionOptions,
@@ -58,9 +57,7 @@ function serveCompanion(options?: MockS3CompanionOptions) {
 function setup({
   companion: companionOptions,
   ...options
-}: Partial<S3Options<Meta, Record<string, never>>> & {
-  companion?: MockS3CompanionOptions
-} = {}) {
+}: Partial<S3Options> & { companion?: MockS3CompanionOptions } = {}) {
   const companion = serveCompanion(companionOptions)
   const target = document.createElement('div')
   document.body.appendChild(target)
@@ -83,9 +80,7 @@ async function openBucket() {
 async function setupHeadless({
   companion: companionOptions,
   ...options
-}: Partial<S3Options<Meta, Record<string, never>>> & {
-  companion?: MockS3CompanionOptions
-} = {}) {
+}: Partial<S3Options> & { companion?: MockS3CompanionOptions } = {}) {
   const companion = serveCompanion(companionOptions)
   uppy = new Uppy().use(S3, {
     companionUrl: COMPANION,

@@ -260,3 +260,112 @@ test('use() preserves custom Meta and Body generics in plugin options', () => {
     },
   })
 })
+
+interface ResponseCallbackOpts<M extends Meta, B extends Body>
+  extends PluginOpts {
+  endpoint: string | ((file: UppyFile<M, B>) => string)
+  headers?: (file: UppyFile<M, B>) => Record<string, string>
+  getResponseData?: () => B
+}
+
+class ResponseCallbackPlugin<M extends Meta, B extends Body> extends BasePlugin<
+  ResponseCallbackOpts<M, B>,
+  M,
+  B
+> {
+  constructor(uppy: Uppy<M, B>, opts: ResponseCallbackOpts<M, B>) {
+    super(uppy, opts)
+    this.id = opts.id ?? 'ResponseCallbackPlugin'
+    this.type = 'uploader'
+  }
+}
+
+interface AltEndpointOpts<M extends Meta, B extends Body> extends PluginOpts {
+  endpoint?: string
+  chunkSize?: number
+  onChunk?: (file: UppyFile<M, B>) => void
+}
+
+class AltEndpointPlugin<M extends Meta, B extends Body> extends BasePlugin<
+  AltEndpointOpts<M, B>,
+  M,
+  B
+> {
+  constructor(uppy: Uppy<M, B>, opts: AltEndpointOpts<M, B>) {
+    super(uppy, opts)
+    this.id = opts.id ?? 'AltEndpointPlugin'
+    this.type = 'uploader'
+  }
+}
+
+test('use() preserves compatibility with default Body, exported options, explicit type arguments, and plugin unions', () => {
+  // Default Uppy (B = Record<string, never>) still accepts nonempty response bodies
+  using defaultUppy = new Uppy()
+  defaultUppy.use(ResponseCallbackPlugin, {
+    endpoint: '/upload',
+    getResponseData: () => ({ url: 'https://example.com/file' }),
+  })
+
+  // Custom Meta with omitted Body preserves Meta while still accepting nonempty response bodies
+  type CustomMeta = { uploadIntentId?: string }
+  using customMetaUppy = new Uppy<CustomMeta>()
+  customMetaUppy.use(ResponseCallbackPlugin, {
+    endpoint: '/upload',
+    headers(file) {
+      expectTypeOf(file.meta.uploadIntentId).toEqualTypeOf<string | undefined>()
+      return { 'x-id': file.meta.uploadIntentId ?? '' }
+    },
+    getResponseData: () => ({ url: 'https://example.com/file' }),
+  })
+
+  // Exported options typed with default Body remain assignable on default Uppy
+  const exportedOpts: ResponseCallbackOpts<Meta, Body> = {
+    id: 'ExportedOptsPlugin',
+    endpoint: '/upload',
+  }
+  defaultUppy.use(ResponseCallbackPlugin, exportedOpts)
+
+  // Explicit Body generic is still enforced on response callbacks
+  using explicitBodyUppy = new Uppy<CustomMeta, { ok: boolean }>()
+  explicitBodyUppy.use(ResponseCallbackPlugin, {
+    endpoint: '/upload',
+    getResponseData: () => ({ ok: true }),
+  })
+
+  // Explicit plugin type argument (`uppy.use<typeof Plugin>(Plugin, opts)`) remains supported
+  defaultUppy.use<typeof AltEndpointPlugin>(AltEndpointPlugin, {
+    id: 'ExplicitTypeArgPlugin',
+    endpoint: '/upload',
+  })
+
+  // Conditional union of plugin constructors accepts shared valid options
+  const useAlt = Math.random() > 2
+  defaultUppy.use(useAlt ? AltEndpointPlugin : ResponseCallbackPlugin, {
+    id: 'UnionPlugin',
+    endpoint: '/upload',
+  })
+
+  // Negative checks (unexecuted so they don't throw at runtime)
+  if (false as boolean) {
+    defaultUppy.use(ResponseCallbackPlugin, {
+      endpoint: '/upload',
+      // @ts-expect-error non-Body return type is rejected
+      getResponseData: () => 123,
+    })
+
+    explicitBodyUppy.use(ResponseCallbackPlugin, {
+      endpoint: '/upload',
+      // @ts-expect-error wrong custom Body shape is rejected
+      getResponseData: () => ({ wrong: 123 }),
+    })
+
+    // @ts-expect-error ResponseCallbackPlugin requires endpoint even in a union
+    defaultUppy.use(useAlt ? AltEndpointPlugin : ResponseCallbackPlugin, {})
+
+    // @ts-expect-error excess property rejected on explicit type argument call
+    defaultUppy.use<typeof AltEndpointPlugin>(AltEndpointPlugin, {
+      endpoint: '/upload',
+      unknownOption: 123,
+    })
+  }
+})

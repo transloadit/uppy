@@ -449,6 +449,46 @@ export interface UppyEventMap<M extends Meta, B extends Body>
   'upload-start': (files: UppyFile<M, B>[]) => void
 }
 
+/** `OmitFirstArg<typeof someArray>` is the type of the returned value of `someArray.slice(1)`. */
+type OmitFirstArg<T> = T extends [any, ...infer U] ? U : never
+
+/**
+ * When `Uppy` is constructed without an explicit `Body` generic, `B` defaults
+ * to `Record<string, never>`. Map that default back to `Body` for generic
+ * plugin constructors so callbacks like `XHRUpload`'s `getResponseData` and
+ * exported `Body`-defaulted option types stay compatible with `new Uppy()`.
+ */
+type PluginBody<B extends Body> = 0 extends 1 & B
+  ? B
+  : [B] extends [Record<string, never>]
+    ? Body
+    : B
+
+type IsUnion<T, U = T> = (
+  T extends any
+    ? [U] extends [T]
+      ? false
+      : true
+    : never
+) extends false
+  ? false
+  : true
+
+type UnionToIntersection<U> = (U extends any ? (k: U) => void : never) extends (
+  k: infer I,
+) => void
+  ? I
+  : never
+
+type UnionPluginArgs<T extends abstract new (...args: any) => any> =
+  IsUnion<T> extends true
+    ? UnionToIntersection<
+        OmitFirstArg<ConstructorParameters<T>>
+      > extends infer A extends unknown[]
+      ? A
+      : never
+    : never
+
 const defaultUploadState = {
   totalProgress: 0,
   allowNewUpload: true,
@@ -2040,17 +2080,45 @@ export class Uppy<
   /**
    * Registers a plugin with Core.
    */
+  // Compatibility overload for explicit type arguments (`uppy.use<typeof Tus>(Tus, opts)`).
+  // `NoInfer<T>` with default `never` keeps this overload from matching implicit calls.
+  use<T extends typeof BasePlugin<any, M, B> = never>(
+    Plugin: NoInfer<T>,
+    ...args: OmitFirstArg<ConstructorParameters<T>>
+  ): this
+  // Compatibility overload for unions of plugin constructors (`uppy.use(cond ? Tus : XHRUpload, opts)`).
+  // Requires arguments valid across every candidate constructor; never matches a single plugin.
+  use<T extends typeof BasePlugin<any, M, B>>(
+    Plugin: T,
+    ...args: UnionPluginArgs<T>
+  ): this
+  // Primary overload: binds `Uppy<M, PluginBody<B>>` directly so generic plugin
+  // constructors instantiate with the instance's `M` and `B` (falling back to
+  // `Body` when `B` is defaulted to `Record<string, never>`). Mapping `NoInfer`
+  // per tuple element keeps inference on `Plugin` (preserving excess property
+  // checks) while expanding elements into positional parameters for precise errors.
+  use<TArgs extends unknown[]>(
+    Plugin: new (
+      uppy: Uppy<M, PluginBody<B>>,
+      ...args: TArgs
+    ) => BasePlugin<any, M, PluginBody<B>, any>,
+    ...args: { [K in keyof TArgs]: NoInfer<TArgs[K]> }
+  ): this
+  // Fallback for non-generic plugins typed for exact `Uppy<M, B>` (e.g. `Uppy<Meta, Record<string, never>>`)
+  // or explicit instantiation expressions (`Plugin<M, B>`) inside generic wrappers.
   use<TArgs extends unknown[]>(
     Plugin: new (
       uppy: Uppy<M, B>,
       ...args: TArgs
     ) => BasePlugin<any, M, B, any>,
-    // We want to let the plugin decide whether `opts` is optional or not
-    // so we spread the argument rather than defining `opts:` ourselves.
-    // Mapping `NoInfer` per element keeps inference on `Plugin` (preserving
-    // excess property checks) while letting TypeScript expand tuple elements
-    // into positional parameters for precise property-level errors.
     ...args: { [K in keyof TArgs]: NoInfer<TArgs[K]> }
+  ): this
+  use(
+    Plugin: new (
+      uppy: Uppy<M, any>,
+      ...args: any[]
+    ) => BasePlugin<any, M, any, any>,
+    ...args: unknown[]
   ): this {
     if (typeof Plugin !== 'function') {
       const msg =
