@@ -408,6 +408,41 @@ describe('src/Core', () => {
     expect(Object.keys(core.getState().files).length).toEqual(0)
   })
 
+  it('cancels before the uploader runs when an upload listener calls cancelAll()', async () => {
+    using core = new Core({ allowMultipleUploadBatches: false })
+    const uploader = vi.fn()
+    const onComplete = vi.fn()
+    const onError = vi.fn()
+    core.addUploader(uploader)
+    core.on('complete', onComplete)
+    core.on('error', onError)
+    core.on('upload', () => core.cancelAll())
+    core.addFile(new File(['test'], 'example.txt'))
+
+    const result = await core.upload()
+
+    expect(uploader).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ successful: [], failed: [] })
+    expect(onComplete).toHaveBeenCalledTimes(1)
+    expect(onComplete.mock.calls[0][0]).toBe(result)
+    expect(core.isUploadSessionComplete(result!)).toBe(false)
+    expect(core.getState().allowNewUpload).toBe(true)
+  })
+
+  it('allows another attempt when an upload listener throws', async () => {
+    using core = new Core({ allowMultipleUploadBatches: false })
+    core.addFile(new File(['test'], 'example.txt'))
+    const fail = () => {
+      throw new Error('listener failed')
+    }
+    core.on('upload', fail)
+    await expect(core.upload()).rejects.toThrow('listener failed')
+    core.off('upload', fail)
+
+    expect((await core.upload())?.successful).toHaveLength(1)
+  })
+
   it('should allow remove all uploads when individualCancellation is disabled', async () => {
     using core = new Core()
 
