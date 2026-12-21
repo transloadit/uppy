@@ -1,12 +1,6 @@
 'use client'
 
-import type {
-  Body,
-  Meta,
-  Restrictions,
-  UploadResult,
-  UppyEventMap,
-} from '@uppy/core'
+import type { Meta, Restrictions, UploadResult, UppyEventMap } from '@uppy/core'
 import type { TusBody, TusOptions } from '@uppy/tus'
 import type { ReactNode } from 'react'
 
@@ -39,9 +33,9 @@ export interface TusUploaderProps {
    * exclusively in `onBeforeRequest` instead of duplicating it in `headers`
    * (XHR combines repeated headers).
    */
-  headers?: TusOptions<Meta, Body>['headers'] | undefined
+  headers?: TusOptions<Meta, TusBody>['headers'] | undefined
   /** Hook called before every tus HTTP request (ideal for refreshing auth tokens). */
-  onBeforeRequest?: TusOptions<Meta, Body>['onBeforeRequest'] | undefined
+  onBeforeRequest?: TusOptions<Meta, TusBody>['onBeforeRequest'] | undefined
   /**
    * Maximum chunk size in bytes. Defaults to `@uppy/tus`'s default
    * (`Infinity`). Like `endpoint`, changing it starts a fresh Uppy session,

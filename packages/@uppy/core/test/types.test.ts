@@ -1,3 +1,4 @@
+import type { PluginOpts } from '../lib/BasePlugin.js'
 import type { UIPluginOptions } from '../lib/UIPlugin.js'
 import type { UnknownPlugin } from '../lib/Uppy.js'
 import type {
@@ -5,6 +6,7 @@ import type {
   InternalMetadata,
   LocaleStrings,
   Meta,
+  UppyFile,
 } from '../lib/utils/index.js'
 
 import { expectTypeOf, test } from 'vitest'
@@ -146,4 +148,115 @@ test('Type Registry: works with custom Meta and Body types', () => {
   expectTypeOf(plugin).toEqualTypeOf<
     TestRegistryPlugin<CustomMeta, CustomBody> | undefined
   >()
+})
+
+interface GenericCallbackOpts<M extends Meta, B extends Body>
+  extends PluginOpts {
+  onFile: (file: UppyFile<M, B>) => boolean
+  getKey?: (file: UppyFile<M, B>) => string
+}
+
+class GenericCallbackPlugin<M extends Meta, B extends Body> extends BasePlugin<
+  GenericCallbackOpts<M, B>,
+  M,
+  B
+> {
+  constructor(uppy: Uppy<M, B>, opts: GenericCallbackOpts<M, B>) {
+    super(uppy, opts)
+    this.id = opts.id ?? 'GenericCallbackPlugin'
+    this.type = 'uploader'
+  }
+}
+
+class OptionalGenericOptsPlugin<
+  M extends Meta,
+  B extends Body,
+> extends BasePlugin<Partial<GenericCallbackOpts<M, B>>, M, B> {
+  constructor(uppy: Uppy<M, B>, opts?: Partial<GenericCallbackOpts<M, B>>) {
+    super(uppy, opts)
+    this.id = opts?.id ?? 'OptionalGenericOptsPlugin'
+    this.type = 'uploader'
+  }
+}
+
+class NarrowMetaPlugin<
+  M extends { tenantId: string },
+  B extends Body,
+> extends BasePlugin<PluginOpts & { onMeta?: (meta: M) => string }, M, B> {
+  constructor(
+    uppy: Uppy<M, B>,
+    opts?: PluginOpts & { onMeta?: (meta: M) => string },
+  ) {
+    super(uppy, opts)
+    this.id = opts?.id ?? 'NarrowMetaPlugin'
+    this.type = 'uploader'
+  }
+}
+
+test('use() preserves custom Meta and Body generics in plugin options', () => {
+  type CustomMeta = { uploadIntentId?: string; count: number }
+  type CustomBody = { location: string; etag?: string }
+
+  using uppy = new Uppy<CustomMeta, CustomBody>()
+
+  uppy.use(GenericCallbackPlugin, {
+    onFile(file) {
+      expectTypeOf(file.meta).toEqualTypeOf<InternalMetadata & CustomMeta>()
+      expectTypeOf(file.meta.uploadIntentId).toEqualTypeOf<string | undefined>()
+      expectTypeOf(file.meta.count).toEqualTypeOf<number>()
+      expectTypeOf(file.response?.body).toEqualTypeOf<CustomBody | undefined>()
+      return Boolean(file.meta.uploadIntentId)
+    },
+    getKey(file) {
+      expectTypeOf(file.meta).toEqualTypeOf<InternalMetadata & CustomMeta>()
+      return file.meta.uploadIntentId ?? 'default'
+    },
+  })
+
+  // Optional options plugin preserves generics both with and without options
+  uppy.use(OptionalGenericOptsPlugin)
+  uppy.use(OptionalGenericOptsPlugin, {
+    id: 'OptionalGenericOptsPlugin2',
+    onFile(file) {
+      expectTypeOf(file.meta).toEqualTypeOf<InternalMetadata & CustomMeta>()
+      expectTypeOf(file.response?.body).toEqualTypeOf<CustomBody | undefined>()
+      return true
+    },
+  })
+
+  // Explicit instantiation expression continues to work
+  uppy.use(GenericCallbackPlugin<CustomMeta, CustomBody>, {
+    id: 'ExplicitGenericPlugin',
+    onFile(file) {
+      expectTypeOf(file.meta).toEqualTypeOf<InternalMetadata & CustomMeta>()
+      return true
+    },
+  })
+
+  // Missing required options, extra arguments, and excess properties remain errors
+  // Type-only assertions inside an unexecuted guard so they don't throw at runtime
+  if (false as boolean) {
+    // @ts-expect-error GenericCallbackPlugin requires options
+    uppy.use(GenericCallbackPlugin)
+
+    // @ts-expect-error TestRegistryPlugin takes no options
+    uppy.use(TestRegistryPlugin, {})
+
+    uppy.use(GenericCallbackPlugin, {
+      onFile: () => true,
+      // @ts-expect-error unknown option should fail excess property checking
+      unknownOption: 123,
+    })
+
+    // @ts-expect-error CustomMeta does not satisfy NarrowMetaPlugin's meta constraint
+    uppy.use(NarrowMetaPlugin)
+  }
+
+  using tenantUppy = new Uppy<{ tenantId: string; extra: number }>()
+  tenantUppy.use(NarrowMetaPlugin, {
+    onMeta(meta) {
+      expectTypeOf(meta).toEqualTypeOf<{ tenantId: string; extra: number }>()
+      return meta.tenantId
+    },
+  })
 })

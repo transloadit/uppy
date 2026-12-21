@@ -7,7 +7,14 @@ import type { AwsBody, AwsS3Options } from '../lib/index.js'
 import { network } from 'virtual:msw'
 import Core from '@uppy/core'
 import { HttpResponse, http } from 'msw'
-import { describe, expect, onTestFinished, test, vi } from 'vitest'
+import {
+  describe,
+  expect,
+  expectTypeOf,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest'
 
 import AwsS3 from '../lib/index.js'
 import S3mini from '../lib/s3-client/S3mini.js'
@@ -2435,5 +2442,31 @@ describe('S3mini listParts', () => {
 
     expect(calls).toBe(2)
     expect(parts).toEqual([{ partNumber: 1, etag: '"etag-1"' }])
+  })
+})
+
+describe('AwsS3 types', () => {
+  test('preserves custom Meta and Body generics in uppy.use(AwsS3, opts) callbacks', () => {
+    type MyMeta = {
+      uploadIntentId?: string
+      objectKey?: string
+    }
+
+    using uppy = new Core<MyMeta, AwsBody>()
+    uppy.use(AwsS3, {
+      companionEndpoint: 'https://companion.uppy.io',
+      shouldUseMultipart(file) {
+        expectTypeOf(file.meta.uploadIntentId).toEqualTypeOf<
+          string | undefined
+        >()
+        expectTypeOf(file.meta.objectKey).toEqualTypeOf<string | undefined>()
+        expectTypeOf(file.response?.body).toEqualTypeOf<AwsBody | undefined>()
+        return Boolean(file.meta.uploadIntentId)
+      },
+      generateObjectKey(file) {
+        expectTypeOf(file.meta.objectKey).toEqualTypeOf<string | undefined>()
+        return file.meta.objectKey ?? file.name ?? 'unnamed'
+      },
+    })
   })
 })

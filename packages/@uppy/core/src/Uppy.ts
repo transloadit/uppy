@@ -449,9 +449,6 @@ export interface UppyEventMap<M extends Meta, B extends Body>
   'upload-start': (files: UppyFile<M, B>[]) => void
 }
 
-/** `OmitFirstArg<typeof someArray>` is the type of the returned value of `someArray.slice(1)`. */
-type OmitFirstArg<T> = T extends [any, ...infer U] ? U : never
-
 const defaultUploadState = {
   totalProgress: 0,
   allowNewUpload: true,
@@ -2043,11 +2040,17 @@ export class Uppy<
   /**
    * Registers a plugin with Core.
    */
-  use<T extends typeof BasePlugin<any, M, B>>(
-    Plugin: T,
+  use<TArgs extends unknown[]>(
+    Plugin: new (
+      uppy: Uppy<M, B>,
+      ...args: TArgs
+    ) => BasePlugin<any, M, B, any>,
     // We want to let the plugin decide whether `opts` is optional or not
     // so we spread the argument rather than defining `opts:` ourselves.
-    ...args: OmitFirstArg<ConstructorParameters<T>>
+    // Mapping `NoInfer` per element keeps inference on `Plugin` (preserving
+    // excess property checks) while letting TypeScript expand tuple elements
+    // into positional parameters for precise property-level errors.
+    ...args: { [K in keyof TArgs]: NoInfer<TArgs[K]> }
   ): this {
     if (typeof Plugin !== 'function') {
       const msg =

@@ -66,7 +66,9 @@ function slowDrop(storage: TransloaditStorage<Meta, Record<string, never>>) {
  * The mock serves the `transloadit-storage` provider under its own path, with
  * native folder moves — the only thing that differs from generic S3.
  */
-function setup(options: Partial<TransloaditStorageOptions> = {}) {
+function setup(
+  options: Partial<TransloaditStorageOptions<Meta, Record<string, never>>> = {},
+) {
   const companion = createMockS3Companion({ token: TOKEN })
   network.use(...toMswHandlers(companion, COMPANION, { http }))
   const target = document.createElement('div')
