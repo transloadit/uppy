@@ -684,6 +684,32 @@ export class Uppy<
   }
 
   /**
+   * Like `#addStateUpdater()`, for events whose first argument is a single file. The updater only runs if that file is
+   * still in state, and it receives the latest version of it (see `emit()`), so it doesn't need to check or re-fetch it.
+   */
+  #addFileStateUpdater<K extends keyof UppyEventMap<M, B>>(
+    event: K,
+    updater: (
+      file: UppyFile<M, B>,
+      ...rest: OmitFirstArg<Parameters<UppyEventMap<M, B>[K]>>
+    ) => void,
+  ): void {
+    const updateIfInState = (
+      file: UppyFile<M, B> | undefined,
+      ...rest: OmitFirstArg<Parameters<UppyEventMap<M, B>[K]>>
+    ) => {
+      if (file == null || this.getState().files[file.id] == null) {
+        this.log(
+          `Not updating state on '${String(event)}' for a file that has been removed: ${file?.id}`,
+        )
+        return
+      }
+      updater(file, ...rest)
+    }
+    this.#addStateUpdater(event, updateIfInState as UppyEventMap<M, B>[K])
+  }
+
+  /**
    * Register core's own state update for an event. Unlike a listener added with `on()`, it runs inside `emit()`
    * *before* any listener, so that listeners see the updated state and receive the updated file objects.
    * (When these were regular listeners, every other listener received a file object that core had just made stale.)
@@ -1689,18 +1715,10 @@ export class Uppy<
   }
 
   #handleUploadProgress = (
-    file: UppyFile<M, B> | undefined,
+    file: UppyFile<M, B>,
     progress: FileProgressStarted,
   ) => {
-    const fileInState = file ? this.getFile(file.id) : undefined
-    if (file == null || !fileInState) {
-      this.log(
-        `Not setting progress for a file that has been removed: ${file?.id}`,
-      )
-      return
-    }
-
-    if (fileInState.progress.percentage === 100) {
+    if (file.progress.percentage === 100) {
       this.log(
         `Not setting progress for a file that has been already uploaded: ${file.id}`,
       )
@@ -1718,10 +1736,10 @@ export class Uppy<
           : undefined,
     }
 
-    if (fileInState.progress.uploadStarted != null) {
+    if (file.progress.uploadStarted != null) {
       this.setFileState(file.id, {
         progress: {
-          ...fileInState.progress,
+          ...file.progress,
           ...newProgress,
           bytesUploaded: progress.bytesUploaded,
         },
@@ -1729,7 +1747,7 @@ export class Uppy<
     } else {
       this.setFileState(file.id, {
         progress: {
-          ...fileInState.progress,
+          ...file.progress,
           ...newProgress,
         },
       })
@@ -1923,17 +1941,10 @@ export class Uppy<
 
     this.#addStateUpdater('upload-start', onUploadStarted)
 
-    this.#addStateUpdater('upload-progress', this.#handleUploadProgress)
+    this.#addFileStateUpdater('upload-progress', this.#handleUploadProgress)
 
-    this.#addStateUpdater('upload-success', (file, uploadResp) => {
-      if (file == null || !this.getFile(file.id)) {
-        this.log(
-          `Not setting progress for a file that has been removed: ${file?.id}`,
-        )
-        return
-      }
-
-      const currentProgress = this.getFile(file.id).progress
+    this.#addFileStateUpdater('upload-success', (file, uploadResp) => {
+      const currentProgress = file.progress
       const needsPostProcessing = this.#postProcessors.size > 0
 
       this.setFileState(file.id, {
@@ -1965,59 +1976,24 @@ export class Uppy<
       this.#updateTotalProgressThrottled()
     })
 
-    this.#addStateUpdater('preprocess-progress', (file, progress) => {
-      if (file == null || !this.getFile(file.id)) {
-        this.log(
-          `Not setting progress for a file that has been removed: ${file?.id}`,
-        )
-        return
-      }
+    this.#addFileStateUpdater('preprocess-progress', (file, progress) => {
       this.setFileState(file.id, {
-        progress: { ...this.getFile(file.id).progress, preprocess: progress },
+        progress: { ...file.progress, preprocess: progress },
       })
     })
 
-    this.#addStateUpdater('preprocess-complete', (file) => {
-      if (file == null || !this.getFile(file.id)) {
-        this.log(
-          `Not setting progress for a file that has been removed: ${file?.id}`,
-        )
-        return
-      }
-      const files = { ...this.getState().files }
-      files[file.id] = {
-        ...files[file.id],
-        progress: { ...files[file.id].progress },
-      }
-      delete files[file.id].progress.preprocess
-
-      this.setState({ files })
+    this.#addFileStateUpdater('preprocess-complete', (file) => {
+      const { preprocess: _deleted, ...progress } = file.progress
+      this.setFileState(file.id, { progress })
     })
 
-    this.#addStateUpdater('postprocess-progress', (file, progress) => {
-      if (file == null || !this.getFile(file.id)) {
-        this.log(
-          `Not setting progress for a file that has been removed: ${file?.id}`,
-        )
-        return
-      }
+    this.#addFileStateUpdater('postprocess-progress', (file, progress) => {
       this.setFileState(file.id, {
-        progress: {
-          ...this.getState().files[file.id].progress,
-          postprocess: progress,
-        },
+        progress: { ...file.progress, postprocess: progress },
       })
     })
 
-    this.#addStateUpdater('postprocess-complete', (fileIn) => {
-      const file = fileIn && this.getFile(fileIn.id)
-      if (file == null) {
-        this.log(
-          `Not setting progress for a file that has been removed: ${fileIn?.id}`,
-        )
-        return
-      }
-
+    this.#addFileStateUpdater('postprocess-complete', (file) => {
       const { postprocess: _deleted, ...newProgress } = file.progress
 
       this.patchFilesState({
