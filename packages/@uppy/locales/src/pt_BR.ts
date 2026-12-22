@@ -118,6 +118,10 @@ pt_BR.strings = {
   failedToAddFiles: 'Falha ao adicionar arquivos',
   failedToFetch: 'Falha ao buscar esta URL. Verifique se ela está correta.',
   failedToUpload: 'Falha ao enviar %{file}',
+  filesAlreadyExist: {
+    '0': '%{smart_count} arquivo não foi adicionado porque já existe',
+    '1': '%{smart_count} arquivos não foram adicionados porque já existem',
+  },
   filesUploadedOfTotal: {
     '0': '%{complete} de %{smart_count} arquivo enviado',
     '1': '%{complete} de %{smart_count} arquivos enviados',
@@ -184,6 +188,8 @@ pt_BR.strings = {
     'Movendo item %{item} de %{items}: %{done} de %{total} arquivos…',
   movingItems: 'Movendo %{done} de %{total} itens…',
   myDevice: 'Meu dispositivo',
+  networkError:
+    'Parece ser um erro de rede: o endpoint pode estar bloqueado por um provedor de internet ou por um firewall.',
   newFolder: 'Nova pasta…',
   newFolderPrompt: 'Nome da nova pasta:',
   newFolderTitle: 'Nova pasta',
@@ -287,6 +293,7 @@ pt_BR.strings = {
     '1': 'Selecionar %{smart_count}',
   },
   sessionRestored: 'Sessão restaurada',
+  sharedWithMe: 'Compartilhados comigo',
   showErrorDetails: 'Mostrar detalhes do erro',
   signInWithGoogle: 'Entrar com Google',
   smartCdnUrlPrompt: 'URL do Smart CDN:',
@@ -332,6 +339,8 @@ pt_BR.strings = {
   },
   webdavCannotConnect: 'Não foi possível conectar ao servidor',
   webdavInvalidUrl: 'Digite uma URL WebDAV válida',
+  webdavLoginFailed:
+    'O servidor WebDAV recusou o login. Verifique a URL e a senha',
   xFilesSelected: {
     '0': '%{smart_count} arquivo selecionado',
     '1': '%{smart_count} arquivos selecionados',
