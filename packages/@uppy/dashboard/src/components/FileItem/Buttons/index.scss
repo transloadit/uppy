@@ -51,6 +51,7 @@
     position: absolute;
     inset-inline-end: 8px;
     top: 8px;
+    z-index: $zIndex-3;
   }
 
   [data-uppy-theme='dark'] & {

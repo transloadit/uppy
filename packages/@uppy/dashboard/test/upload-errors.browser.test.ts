@@ -77,6 +77,20 @@ test('heading shows "Error" when the only upload fails', async () => {
   await expect.poll(title).toBe('Error')
 })
 
+test('Remove works after a single upload fails on mobile', async ({
+  onTestFinished,
+}) => {
+  const { innerWidth, innerHeight } = window
+  onTestFinished(() => page.viewport(innerWidth, innerHeight))
+  await page.viewport(390, 680)
+  const instance = setup({ outcomes: { 'a.txt': 'fail' } })
+  await instance.upload()
+  await expect.poll(title).toBe('Error')
+
+  await page.getByRole('button', { name: 'Remove file a.txt' }).click()
+  expect(instance.getFiles()).toHaveLength(0)
+})
+
 test('heading shows "Error" when all uploads fail', async () => {
   setup({ outcomes: { 'a.txt': 'fail', 'b.txt': 'fail' } }).upload()
   await expect.poll(title).toBe('Error')
