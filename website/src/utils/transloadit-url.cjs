@@ -18,20 +18,20 @@ function isAsset(url) {
   )
 }
 
-module.exports = function transloaditUrl(href, section, placement) {
+function parseTransloaditUrl(href) {
   if (
     typeof href !== 'string' ||
     !/^https?:\/\/[^/]/i.test(href) ||
     /[\s\\]/.test(href)
   ) {
-    return href
+    return null
   }
 
   let url
   try {
     url = new URL(href)
   } catch {
-    return href
+    return null
   }
 
   if (
@@ -39,7 +39,17 @@ module.exports = function transloaditUrl(href, section, placement) {
     url.port ||
     url.username ||
     url.password ||
-    isAsset(url) ||
+    isAsset(url)
+  ) {
+    return null
+  }
+  return url
+}
+
+function transloaditUrl(href, section, placement) {
+  const url = parseTransloaditUrl(href)
+  if (
+    !url ||
     Array.from(url.searchParams.keys()).some((key) => /^utm_/i.test(key))
   ) {
     return href
@@ -68,4 +78,6 @@ module.exports = function transloaditUrl(href, section, placement) {
   return url.href
 }
 
+transloaditUrl.parse = parseTransloaditUrl
+module.exports = transloaditUrl
 module.exports.isAsset = isAsset

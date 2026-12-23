@@ -53,7 +53,10 @@ const config = {
   organizationName: 'transloadit', // Usually your GitHub org/user name.
   projectName: 'uppy.io', // Usually your repo name.
   trailingSlash: true,
-  clientModules: [require.resolve('./src/client/open-details-on-hash.ts')],
+  clientModules: [
+    require.resolve('./src/client/open-details-on-hash.ts'),
+    require.resolve('./src/client/plausible-goals.ts'),
+  ],
   markdown: {
     format: 'detect',
     hooks: {
@@ -160,6 +163,7 @@ const config = {
   plugins: [
     require.resolve('./src/plugins/agent-readiness.js'),
     require.resolve('./src/plugins/example-sources.js'),
+    require.resolve('./src/plugins/examples-redirect.js'),
     [
       '@docusaurus/plugin-client-redirects',
       {

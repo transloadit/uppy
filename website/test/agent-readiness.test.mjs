@@ -137,6 +137,33 @@ describe('build output', {
       .readdirSync(path.join(buildDir, 'docs'), { recursive: true })
       .filter((f) => typeof f === 'string' && f.endsWith('.md'))
 
+  test('the Dashboard redirect keeps the current origin and query before the fragment', () => {
+    const redirect = read('examples/dashboard/index.html')
+    assert.ok(redirect.includes('<meta name="robots" content="noindex">'))
+    assert.ok(
+      redirect.includes(
+        '<meta http-equiv="refresh" content="0; url=/examples/#dashboard">',
+      ),
+    )
+    assert.ok(
+      redirect.includes(
+        '<link rel="canonical" href="https://uppy.io/examples/">',
+      ),
+    )
+    assert.ok(
+      redirect.includes(
+        "window.location.replace('/examples/' + window.location.search + '#dashboard')",
+      ),
+    )
+    assert.ok(redirect.includes('<a href="/examples/#dashboard">'))
+    assert.match(read('examples/index.html'), /id="dashboard"/)
+    assert.ok(
+      read('sitemap.xml').includes('<loc>https://uppy.io/examples/</loc>'),
+    )
+    assert.doesNotMatch(read('sitemap.xml'), /\/examples\/dashboard/)
+    assert.doesNotMatch(read('llms.txt'), /\/examples\/dashboard/)
+  })
+
   test('robots.txt points at the sitemap', () => {
     assert.match(
       read('robots.txt'),
@@ -536,6 +563,63 @@ describe('build output', {
 // so the negotiation and error paths are covered without a network or a
 // Cloudflare runtime.
 describe('worker request handling', () => {
+  test('Dashboard redirects preserve the query and never fetch the origin', async (t) => {
+    const fetch = t.mock.method(globalThis, 'fetch', () =>
+      assert.fail('Unexpected origin request'),
+    )
+    for (const method of ['GET', 'HEAD']) {
+      for (const accept of ['text/html', 'text/markdown', 'application/json']) {
+        for (const slash of ['', '/']) {
+          for (const query of ['', '?source=docs&tag=a%20b&tag=c']) {
+            const request = new Request(
+              `https://uppy.io/examples/dashboard${slash}${query}`,
+              {
+                method,
+                headers: { accept },
+              },
+            )
+            const response = await worker.fetch(request)
+            assert.equal(response.status, 301)
+            assert.equal(
+              response.headers.get('location'),
+              `https://uppy.io/examples/${query}#dashboard`,
+            )
+            assert.equal(response.body, null)
+          }
+        }
+      }
+    }
+    assert.equal(fetch.mock.callCount(), 0)
+  })
+
+  test('POST to the legacy Dashboard URL negotiates errors without redirecting', async (t) => {
+    const response = new Response('Method not allowed', {
+      status: 405,
+      headers: { allow: 'GET, HEAD', 'content-type': 'text/html' },
+    })
+    const fetch = t.mock.method(globalThis, 'fetch', () => response)
+    const post = (accept) =>
+      new Request('https://uppy.io/examples/dashboard', {
+        method: 'POST',
+        headers: { accept },
+        body: 'test',
+      })
+    const htmlRequest = post('text/html')
+    const jsonRequest = post('application/json')
+    assert.equal(await worker.fetch(htmlRequest), response)
+    const json = await worker.fetch(jsonRequest)
+    assert.equal(json.status, 405)
+    assert.equal(json.headers.get('allow'), 'GET, HEAD')
+    assert.match(json.headers.get('content-type'), /application\/json/)
+    const { error } = await json.json()
+    assert.equal(error.status, 405)
+    assert.equal(error.code, 'http_error')
+    assert.deepEqual(
+      fetch.mock.calls.map((call) => call.arguments),
+      [[htmlRequest], [jsonRequest]],
+    )
+  })
+
   const origin = (url, init) => {
     const { pathname } = new URL(url)
     if (pathname === '/docs/quick-start.md') {

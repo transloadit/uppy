@@ -1,19 +1,24 @@
 import type { ReactNode } from 'react'
 
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard'
+import { trackPlausibleEvent } from '../../utils/plausible'
 import CopyStateIcon from '../CopyStateIcon'
 import styles from './styles.module.css'
 
 type Props = {
   command: string
   className?: string
+  trackingProps?: { target?: string; packageManager?: string }
 }
 
 export default function InstallCommand({
   command,
   className,
+  trackingProps,
 }: Props): ReactNode {
-  const { copied, copy } = useCopyToClipboard(command)
+  const { copied, copy } = useCopyToClipboard(command, () =>
+    trackPlausibleEvent('Install Copy', { type: 'command', ...trackingProps }),
+  )
 
   return (
     <div className={[styles.wrapper, className].filter(Boolean).join(' ')}>

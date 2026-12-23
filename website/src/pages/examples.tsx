@@ -32,6 +32,7 @@ import {
 import HeadlessExampleTabs from '../components/HeadlessExampleTabs'
 import examples from '../examples.json'
 import locales from '../locales.js'
+import { trackDemoInstance } from '../utils/plausible'
 import styles from './examples.module.css'
 
 const restrictions = {
@@ -282,6 +283,7 @@ const Uppy = ({ state, locale }: UppyProps) => {
   const [uppy, setUppy] = useState(() => createUppy())
 
   useEffect(() => setUppy(createUppy()), [createUppy])
+  useEffect(() => trackDemoInstance(uppy, 'examples'), [uppy])
 
   return (
     <div className={styles['uppy-wrapper']}>
