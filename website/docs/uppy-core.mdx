@@ -61,8 +61,91 @@ yarn add @uppy/core
 
 ## Use
 
-`@uppy/core` has four exports: `Uppy`, `UIPlugin`, `BasePlugin`, and
-`debugLogger`. The default export is the `Uppy` class.
+`@uppy/core` exports `Uppy` (default and named export), `UIPlugin`,
+`BasePlugin`, `debugLogger`, `EventManager`, `RestrictionError`, and
+`UserFacingApiError`, plus utility helpers under `@uppy/core/utils`.
+
+### Core-only workflow (without a UI plugin)
+
+You do not need `@uppy/dashboard` to use Uppy. Install `@uppy/core` alongside an
+uploader plugin (such as [`@uppy/xhr-upload`](/docs/xhr-upload),
+[`@uppy/aws-s3`](/docs/aws-s3), or [`@uppy/tus`](/docs/tus)), wire your own
+`<input id="file-input" type="file" multiple />`, and control uploads with
+Core’s methods and events:
+
+```js
+import Uppy from '@uppy/core'
+import XHRUpload from '@uppy/xhr-upload'
+
+const uppy = new Uppy({
+  restrictions: {
+    maxFileSize: 10 * 1024 * 1024, // 10 MiB
+    allowedFileTypes: ['image/jpeg', 'image/png', 'image/webp'],
+  },
+}).use(XHRUpload, {
+  endpoint: '/api/upload',
+})
+
+// Optional preprocessing step before files reach the uploader.
+uppy.addPreProcessor(async (fileIDs) => {
+  for (const id of fileIDs) {
+    const file = uppy.getFile(id)
+    if (!file) continue
+    uppy.setFileMeta(id, { preparedAt: new Date().toISOString() })
+    uppy.log(`Prepared ${file.name}`)
+  }
+})
+
+uppy.on('restriction-failed', (file, error) => {
+  console.warn('Rejected:', file?.name ?? 'batch', error.message)
+})
+
+uppy.on('upload-success', (file, response) => {
+  // XHRUpload expects a JSON response by default and sets response.uploadURL
+  // when the JSON body includes a string `url` field.
+  console.log('Uploaded:', file?.name, response.uploadURL)
+})
+
+uppy.on('upload-error', (file, error) => {
+  console.error('Upload failed:', file?.name, error.message)
+})
+
+const input = document.querySelector('#file-input')
+input?.addEventListener('change', async (event) => {
+  const files = Array.from(event.target.files ?? [])
+  if (files.length === 0) return
+
+  uppy.addFiles(
+    files.map((data) => ({
+      name: data.name,
+      type: data.type,
+      data,
+    })),
+  )
+
+  // Only start an upload if at least one file passed restrictions.
+  const hasPendingFiles = uppy
+    .getFiles()
+    .some((f) => !f.progress.uploadComplete && !f.error)
+  if (!hasPendingFiles) return
+
+  try {
+    await uppy.upload()
+  } catch (err) {
+    console.error('Upload aborted or rejected:', err)
+  }
+})
+
+// Retry a failed file from a user action (avoid retrying unconditionally inside
+// `upload-error`, which can loop forever on persistent errors):
+// await uppy.retryUpload(fileId)
+
+// Cancel all active uploads and clear the queue:
+// uppy.cancelAll()
+
+// Tear down when unmounting or leaving the view:
+// uppy.destroy()
+```
 
 ### Working with Uppy files
 
@@ -132,6 +215,14 @@ metadata will be stored on all file objects, but plugins may add more metadata.
 MIME type of the file. This may actually be guessed if a file type was not
 provided by the user’s browser, so this is a best-effort value and not
 guaranteed to be correct.
+
+When a file is added, Uppy resolves `file.type` via `getFileType` in this order:
+
+1. Use the file’s declared `type` (from the browser’s `File.type` or the object
+   passed to `addFile` / `addFiles`) if non-empty.
+2. Otherwise, look up the lowercase filename extension in Uppy’s built-in MIME
+   type table.
+3. If neither matches, fall back to `'application/octet-stream'`.
 
 #### `file.data`
 
@@ -346,7 +437,7 @@ Two methods also exist for updating `metadata`: [`setMeta`](#setmetadata) and
 :::info
 
 Metadata can also be added from a `<form>` element on your page, through the
-[Form](#) plugin or through the UI if you are using Dashboard with the
+[Form](/docs/form) plugin or through the UI if you are using Dashboard with the
 [`metaFields`](/docs/dashboard#metafields) option.
 
 :::
@@ -398,6 +489,7 @@ plugin and backend how it is handled.
 const uppy = new Uppy({
   // ...
   onBeforeFileAdded: () => true,
+})
 ```
 
 Keep only files under a condition:
@@ -411,6 +503,7 @@ const uppy = new Uppy({
     }
     return false
   },
+})
 ```
 
 Change all file names:
@@ -425,6 +518,7 @@ const uppy = new Uppy({
     }
     return modifiedFile
   },
+})
 ```
 
 Abort a file:
@@ -433,13 +527,14 @@ Abort a file:
 const uppy = new Uppy({
   // ...
   onBeforeFileAdded: (currentFile, files) => {
-    if (!currentFile.type) {
+    if (currentFile.type === 'application/octet-stream') {
       // log to console
-      uppy.log(`Skipping file because it has no type`)
+      uppy.log('Skipping file with unknown MIME type')
       // show error message to the user
-      uppy.info(`Skipping file because it has no type`, 'error', 500)
+      uppy.info('Skipping file with unknown MIME type', 'error', 500)
       return false
     }
+    return true
   },
 })
 ```
@@ -645,9 +740,11 @@ Get the Uppy instance ID, see the [`id`](#id) option.
 Add a new file to Uppy’s internal state. `addFile` will return the generated id
 for the file that was added.
 
-`addFile` gives an error if the file cannot be added, either because
-`onBeforeFileAdded(file)` gave an error, or because `uppy.opts.restrictions`
-checks failed. It throws on the first error, including restriction errors.
+`addFile` throws on the first error, including `RestrictionError` when
+`onBeforeFileAdded(file)` returns `false` or `uppy.opts.restrictions` checks
+fail. When `onBeforeFileAdded` returns `false`, Uppy emits `restriction-failed`
+and throws a `RestrictionError` without showing a default UI info message
+(`isUserFacing: false`).
 
 Every `addFile` call emits both `file-added` and `files-added`, with
 `files-added` carrying a single-element array. When adding more than one file at
@@ -753,9 +850,15 @@ the main reason to use this method for batch adds:
 - Emits `file-added` once per accepted file.
 - Emits `files-added` **once** for the whole batch, with the array of accepted
   files.
-- Restriction failures (file too big, wrong type, too many files, etc.) emit
-  `restriction-failed` for each failing file and surface an info message: **they
-  do not throw**, and valid files in the same batch are still added.
+- Per-file restriction failures (file too big, wrong type, duplicate file, or
+  `onBeforeFileAdded` returning `false`) emit `restriction-failed` for each
+  failing file: **they do not throw**, and valid files in the same batch are
+  still added. User-facing restriction failures also surface an info message
+  (returning `false` from `onBeforeFileAdded` sets `isUserFacing: false`, so it
+  does not show a default info message).
+- Aggregate restriction failures (`maxNumberOfFiles` or `maxTotalFileSize`)
+  emit `restriction-failed` (with `file` as `undefined`) and reject the **entire
+  incoming batch** without throwing (emitting `files-added` with `[]`).
 - Any non-restriction error (for example, an exception thrown from
   `onBeforeFileAdded`) is aggregated into an `AggregateError` (available on the
   thrown error’s `.errors` property) and thrown **before state is updated**.
@@ -763,28 +866,58 @@ the main reason to use this method for batch adds:
   not emitted.
 
 Prefer `addFiles` over calling `addFile` in a loop when adding multiple files:
-batch listeners on `files-added` fire exactly once, and restriction failures on
-individual files do not abort the batch. Note that non-restriction errors still
-abort the batch before any files are added, so if you need partial-success
-semantics for arbitrary failures you’ll need to call `addFile` per file with
-your own error handling.
+batch listeners on `files-added` fire exactly once, and per-file restriction
+failures do not abort the batch. Note that aggregate restrictions and
+non-restriction exceptions still reject the whole incoming batch, so if you need
+partial-success semantics for arbitrary failures you’ll need to call `addFile`
+per file with your own error handling.
 
 #### `removeFile(fileID)`
 
-Remove a file from Uppy. Removing a file that is already being uploaded cancels
-that upload.
+Remove a single file from Uppy (shorthand for `removeFiles([fileID])`, returns
+`void`). Removing a file updates state, removes it from `currentUploads`, and
+emits [`file-removed`](#file-removed). Most uploaders listen to `file-removed`
+to abort that individual request, but actual network cancellation depends on the
+uploader — for example, `XHRUpload` with `bundle: true` listens only to
+`cancel-all`, so use [`cancelAll()`](#cancelall) to abort a bundled upload.
+
+If the installed uploader sets `capabilities.individualCancellation` to `false`
+and other files remain in the active upload, `removeFile` throws an error. When
+the last remaining file is removed, Uppy resets `allowNewUpload`, `error`, and
+`recoveredState`. Missing file IDs are ignored.
 
 ```js
 uppy.removeFile('uppyteamkongjpg1501851828779')
 ```
 
+#### `removeFiles(fileIDs)`
+
+Remove multiple files (returns `void`), committing the file and `currentUploads`
+updates together (followed by a throttled total-progress recalculation) and
+emitting [`file-removed`](#file-removed) for each removed file. Missing IDs are
+ignored and duplicate IDs are deduplicated.
+
+Like [`removeFile()`](#removefilefileid), `removeFiles()` throws if
+`capabilities.individualCancellation` is `false` and a removal would leave other
+files in an active upload, and it does not emit `cancel-all` (so use
+[`cancelAll()`](#cancelall) to abort bundled uploads or cancel the entire queue).
+
+```js
+uppy.removeFiles(['file-id-1', 'file-id-2'])
+```
+
 #### `clear()`
 
-Clear the state. Can be useful for manually resetting Uppy after a successful
-upload. Note that this method might throw an error if you try to call it while
-an upload is ongoing.
+Reset `files`, `currentUploads`, progress, `error`, `allowNewUpload`, and
+`recoveredState` to their initial values **without** emitting `file-removed` or
+`cancel-all`.
 
-Upload plugins may choose to throw an error if called during an upload.
+Because `clear()` emits neither event, **it does not cancel or abort in-flight
+network requests** (and removing active files from state prevents a later
+`cancelAll()` or `destroy()` from aborting per-file listeners). Use `clear()`
+only to reset state after uploads have finished; use [`cancelAll()`](#cancelall)
+whenever uploads may still be running. Throws if an upload is active and the
+installed uploader sets `capabilities.individualCancellation` to `false`.
 
 #### `getFile(fileID)`
 
@@ -804,10 +937,19 @@ const files = uppy.getFiles()
 
 #### `upload()`
 
-Start uploading added files.
+Start uploading added files. If any eligible failed files exist (excluding files
+blocked by `missingRequiredMetaFields`), `upload()` retries them first:
 
-Returns a Promise `result` that resolves with an object containing two arrays of
-uploaded files:
+- If only retryable failed files exist (no newly added files), `upload()`
+  returns their retry result without re-running `onBeforeUpload` or batch
+  validation.
+- If both retryable failed files and newly added files exist, `upload()` awaits
+  the retry pass first, then validates (`onBeforeUpload`, `minNumberOfFiles`,
+  required metadata) and uploads the new files, returning only the new batch’s
+  `UploadResult`.
+
+Returns a `Promise<UploadResult | undefined>` that resolves with an object
+containing optional arrays of uploaded files:
 
 - `result.successful` - Files that were uploaded successfully.
 - `result.failed` - Files that did not upload successfully. These files will
@@ -815,11 +957,14 @@ uploaded files:
 
 ```js
 uppy.upload().then((result) => {
-  console.info('Successful uploads:', result.successful)
+  if (!result) return
 
-  if (result.failed.length > 0) {
+  console.info('Successful uploads:', result.successful ?? [])
+
+  const failed = result.failed ?? []
+  if (failed.length > 0) {
     console.error('Errors:')
-    result.failed.forEach((file) => {
+    failed.forEach((file) => {
       console.error(file.error)
     })
   }
@@ -828,32 +973,55 @@ uppy.upload().then((result) => {
 
 #### `pauseResume(fileID)`
 
-Toggle pause/resume on an upload. Will only work if resumable upload plugin,
-such as [Tus](/docs/tus/), is used.
+Toggle pause/resume on a file, emit `upload-pause`, and return the new
+`isPaused` boolean (or `undefined` if `capabilities.resumableUploads` is `false`
+or the file has already completed; throws if `fileID` does not exist).
+
+Supported by [Tus](/docs/tus/) and local [AWS S3](/docs/aws-s3/) uploads
+(AWS S3 disables `resumableUploads` while a batch includes Companion remote
+files; multipart S3 resumes from uploaded parts, while single-part S3 aborts on
+pause and restarts from byte `0` on resume).
 
 #### `pauseAll()`
 
-Pause all uploads. Will only work if a resumable upload plugin, such as
-[Tus](/docs/tus/), is used.
+Mark all started, incomplete files as paused and emit `pause-all` (returns
+`void`). Actual pausing of network transfers requires an uploader that listens
+to `pause-all` (such as [Tus](/docs/tus/) or local [AWS S3](/docs/aws-s3/)).
 
 #### `resumeAll()`
 
-Resume all uploads. Will only work if resumable upload plugin, such as
-[Tus](/docs/tus/), is used.
+Clear `error` and set `isPaused: false` on all started, incomplete files and
+emit `resume-all` (returns `void`). Resuming transfers requires an uploader that
+supports pausing and resuming.
 
 #### `retryUpload(fileID)`
 
-Retry an upload (after an error, for example).
+Clear the error on a single failed file, emit `upload-retry`, and start a new
+upload for that file (even when `allowMultipleUploadBatches` is `false`). Throws
+if `fileID` does not exist. Returns `Promise<UploadResult | undefined>`.
+
+```js
+const result = await uppy.retryUpload(file.id)
+```
 
 #### `retryAll()`
 
-Retry all uploads (after an error, for example).
+Clear errors on all eligible failed files (excluding files with
+`missingRequiredMetaFields`), emit `retry-all`, and retry them together (even
+when `allowMultipleUploadBatches` is `false`). Returns
+`Promise<UploadResult | undefined>` (or an empty result when no files are
+eligible).
 
 #### `cancelAll()`
 
-Cancel all uploads, reset progress and remove all files. If you are using the
-Transloadit plugin, this will also cancel all running assemblies, even after an
-upload has finished.
+Synchronously emit `cancel-all`, remove all files via
+[`removeFiles()`](#removefilesfileids) (requesting abort on all in-progress
+uploads), and reset upload state (`currentUploads`, `totalProgress`, `error`,
+`allowNewUpload`, `recoveredState`). If you are using the Transloadit plugin,
+this also cancels running assemblies — even after an upload has finished.
+`cancelAll()` returns `void` and does not await asynchronous server-side abort
+requests. Unlike [`removeFile()`](#removefilefileid), `cancelAll()` clears and
+cancels the entire queue rather than individual files.
 
 #### `setState(patch)`
 
@@ -959,10 +1127,31 @@ uppy.getPlugin('Dashboard').setOptions({
 
 #### `destroy()`
 
-Uninstall all plugins and close down this Uppy instance. Also runs
-`uppy.cancelAll()` before uninstalling. Note that this method should not
-normally be used. If you only want reset the Uppy instance so that you can start
-a new upload, you probably want to use `clear()` method instead.
+Permanently tear down an Uppy instance when unmounting a component or leaving a
+view. `destroy()` runs synchronously (`void`) and performs cleanup in this exact
+order:
+
+1. Calls [`cancelAll()`](#cancelall), emitting `cancel-all` and removing all
+   files so active uploader plugins abort in-flight network requests.
+2. Unsubscribes Uppy’s internal store listener.
+3. Iterates over all installed plugins and removes each via
+   [`removePlugin()`](#removeplugininstance) (running each plugin’s
+   `uninstall()` hook and unmounting UI plugins from the DOM).
+4. Removes Uppy’s `window` `online` and `offline` event listeners and clears its
+   online-status timer.
+
+Because `destroy()` is synchronous, it triggers client-side aborts immediately
+but does **not** await asynchronous server-side cleanup (such as S3
+`abortMultipartUpload`, Tus `DELETE` termination, or Transloadit assembly
+cancellation). An in-flight `upload()` promise may also settle afterwards and
+emit `complete` with empty arrays if custom listeners remain attached.
+
+`Uppy` also implements `[Symbol.dispose]` as an alias for `destroy()`. Custom
+listeners registered on the instance with `uppy.on()` are not individually
+unsubscribed, since the instance itself is meant to be discarded after
+`destroy()`. To keep using the same instance instead of tearing it down, call
+[`cancelAll()`](#cancelall) to stop active uploads and clear the queue, or
+[`clear()`](#clear) to reset state after uploads have already finished.
 
 #### `logout()`
 
@@ -1154,11 +1343,20 @@ When `mode` is `'determinate'`, also add the `value` property:
 
 #### `progress`
 
-Fired each time the total upload progress is updated:
+Fired when Uppy’s instance-wide total upload progress is recalculated across all
+files currently in state (including previously completed files that have not
+been cleared). Unlike [`upload-progress`](#upload-progress), total progress
+updates are **throttled to 500 ms** (`leading: true, trailing: true`) to keep UI
+re-renders and focus handling responsive during large uploads.
+
+`progress` is emitted right before `state.totalProgress` is updated, so read the
+`progress` argument inside your handler rather than
+`uppy.getState().totalProgress`.
 
 **Parameters**
 
-- `progress` - An integer (0-100) representing the total upload progress.
+- `progress` - An integer (`0`–`100`) representing the instance-wide total
+  upload progress.
 
 **Example**
 
@@ -1171,21 +1369,38 @@ uppy.on('progress', (progress) => {
 
 #### `upload-progress`
 
-Fired each time an individual file upload progress is available:
+Fired whenever an uploader reports progress for an individual file (not
+throttled by Core). Core updates that file’s stored `progress` object
+immediately and schedules a throttled [`progress`](#progress) update for the
+instance-wide total.
 
 **Parameters**
 
-- `file` - The [Uppy file](#working-with-uppy-files) that has progressed.
+- `file` - The [Uppy file](#working-with-uppy-files) that has progressed
+  (`UppyFile<M, B> | undefined`). Note that `file` may still carry the previous
+  `file.progress` snapshot; use `progress` below or
+  `uppy.getFile(file.id)?.progress` for the latest values.
 - `progress` - An object containing `uploadStarted`, `bytesUploaded`, and
   `bytesTotal` (`null` or `0` if the size is unknown; uploads through Companion
-  report `0`). This is not the full `file.progress` object; fields such as
-  `percentage` and `uploadComplete` are not included by the uploaders. Use
-  `uppy.getFile(file.id).progress` to read the stored progress for the file.
+  report `0` when size is unknown). This is not the full `file.progress` object;
+  fields such as `percentage` and `uploadComplete` are added by Core on the
+  stored file.
+
+To compute per-file upload speed and ETA, `@uppy/core/utils` exports
+`getSpeed(progress)` (returns bytes/second based on
+`bytesUploaded / ((Date.now() - uploadStarted) / 1000)`, `0` before bytes are
+uploaded, or `Infinity` if 0 ms have elapsed) and `getETA(progress)` (returns
+estimated seconds remaining rounded to `0.1` s, or `0` when `bytesUploaded` is
+`0` or `bytesTotal` is `null`). Pass the `progress` argument (not the stale
+`file.progress`), and only compute an ETA when `progress.bytesTotal` is known
+and positive — if `bytesTotal` is `0` while `bytesUploaded > 0`, `getETA`
+returns a negative number.
 
 **Example**
 
 ```js
 uppy.on('upload-progress', (file, progress) => {
+  if (!file) return
   // file: { id, name, type, ... }
   // progress: { uploadStarted, bytesUploaded, bytesTotal }
   console.log(file.id, progress.bytesUploaded, progress.bytesTotal)
@@ -1415,8 +1630,8 @@ Fired when “info” message should be hidden in the UI. See
 
 #### `cancel-all`
 
-Fired when `cancelAll()` is called, all uploads are canceled, files removed and
-progress is reset.
+Fired at the start of [`cancelAll()`](#cancelall) while files are still in
+state, right before all files are removed and upload state is reset.
 
 #### `restriction-failed`
 
@@ -1520,9 +1735,10 @@ install () {
 
 #### `uninstall()`
 
-The `uninstall` method is ran once, when the plugin is removed from Uppy. This
-happens when `.close()` is called or when the plugin is destroyed in a framework
-integration.
+The `uninstall` method is run once, when the plugin is removed from Uppy. This
+happens when [`destroy()`](#destroy) or
+[`removePlugin()`](#removeplugininstance) is called, or when the plugin is
+unmounted in a framework integration.
 
 Use this to clean things up.
 

@@ -100,6 +100,48 @@ and make sure to include styles for them as well.
 
 :::
 
+### Modal mode and cleanup
+
+By default (`inline: false`), Dashboard renders as a modal inside `target`
+(`'body'` by default). Open and close it programmatically via
+[`uppy.getPlugin('Dashboard')`](/docs/uppy#getpluginid), or pass a CSS selector
+or DOM `Element` to [`trigger`](#trigger) (which Dashboard attaches and cleans
+up automatically).
+
+When unmounting a component or view, call [`uppy.destroy()`](/docs/uppy#destroy)
+to request cancellation of active uploads, uninstall Dashboard and any other
+plugins, and remove Uppy’s mounted DOM element inside `target` (your own
+container element remains). If you only want to swap out Dashboard while keeping
+the `Uppy` instance, call `uppy.removePlugin(dashboard)` instead:
+
+```js
+import Uppy from '@uppy/core'
+import Dashboard from '@uppy/dashboard'
+
+import '@uppy/core/css/style.min.css'
+import '@uppy/dashboard/css/style.min.css'
+
+// `#modal-container` and `#open-modal` must exist in the DOM first.
+const uppy = new Uppy().use(Dashboard, {
+  target: '#modal-container', // or 'body' (default)
+  closeModalOnClickOutside: true,
+})
+
+const dashboard = uppy.getPlugin('Dashboard')
+const openButton = document.querySelector('#open-modal')
+const onOpen = () => dashboard?.openModal()
+openButton?.addEventListener('click', onOpen)
+
+// Close programmatically:
+// dashboard?.closeModal()
+
+// Tear down Dashboard, Uppy, and any custom DOM listeners on unmount:
+function cleanup() {
+  openButton?.removeEventListener('click', onOpen)
+  uppy.destroy()
+}
+```
+
 ### Dragging and dropping folders
 
 Dragging and dropping folders onto the Dashboard works out of the box in
@@ -267,7 +309,7 @@ This is what the Dashboard sets by default:
 
 ```js
 const doneButtonHandler = () => {
-  this.uppy.cancelAll()
+  this.uppy.clear()
   this.requestCloseModal()
 }
 ```
@@ -298,8 +340,8 @@ logic there.
 Example:
 
 ```js
-uppy.on('file-removed', (file, reason) => {
-  if (reason === 'removed-by-user') {
+uppy.on('file-removed', (file) => {
+  if (file.progress.uploadComplete) {
     sendDeleteRequestForFile(file)
   }
 })
