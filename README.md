@@ -18,7 +18,7 @@ no paid service.
 <img src="https://github.com/transloadit/uppy/raw/main/assets/uppy-2-0-demo-aug-2021.gif">
 
 **[Read the docs](https://uppy.io/docs)** |
-**[Try Uppy](https://uppy.io/examples/dashboard/)**
+**[Try Uppy](https://uppy.io/examples/#dashboard)**
 
 <p>
   <a href="https://transloadit.com" target="_blank">
@@ -61,7 +61,7 @@ const uppy = new Uppy()
   })
 ```
 
-**[Try it online](https://uppy.io/examples/dashboard/)** or
+**[Try it online](https://uppy.io/examples/#dashboard)** or
 **[read the docs](https://uppy.io/docs)** for more details on how to use Uppy
 and its plugins.
 
