@@ -277,21 +277,21 @@ describe('Transloadit/Assembly', () => {
 
     it('retries a temporary status failure after losing a live stream', async () => {
       vi.useFakeTimers()
+      const lostResponse = new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(
+              new TypeError('Connection lost while reading status'),
+            )
+          },
+        }),
+      )
+      const readStatus = vi.spyOn(lostResponse, 'json')
       const fetch = vi
         .fn()
         .mockResolvedValueOnce(new Response(null, { status: 503 }))
         .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-        .mockResolvedValueOnce(
-          new Response(
-            new ReadableStream({
-              start(controller) {
-                controller.error(
-                  new TypeError('Connection lost while reading status'),
-                )
-              },
-            }),
-          ),
-        )
+        .mockResolvedValueOnce(lostResponse)
         .mockResolvedValueOnce(
           Response.json({ ...executing, ok: 'ASSEMBLY_COMPLETED' }),
         )
@@ -304,7 +304,12 @@ describe('Transloadit/Assembly', () => {
       try {
         FakeEventSource.last.dispatch('open')
         FakeEventSource.last.dispatch('error')
-        await vi.advanceTimersByTimeAsync(8000)
+        await vi.advanceTimersByTimeAsync(6000)
+        // Chrome 160+ rejects this read in a later task; a poll is skipped while it is pending.
+        await expect(readStatus.mock.results[0].value).rejects.toThrow(
+          TypeError,
+        )
+        await vi.advanceTimersByTimeAsync(2000)
 
         expect(fetch).toHaveBeenCalledTimes(4)
         await vi.waitFor(() => expect(finished).toHaveBeenCalledTimes(1))
