@@ -1,12 +1,6 @@
 'use client'
 
-import type {
-  Body,
-  Meta,
-  Restrictions,
-  UploadResult,
-  UppyEventMap,
-} from '@uppy/core'
+import type { Meta, Restrictions, UploadResult, UppyEventMap } from '@uppy/core'
 import type { TusBody, TusOptions } from '@uppy/tus'
 import type { ReactNode } from 'react'
 
@@ -39,9 +33,9 @@ export interface TusUploaderProps {
    * exclusively in `onBeforeRequest` instead of duplicating it in `headers`
    * (XHR combines repeated headers).
    */
-  headers?: TusOptions<Meta, Body>['headers'] | undefined
+  headers?: TusOptions<Meta, TusBody>['headers'] | undefined
   /** Hook called before every tus HTTP request (ideal for refreshing auth tokens). */
-  onBeforeRequest?: TusOptions<Meta, Body>['onBeforeRequest'] | undefined
+  onBeforeRequest?: TusOptions<Meta, TusBody>['onBeforeRequest'] | undefined
   /**
    * Maximum chunk size in bytes. Defaults to `@uppy/tus`'s default
    * (`Infinity`). Like `endpoint`, changing it starts a fresh Uppy session,
@@ -115,20 +109,23 @@ export function TusUploader({
   // keeps its own defaults.
   const retryDelaysKey = JSON.stringify(retryDelays)
   useEffect(() => {
-    const instance = new Uppy<Meta, TusBody>({ id: uppyId }).use(Tus, {
-      endpoint,
-      ...(chunkSize !== undefined && { chunkSize }),
-      ...(withCredentials !== undefined && { withCredentials }),
-      ...(retryDelaysKey !== undefined && {
-        retryDelays: JSON.parse(retryDelaysKey),
-      }),
-      headers: (file) => {
-        const { headers } = latest.current
-        return typeof headers === 'function' ? headers(file) : (headers ?? {})
+    const instance = new Uppy<Meta, TusBody>({ id: uppyId }).use(
+      Tus<Meta, TusBody>,
+      {
+        endpoint,
+        ...(chunkSize !== undefined && { chunkSize }),
+        ...(withCredentials !== undefined && { withCredentials }),
+        ...(retryDelaysKey !== undefined && {
+          retryDelays: JSON.parse(retryDelaysKey),
+        }),
+        headers: (file) => {
+          const { headers } = latest.current
+          return typeof headers === 'function' ? headers(file) : (headers ?? {})
+        },
+        onBeforeRequest: (req, file) =>
+          latest.current.onBeforeRequest?.(req, file),
       },
-      onBeforeRequest: (req, file) =>
-        latest.current.onBeforeRequest?.(req, file),
-    })
+    )
     instance.on('complete', (result) => {
       // Ignore empty batches, such as after "Cancel all".
       if (result.successful?.length || result.failed?.length) {

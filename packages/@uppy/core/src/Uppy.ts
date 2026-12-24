@@ -2043,11 +2043,43 @@ export class Uppy<
   /**
    * Registers a plugin with Core.
    */
+  // Default-Body overload: when `B` is defaulted to `Record<string, never>`,
+  // bind `Uppy<M, Body>` so generic plugins preserve `M` while still accepting
+  // nonempty response bodies (e.g. `XHRUpload`'s `getResponseData`) and
+  // `Body`-defaulted option types. Using a `this` constraint keeps generic
+  // wrappers like `<B extends AwsBody>(uppy: Uppy<Meta, B>)` on the exact-`B`
+  // overload below. Two type parameters keep 1-arg instantiation expressions
+  // (`typeof uppy.use<typeof Plugin>`) on the v6 compatibility overload.
+  use<TArgs extends unknown[], TPlugin extends BasePlugin<any, M, Body, any>>(
+    this: Uppy<M, Record<string, never>>,
+    Plugin: new (uppy: Uppy<M, Body>, ...args: TArgs) => TPlugin,
+    // Mapping `NoInfer` per tuple element keeps inference on `Plugin`
+    // (preserving excess property checks) while expanding elements into
+    // positional parameters for property-level errors.
+    ...args: { [K in keyof TArgs]: NoInfer<TArgs[K]> }
+  ): this
+  // Exact-`(M, B)` overload: binds `Uppy<M, B>` directly so generic plugins
+  // instantiate with the instance's `M` and `B`, including inside generic wrappers.
+  use<TArgs extends unknown[], TPlugin extends BasePlugin<any, M, B, any>>(
+    Plugin: new (uppy: Uppy<M, B>, ...args: TArgs) => TPlugin,
+    ...args: { [K in keyof TArgs]: NoInfer<TArgs[K]> }
+  ): this
+  // Backwards-compatible v6 fallback kept last so `Parameters<Uppy['use']>`,
+  // `uppy.use.bind(uppy, Plugin)`, `Parameters<typeof uppy.use<typeof Plugin>>`,
+  // `uppy.use<typeof Plugin>(...)`, conditional plugin unions, and pre-typed
+  // `<Meta, Body>` options variables stay source-compatible in a patch release.
   use<T extends typeof BasePlugin<any, M, B>>(
     Plugin: T,
     // We want to let the plugin decide whether `opts` is optional or not
     // so we spread the argument rather than defining `opts:` ourselves.
     ...args: OmitFirstArg<ConstructorParameters<T>>
+  ): this
+  use(
+    Plugin: new (
+      uppy: Uppy<M, any>,
+      ...args: any[]
+    ) => BasePlugin<any, M, any, any>,
+    ...args: unknown[]
   ): this {
     if (typeof Plugin !== 'function') {
       const msg =
