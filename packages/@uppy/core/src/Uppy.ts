@@ -1616,8 +1616,16 @@ export class Uppy<
     )
   }
 
+  #cancelCount = 0
+
   cancelAll(): void {
+    this.#cancelCount += 1
     this.emit('cancel-all')
+
+    if (this.scheduledAutoProceed != null) {
+      clearTimeout(this.scheduledAutoProceed)
+      this.scheduledAutoProceed = null
+    }
 
     const { files } = this.getState()
 
@@ -2281,6 +2289,9 @@ export class Uppy<
    */
   async restore(uploadID: string): Promise<UploadResult<M, B> | undefined> {
     this.log(`Core: Running restored upload "${uploadID}"`)
+    if (!this.#getUpload(uploadID)) {
+      throw new Error('Nonexistent upload')
+    }
     return await this.#runUpload(uploadID, this.#emitComplete)
   }
 
@@ -2302,7 +2313,11 @@ export class Uppy<
 
     const uploadID = nanoid()
 
+    // The batch isn't registered yet, so cancelAll() can't remove it. Checking
+    // the files alone would miss empty batches and files added back by a listener.
+    const cancelCount = this.#cancelCount
     this.emit('upload', uploadID, this.getFilesByIds(fileIDs))
+    if (this.#cancelCount !== cancelCount) return uploadID
 
     // A file belongs to one upload at a time. A retried file may still be
     // listed in its earlier upload if that one is still running: move it here,
@@ -2338,7 +2353,7 @@ export class Uppy<
     return this.#createUpload(...args)
   }
 
-  #getUpload(uploadID: string): CurrentUpload<M, B> {
+  #getUpload(uploadID: string): CurrentUpload<M, B> | undefined {
     const { currentUploads } = this.getState()
 
     return currentUploads[uploadID]
@@ -2391,15 +2406,9 @@ export class Uppy<
     onDone?: (result: UploadResult<M, B>) => void,
     onFail?: (fileIDs: string[], err: unknown) => void,
   ): Promise<UploadResult<M, B> | undefined> {
-    const getCurrentUpload = (): CurrentUpload<M, B> => {
-      const { currentUploads } = this.getState()
-      return currentUploads[uploadID]
-    }
-
+    const getCurrentUpload = () => this.#getUpload(uploadID)
+    // An `upload` listener may already have cancelled this upload.
     let currentUpload = getCurrentUpload()
-    if (!currentUpload) {
-      throw new Error('Nonexistent upload')
-    }
 
     const steps = [
       ...this.#preProcessors,
@@ -2407,7 +2416,11 @@ export class Uppy<
       ...this.#postProcessors,
     ]
     try {
-      for (let step = currentUpload.step || 0; step < steps.length; step++) {
+      for (
+        let step = currentUpload?.step || 0;
+        currentUpload && step < steps.length;
+        step++
+      ) {
         const fn = steps[step]
 
         this.setState({
@@ -2428,9 +2441,6 @@ export class Uppy<
 
         // Update currentUpload value in case it was modified asynchronously.
         currentUpload = getCurrentUpload()
-        if (!currentUpload) {
-          break
-        }
       }
     } catch (err) {
       const failed = getCurrentUpload()
@@ -2516,17 +2526,25 @@ export class Uppy<
     // retry any failed files from a previous upload() call
     const filesToRetry = this.#getFilesToRetry()
     if (filesToRetry.length > 0) {
+      const cancelCount = this.#cancelCount
       let hasNewFiles = false
       const retryResult = await this.#doRetryAll((result) => {
-        hasNewFiles = this.getFiles().some(
-          (file) => file.progress.uploadStarted == null,
-        )
+        // Files added after cancelAll() belong to a future upload.
+        hasNewFiles =
+          this.#cancelCount === cancelCount &&
+          this.getFiles().some((file) => file.progress.uploadStarted == null)
         // New files are uploaded next, and that upload reports completion.
         if (!hasNewFiles) this.#emitComplete(result)
       })
 
-      // if no new files, make it idempotent and return
-      if (!hasNewFiles) {
+      if (!hasNewFiles || !retryResult) {
+        return retryResult
+      }
+      // Another upload may have cancelled while we awaited the retry.
+      // Finish the interrupted call without picking up any replacement files.
+      if (this.#cancelCount !== cancelCount) {
+        this.#abandonedResults.add(retryResult)
+        this.#emitComplete(retryResult)
         return retryResult
       }
       // reload files which might have  changed after retry
