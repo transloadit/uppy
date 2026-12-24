@@ -6,7 +6,31 @@ import * as logger from './logger.js'
 import * as redis from './redis.js'
 
 const expirySeconds = 60
+const commandTimeoutMs = 5000
 const pending = new Map<string, { data: object; timer: NodeJS.Timeout }>()
+
+/**
+ * Give up on a command that carries a login result after five seconds, also
+ * when Redis is unreachable and the command waits in ioredis' offline queue,
+ * so a login cannot hang on it. The command itself is not cancelled and may
+ * still run later.
+ */
+async function bounded<T>(run: () => T | Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new Error('OAuth Redis command timed out')),
+      commandTimeoutMs,
+    )
+    // Don't hold up shutdown.
+    timer.unref()
+  })
+  try {
+    return await Promise.race([run(), timedOut])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 function storageKey(token: string, options: CompanionInitOptions) {
   const prefix = options.redisPubSubScope ? `${options.redisPubSubScope}:` : ''
@@ -27,17 +51,18 @@ export async function publishAuthCallback(
   const key = storageKey(token, options)
   const storage = redis.client()
   let retained = false
-  // Bound waits with redisOptions.commandTimeout and enableOfflineQueue: false.
-  // Local timeouts can let a late SET recreate an already consumed result.
+  // A SET that timed out can still land later and recreate a consumed result.
   try {
     // When keepPending stores nothing, the result already stored stays, and
     // `retained` still tells sockets to take it from storage: they get that
     // earlier result, not this one.
     if (storage) {
       const value = jsonStringify(data)
-      await (keepPending
-        ? storage.set(key, value, 'EX', expirySeconds, 'NX')
-        : storage.set(key, value, 'EX', expirySeconds))
+      await bounded(() =>
+        keepPending
+          ? storage.set(key, value, 'EX', expirySeconds, 'NX')
+          : storage.set(key, value, 'EX', expirySeconds),
+      )
     } else if (!keepPending || !pending.has(key)) {
       clearTimeout(pending.get(key)?.timer)
       const timer = setTimeout(() => pending.delete(key), expirySeconds * 1000)
@@ -55,7 +80,7 @@ export async function publishAuthCallback(
   // marks retained results so new workers consume storage instead of replaying
   // the publication after another socket already consumed it.
   try {
-    await emitter().emit(token, data, retained)
+    await bounded(() => emitter().emit(token, data, retained))
   } catch {
     // Keep command arguments out of the request error handler and response.
     throw new Error('OAuth callback publication failed')
@@ -70,6 +95,8 @@ export async function takeAuthCallback(
   const storage = redis.client()
   if (storage) {
     // MULTI makes reading and deleting atomic, including on Redis before GETDEL.
+    // Not bounded: nothing waits on it, and a read that times out but runs
+    // later would consume a result a later read could still deliver.
     const results = await storage.multi().get(key).del(key).exec()
     const [error, data] = results?.[0] ?? []
     if (error) throw error

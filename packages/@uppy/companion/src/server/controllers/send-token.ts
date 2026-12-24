@@ -7,10 +7,12 @@ import { timingSafeEqual } from 'node:crypto'
 import { publishAuthCallback } from '../auth-callback.js'
 import { corsAllows, isOriginAllowed } from '../helpers/cors-origins.js'
 import {
+  authCallbackErrorHtml,
   authCallbackSuccessHtml,
   legacyAuthCallbackHtml,
 } from '../helpers/html.js'
 import * as oAuthState from '../helpers/oauth-state.js'
+import logger from '../logger.js'
 import { answerLoginFailed } from './callback.js'
 
 export default async function sendToken(
@@ -81,11 +83,19 @@ export default async function sendToken(
   // only new Uppy clients will set an authCallbackToken in the state
   // in that case, we send the token through the emitter.
   if (authCallbackToken) {
-    await publishAuthCallback(
-      authCallbackToken,
-      { token: uppyAuthToken },
-      companion.options,
-    )
+    try {
+      await publishAuthCallback(
+        authCallbackToken,
+        { token: uppyAuthToken },
+        companion.options,
+      )
+    } catch (err) {
+      // The error page closes the window, which the client reports as a
+      // canceled login.
+      logger.error(err, 'callback.send-token.publish.error', req.id)
+      res.status(500).send(authCallbackErrorHtml())
+      return
+    }
     res.send(authCallbackSuccessHtml())
   } else {
     // postMessage() delivers to the scheme://host:port of its target origin, so
