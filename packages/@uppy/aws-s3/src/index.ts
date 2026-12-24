@@ -249,8 +249,9 @@ export default class AwsS3<M extends Meta, B extends Body> extends BasePlugin<
   #createS3Client(opts: this['opts']): S3Client {
     const raw: Record<string, unknown> = opts
     if (SIGNING_MODE_KEYS.filter((key) => raw[key] != null).length > 1) {
-      throw new TypeError(
-        'Options `companionEndpoint`, `signRequest`, and `getCredentials` are mutually exclusive',
+      this.uppy.log(
+        '[AwsS3] Pass only one of `companionEndpoint`, `getCredentials` and `signRequest`. Using the first one set, in that order.',
+        'warning',
       )
     }
 
