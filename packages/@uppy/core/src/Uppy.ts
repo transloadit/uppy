@@ -29,6 +29,7 @@ import throttle from 'lodash/throttle.js'
 import { nanoid } from 'nanoid/non-secure'
 
 import packageJson from '../package.json' with { type: 'json' }
+import { getUrlErrorMessage } from './companion-client/errorCodes.js'
 import getFileName from './getFileName.js'
 import locale from './locale.js'
 import { debugLogger, justErrorsLogger } from './loggers.js'
@@ -925,10 +926,16 @@ export class Uppy<
     }
   }
 
-  // NetworkError's message is fixed English; its original stays in the logs.
-  // Only the default message is replaced: a wrapper ("Could not post <url>")
-  // or a message an onError callback rewrote is shown as it is.
-  #userFacingMessage(error: { message: string; isNetworkError?: boolean }) {
+  #userFacingMessage(
+    error: { message: string; isNetworkError?: boolean },
+    file?: UppyFile<M, B>,
+  ) {
+    const message = getUrlErrorMessage(error, this, file?.source)
+    if (message != null) return message
+
+    // NetworkError's message is fixed English; its original stays in the logs.
+    // Only the default message is replaced: a wrapper ("Could not post <url>")
+    // or a message an onError callback rewrote is shown as it is.
     return error.isNetworkError && error.message === NETWORK_ERROR_MESSAGE
       ? this.i18n('networkError')
       : error.message
@@ -1805,7 +1812,7 @@ export class Uppy<
       file,
       response,
     ) => {
-      let errorMsg = this.#userFacingMessage(error) || 'Unknown error'
+      let errorMsg = this.#userFacingMessage(error, file) || 'Unknown error'
       if (error.details) {
         errorMsg += ` ${error.details}`
       }
@@ -1825,13 +1832,15 @@ export class Uppy<
     this.on('upload-error', (file, error, response) => {
       errorHandler(error, file, response)
 
-      if (typeof error === 'object' && error.message) {
-        this.log(error.message, 'error')
+      const message = this.#userFacingMessage(error, file)
+      const logMessage = error.message || message
+      if (typeof error === 'object' && logMessage) {
+        this.log(logMessage, 'error')
         const newError = new Error(
           this.i18n('failedToUpload', { file: file?.name ?? '' }),
         ) as any // we may want a new custom error here
         newError.isUserFacing = true // todo maybe don't do this with all errors?
-        newError.details = this.#userFacingMessage(error)
+        newError.details = message
         if (error.details) {
           newError.details += ` ${error.details}`
         }

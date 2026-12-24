@@ -1,9 +1,13 @@
-import type locale from '../locale.js'
+import type Uppy from '../Uppy.js'
+import type { Body, Meta } from '../utils/UppyFile.js'
+
+import locale from '../locale.js'
+import { isErrorLike } from '../utils/toError.js'
 
 type LocaleKey = keyof (typeof locale)['strings']
 
 /**
- * The error codes Companion reports (`{ code }` in a 4xx body), each mapped to
+ * The error codes Companion reports (`{ code }` in an error body), each mapped to
  * the locale string that describes it to the user.
  *
  * TODO: derive the codes from `@uppy/companion` (`ProviderErrorCode`) instead of
@@ -26,12 +30,46 @@ const companionErrorLocaleKeys = {
   S3_READ_ONLY_SESSION: 's3ReadOnlySession',
   S3_REQUEST_FAILED: 's3RequestFailed',
   S3_SELECTED_IN_OTHER_SESSION: 's3SelectedInOtherSession',
+  URL_CANNOT_CONNECT: 'urlCannotConnect',
   WEBDAV_CANNOT_CONNECT: 'webdavCannotConnect',
   WEBDAV_INVALID_URL: 'webdavInvalidUrl',
   WEBDAV_LOGIN_FAILED: 'webdavLoginFailed',
 } as const satisfies Record<string, LocaleKey>
 
 export type CompanionErrorCode = keyof typeof companionErrorLocaleKeys
+
+/**
+ * Translate URL_CANNOT_CONNECT for a file source, or return undefined for
+ * unrelated errors. Check the name because the client can use another Core copy.
+ */
+export function getUrlErrorMessage<M extends Meta, B extends Body>(
+  error: unknown,
+  uppy: Uppy<M, B>,
+  source?: string,
+): string | undefined {
+  if (
+    !isErrorLike(error) ||
+    error.name !== 'UserFacingApiError' ||
+    !('code' in error) ||
+    error.code !== 'URL_CANNOT_CONNECT'
+  )
+    return undefined
+
+  // Check each locale before merging defaults. A global English string must
+  // not mask Link's translated failedToFetch.
+  const plugin = source ? uppy.getPlugin(source) : undefined
+  for (const strings of [
+    plugin?.opts.locale?.strings,
+    uppy.opts.locale?.strings,
+  ]) {
+    for (const key of ['urlCannotConnect', 'failedToFetch']) {
+      const message = strings?.[key]
+      if (typeof message === 'string' && message.trim()) return message
+    }
+  }
+  // The merged locale can still contain the empty override.
+  return locale.strings.urlCannotConnect
+}
 
 /**
  * What to show the user for a `UserFacingApiError`: the code's locale string

@@ -7,7 +7,7 @@ import type { CompanionErrorCode } from '../companion-client/errorCodes.js'
 type ErrorCode = CompanionErrorCode | (string & {})
 
 /**
- * A failure to show the user as is. Companion reports these as a 4xx with
+ * A failure to show the user. Companion reports these with
  * either a `code` (see `companion-client/errorCodes.ts` for the ones this
  * version knows and their locale strings) or a verbatim `message` (text
  * forwarded from a provider's own API); a plugin may throw one with an

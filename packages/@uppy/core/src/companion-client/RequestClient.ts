@@ -92,7 +92,10 @@ async function handleJSONResponse<ResJson>(res: Response): Promise<ResJson> {
     throw new Error(errMsg, { cause })
   }
 
-  if (res.status >= 400 && res.status <= 499) {
+  if (
+    (res.status >= 400 && res.status <= 499) ||
+    (res.status === 502 && errData.code === 'URL_CANNOT_CONNECT')
+  ) {
     const { message, code } = errData
     if (typeof code === 'string') {
       throw new UserFacingHttpError(
