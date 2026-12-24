@@ -142,6 +142,84 @@ function cleanup() {
 }
 ```
 
+### Keyboard navigation and focus management
+
+#### Escape key and event propagation
+
+When `openModal()` runs, Dashboard attaches a bubble-phase `keydown` listener on
+`document`. That listener is removed synchronously when `closeModal()` or
+`uninstall()` runs.
+
+- **Key matching (`event.keyCode`):** The modal listener checks
+  `event.keyCode === 27` (Escape) and `event.keyCode === 9` (Tab), rather than
+  `event.key`. A real browser Escape press sets `keyCode` to `27` and calls
+  `onRequestCloseModal()` (which calls `closeModal()` by default). In automated
+  tests, a synthetic `new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })`
+  leaves `keyCode` as `0` and will **not** close the modal unless `keyCode: 27`
+  is also set.
+- **Bubbling and propagation:** For Escape, Dashboard does **not** call
+  `event.preventDefault()` or `event.stopPropagation()`. Because the listener
+  runs on `document` in the bubble phase, a descendant element calling
+  `event.stopPropagation()` prevents Escape from closing the modal, and other
+  `document` or `window` bubble listeners still receive the event.
+
+#### Focus trapping (`Tab` and `Shift+Tab`)
+
+While the modal is open, Dashboard keeps keyboard focus inside the active
+overlay — either the currently open sub-panel
+(`[data-uppy-paneltype="<activeOverlayType>"]`, falling back to the Dashboard
+root if that overlay is not mounted) or the Dashboard root element when no
+sub-panel is open. (In inline mode, focus is only constrained while a sub-panel
+is open; on the main drop area users can Tab away to the rest of the page.)
+
+Focusable elements are queried with `@uppy/core`’s `FOCUSABLE_ELEMENTS` list:
+
+- `a[href]`, `area[href]`, `iframe`, `object`, `embed`, `[contenteditable]`, and
+  `[tabindex]` (each excluding `[tabindex^="-"]`, `[inert]`, and
+  `[aria-hidden]`).
+- `input`, `select`, `textarea`, and `button` (each excluding `[disabled]`,
+  `[inert]`, and `[aria-hidden]`).
+
+On `Tab` / `Shift+Tab` (`event.keyCode === 9`):
+
+- If `document.activeElement` is outside the active overlay, focus moves to the
+  first focusable element (`event.preventDefault()`).
+- If `Shift+Tab` is pressed on the first focusable element, focus wraps to the
+  last focusable element (`event.preventDefault()`).
+- If `Tab` is pressed on the last focusable element, focus wraps to the first
+  focusable element (`event.preventDefault()`).
+- If no focusable elements are found, or focus is moving between middle
+  elements, Dashboard does not move focus or call `event.preventDefault()`.
+  Dashboard never calls `event.stopPropagation()` on Tab presses.
+
+#### Focus restoration, `isModalOpen()`, and `dashboard:modal-closed`
+
+`openModal()` saves `document.activeElement` before opening. When `closeModal()`
+is called (directly or via Escape):
+
+- If the modal is already hidden or currently closing, `closeModal()`
+  short-circuits and returns `undefined`.
+- **With `animateOpenClose: false`:** Dashboard sets `isHidden: true`, cancels
+  pending focus updates, attempts to restore focus to the saved element,
+  resolves the returned `Promise`, removes the `document` `keydown` listener
+  (disabling Escape handling and Tab focus containment), and emits
+  [`dashboard:modal-closed`](#dashboardmodal-closed). Inside a
+  `dashboard:modal-closed` listener, `isModalOpen()` is already `false`.
+- **With `animateOpenClose: true` (default):** Dashboard sets `isClosing: true`
+  and waits for a bubbling CSS `animationend` event on Dashboard’s root element,
+  then immediately removes the `document` `keydown` listener and synchronously
+  emits [`dashboard:modal-closed`](#dashboardmodal-closed). Inside a
+  `dashboard:modal-closed` listener, `isModalOpen()` is still `true`; once
+  `animationend` fires, `isHidden` becomes `true`, Dashboard attempts to restore
+  focus to the saved element, and the `closeModal()` promise resolves. (In
+  environments without CSS animations such as `jsdom`, pass
+  `animateOpenClose: false` so `closeModal()` finishes immediately.)
+
+Note that `closeModal()` calls `savedActiveElement.focus()` directly without
+checking whether that element is still connected to the DOM. If Dashboard is
+uninstalled while the modal is open, `uninstall()` restores focus only if the
+saved element is still connected (`isConnected`).
+
 ### Dragging and dropping folders
 
 Dragging and dropping folders onto the Dashboard works out of the box in
@@ -757,13 +835,20 @@ Shows the Dashboard modal. Use it like this:
 
 #### `closeModal()`
 
-Hides the Dashboard modal. Use it like this:
+Hides the Dashboard modal, removes the `document` `keydown` listener (Escape and
+Tab focus containment), emits [`dashboard:modal-closed`](#dashboardmodal-closed),
+and attempts to restore focus to the element that was active before
+`openModal()`. Returns a `Promise<void>` that resolves once the close finishes
+(or `undefined` if already hidden or closing). See
+[Keyboard navigation and focus management](#keyboard-navigation-and-focus-management).
 
 `uppy.getPlugin('Dashboard').closeModal()`
 
 #### `isModalOpen()`
 
-Returns `true` if the Dashboard modal is open, `false` otherwise.
+Returns `true` if the Dashboard modal is open (`!isHidden`), `false` otherwise.
+When `animateOpenClose` is `true` (default), `isModalOpen()` remains `true`
+until the closing animation’s `animationend` event finishes.
 
 ```js
 const dashboard = uppy.getPlugin('Dashboard')
@@ -793,7 +878,9 @@ uppy.on('dashboard:modal-open', () => {
 
 #### `dashboard:modal-closed`
 
-Fired when the Dashboard modal is closed.
+Fired synchronously when `closeModal()` runs. When `animateOpenClose` is `true`
+(default), this event fires before the closing animation finishes and while
+`isModalOpen()` still returns `true`.
 
 #### `dashboard:file-edit-start`
 

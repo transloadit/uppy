@@ -1,7 +1,7 @@
 ---
 sidebar_position: 1
 slug: /image-editor
-description: Crop, rotate, zoom, and flip images inside Uppy Dashboard before uploading with @uppy/image-editor.
+description: Crop, rotate, zoom, and flip images before uploading with @uppy/image-editor, either inside Uppy Dashboard or headlessly with useImageEditor.
 ---
 
 import Tabs from '@theme/Tabs'
@@ -11,7 +11,9 @@ import UppyCdnExample from '@site/src/components/UppyCdnExample'
 
 # Image editor
 
-Image editor. Designed to be used with the Dashboard UI.
+Crop, rotate, zoom, and flip local images before uploading — inside the
+[Dashboard](/docs/dashboard) UI or headlessly without Dashboard using the
+framework `useImageEditor` hooks.
 
 <div style={{ maxWidth: 500 }}>
 
@@ -70,6 +72,107 @@ new Uppy()
   .use(Dashboard, { inline: true, target: '#dashboard' })
   .use(ImageEditor)
 ```
+
+### Headless usage (without Dashboard)
+
+You can use `@uppy/image-editor` without `@uppy/dashboard` by registering
+`uppy.use(ImageEditor)` (no `target` required) and building your own dialog and
+toolbar with the headless `useImageEditor({ file })` hook in
+[React](/docs/react#useimageeditor-file-),
+[Vue](/docs/vue#useimageeditor-file-), or
+[Svelte](/docs/svelte#useimageeditor-file-).
+
+```tsx
+import Uppy, { type UppyFile } from '@uppy/core'
+import ImageEditor from '@uppy/image-editor'
+import {
+  UppyContextProvider,
+  useFileInput,
+  useImageEditor,
+  useUppyState,
+} from '@uppy/react'
+import { useState } from 'react'
+
+import '@uppy/react/css/image-editor.css'
+
+function ImageEditorDialog({
+  file,
+  onClose,
+}: {
+  file: UppyFile<any, any>
+  onClose: () => void
+}) {
+  const editor = useImageEditor({ file })
+
+  return (
+    <dialog open>
+      <img {...editor.getImageProps()} />
+      <div>
+        <button {...editor.getRotateButtonProps(-90)}>Rotate left</button>
+        <button {...editor.getRotateButtonProps(90)}>Rotate right</button>
+        <button {...editor.getFlipHorizontalButtonProps()}>Flip</button>
+        <button {...editor.getZoomButtonProps(0.1)}>Zoom in</button>
+        <button {...editor.getCropSquareButtonProps()}>1:1</button>
+        <button {...editor.getResetButtonProps()}>Reset</button>
+        <button {...editor.getCancelButtonProps({ onClick: onClose })}>
+          Cancel
+        </button>
+        <button {...editor.getSaveButtonProps({ onClick: onClose })}>
+          Save
+        </button>
+      </div>
+    </dialog>
+  )
+}
+
+function FileListWithEditor({ uppy }: { uppy: Uppy }) {
+  const { getInputProps, getButtonProps } = useFileInput({ accept: 'image/*' })
+  const filesMap = useUppyState(uppy, (state) => state.files)
+  const files = Object.values(filesMap)
+  const [editing, setEditing] = useState<UppyFile<any, any> | null>(null)
+
+  return (
+    <>
+      <input {...getInputProps()} hidden />
+      <button {...getButtonProps()}>Select image</button>
+      <ul>
+        {files.map((file) => (
+          <li key={file.id}>
+            {file.name}
+            {uppy.getPlugin('ImageEditor')?.canEditFile(file) && (
+              <button type="button" onClick={() => setEditing(file)}>
+                Edit
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {editing && (
+        <ImageEditorDialog file={editing} onClose={() => setEditing(null)} />
+      )}
+    </>
+  )
+}
+
+export function App() {
+  const [uppy] = useState(() => new Uppy().use(ImageEditor))
+
+  return (
+    <UppyContextProvider uppy={uppy}>
+      <FileListWithEditor uppy={uppy} />
+    </UppyContextProvider>
+  )
+}
+```
+
+Check `uppy.getPlugin('ImageEditor')?.canEditFile(file)` before opening your
+dialog. When `useImageEditor` mounts, it starts an editing session (equivalent
+to `selectFile(file)` / `start(file)`) and calls `stop()` on unmount to destroy
+Cropper.js and revoke the object URL. Clicking the save button calls
+`plugin.save()`, which runs `toBlob()` asynchronously — `onClose` runs
+immediately while encoding finishes in the background, so wait for
+[`file-editor:complete`](#file-editorcomplete) before reading the updated
+`file.data` or starting an upload.
 
 ## API
 
@@ -139,6 +242,27 @@ export default {
 }
 ```
 
+### Methods
+
+Access the plugin instance with `uppy.getPlugin('ImageEditor')`:
+
+- `canEditFile(file)`: Returns `true` for local (`!file.isRemote`) files whose
+  MIME subtype matches `jpeg`, `jpg`, `gif`, `png`, `bmp`, or `webp` (`false`
+  for remote files or other types).
+- `selectFile(file)`: Starts editing `file` (alias for `start(file)`), stops any
+  previous session, creates an object URL from `file.data`, and emits
+  [`file-editor:start`](#file-editorstart).
+- `save()`: Takes no arguments and returns `void`. If an image is selected and
+  Cropper.js has initialized (via `initCropper(imgElement)`, which Dashboard and
+  `useImageEditor`’s `getImageProps().onLoad` handle automatically), `save()`
+  calls `getCroppedCanvas().toBlob(...)` asynchronously using the configured
+  `quality`, replaces `file.data` and `file.size` in Uppy state, requests a
+  fresh thumbnail (`thumbnail:request`), and emits
+  [`file-editor:complete`](#file-editorcomplete). If no Cropper.js instance is
+  attached yet, `save()` returns early without emitting an event.
+- `stop()`: Destroys the Cropper.js instance, revokes the object URL, and resets
+  editor state.
+
 ### Events
 
 :::info
@@ -150,7 +274,7 @@ You can use [`on`](/docs/uppy#onevent-action) and
 
 #### `file-editor:start`
 
-Emitted when `selectFile(file)` is called.
+Emitted when `selectFile(file)` (or `start(file)`) is called.
 
 ```js
 uppy.on('file-editor:start', (file) => {
@@ -160,7 +284,7 @@ uppy.on('file-editor:start', (file) => {
 
 #### `file-editor:complete`
 
-Emitted after `save(blob)` is called.
+Emitted after `save()` finishes writing the edited `File` back into Uppy state.
 
 ```js
 uppy.on('file-editor:complete', (updatedFile) => {
