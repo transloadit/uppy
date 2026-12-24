@@ -55,7 +55,7 @@
     "@uppy/dashboard": "workspace:^",
     "@vitest/browser-playwright": "^5.1.2",
     "msw": "^3.0.3",
-    "playwright": "1.65.2",
+    "playwright": "1.66.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }

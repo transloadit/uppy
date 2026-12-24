@@ -60,7 +60,7 @@
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "@uppy/core": "workspace:^",
     "@vitest/browser-playwright": "^5.1.2",
-    "playwright": "1.65.2",
+    "playwright": "1.66.0",
     "svelte": "^5.56.5",
     "svelte-check": "^4.7.7",
     "typescript": "^6.0.3",

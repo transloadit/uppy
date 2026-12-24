@@ -47,7 +47,7 @@
     "@types/node": "^22.20.1",
     "@uppy-dev/tsconfig": "workspace:^",
     "@vitest/browser-playwright": "^5.1.2",
-    "playwright": "1.65.2",
+    "playwright": "1.66.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
     "vitest": "^5.1.2"
