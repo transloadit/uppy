@@ -2435,6 +2435,35 @@ describe('src/Core', () => {
       expect(core.i18n('logOut')).toEqual('Log out')
     })
 
+    it('preserves plugin overrides when the global locale changes', () => {
+      using core = new Core().use(AcquirerPlugin1, {
+        locale: { strings: { logOut: 'Sign out' } },
+      })
+      const plugin = core.getPlugin('TestSelector1')!
+
+      core.setOptions({ locale: { strings: { cancel: 'Stop' } } })
+      expect(plugin.i18n('cancel')).toBe('Stop')
+      expect(plugin.i18n('logOut')).toBe('Sign out')
+
+      core.setOptions({ locale: { strings: { logOut: 'Exit' } } })
+      expect(plugin.i18n('logOut')).toBe('Sign out')
+
+      plugin.setOptions({ locale: { strings: { logOut: 'Leave' } } })
+      expect(plugin.i18n('logOut')).toBe('Leave')
+      expect(core.i18n('logOut')).toBe('Exit')
+    })
+
+    it('refreshes inherited plugin strings when the global strings are reset', () => {
+      using core = new Core().use(AcquirerPlugin1)
+      const plugin = core.getPlugin('TestSelector1')!
+
+      core.setOptions({ locale: { strings: { cancel: 'Stop' } } })
+      expect(plugin.i18n('cancel')).toBe('Stop')
+
+      core.setOptions({ locale: { strings: {} } })
+      expect(plugin.i18n('cancel')).toBe('Cancel')
+    })
+
     it('should change meta on the fly', () => {
       using core = new Core<{ foo: string; beep: string }, any>({
         meta: { foo: 'bar', beep: '' },

@@ -69,6 +69,8 @@ export default class RemoteSources<
 
   #installedPlugins: Set<UnknownProviderPlugin<M, B>> = new Set()
 
+  #sourceLocales = new Map<string, Opts['locale']>()
+
   constructor(uppy: Uppy<M, B>, opts: RemoteSourcesOptions) {
     super(uppy, { ...defaultOptions, ...opts })
     this.id = this.opts.id || 'RemoteSources'
@@ -82,9 +84,20 @@ export default class RemoteSources<
   }
 
   override setOptions(newOpts: Partial<Opts>): void {
-    this.uninstall()
-    super.setOptions(newOpts)
-    this.install()
+    // Core sends an empty patch to refresh translations. Keep each source's
+    // own locale when rebuilding its title and cached restriction messages.
+    if (Object.keys(newOpts).length === 0) {
+      for (const source of this.#installedPlugins) {
+        this.#sourceLocales.set(source.id, source.opts.locale)
+      }
+    }
+    try {
+      this.uninstall()
+      super.setOptions(newOpts)
+      this.install()
+    } finally {
+      this.#sourceLocales.clear()
+    }
   }
 
   override install(): void {
@@ -93,6 +106,9 @@ export default class RemoteSources<
       const optsForRemoteSourcePlugin: CompanionPluginOptions = {
         ...rest,
         companionKeysParams: this.opts.companionKeysParams?.[pluginId],
+      }
+      if (this.#sourceLocales.has(pluginId)) {
+        optsForRemoteSourcePlugin.locale = this.#sourceLocales.get(pluginId)
       }
       const plugin = availablePlugins[pluginId]
       if (plugin == null) {

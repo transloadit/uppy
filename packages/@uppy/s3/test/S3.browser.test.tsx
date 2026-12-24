@@ -866,6 +866,19 @@ describe('S3 provider in the browser', () => {
     expect(toolbar()).toEqual([])
   })
 
+  it('refreshes action labels while preserving local translations', async () => {
+    const { plugin } = await setupHeadless({
+      locale: { strings: { deleteItem: 'Remove' } },
+    })
+
+    uppy!.setOptions({ locale: { strings: { newFolder: 'Create folder' } } })
+
+    expect(actionOf(plugin, 's3:newFolder', 'toolbarActions').label).toBe(
+      'Create folder',
+    )
+    expect(actionOf(plugin, 's3:delete').label).toBe('Remove')
+  })
+
   it('keeps the selection when setOptions repeats the default mode', async () => {
     const { plugin } = setup()
     await openBucket()
