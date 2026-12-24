@@ -4,6 +4,7 @@ import type { S3ClientOptions } from '../../../schemas/companion.js'
 import type {
   ProviderMoveItemOptions,
   ProviderMoveItemResponse,
+  ProviderSimpleAuthOptions,
 } from '../Provider.js'
 import type { ParsedTransloaditStorageOptions } from './config.js'
 import type {
@@ -188,7 +189,15 @@ export default class TransloaditStorageProvider extends S3Provider<ParsedTranslo
     }
   }
 
-  /** The catalog uses NFC paths; normalize before the base session and move checks. */
+  /** The catalog uses NFC paths, so the folder a session is confined to must too. */
+  override async simpleAuth(
+    options: ProviderSimpleAuthOptions,
+  ): Promise<S3UserSession> {
+    const session = await super.simpleAuth(options)
+    return { ...session, prefix: session.prefix.normalize('NFC') }
+  }
+
+  /** As in `simpleAuth`: normalize before the base session and move checks. */
   override moveItem(
     options: ProviderMoveItemOptions<S3UserSession>,
   ): Promise<ProviderMoveItemResponse> {

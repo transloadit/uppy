@@ -297,23 +297,34 @@ test('treats equivalent native move paths as a no-op', async () => {
   expect(moves).toEqual([])
 })
 
-test('checks native session prefixes against normalized move paths', async () => {
-  const { provider, companion, moves, grantSession } = await fixture()
-  const session = await grantSession({
-    scopes: ['read', 'write'],
-    prefix: 'tenant-1/café/',
-  })
-  await provider.moveItem({
-    companion,
-    providerUserSession: session,
-    id: 'tenant-1/cafe\u0301/a.jpg',
-    destination: 'tenant-1/cafe\u0301/b.jpg',
-  })
-  expect(JSON.parse(moves[0]?.get('params') ?? '{}')).toMatchObject({
-    source: 'tenant-1/café/a.jpg',
-    destination: 'tenant-1/café/b.jpg',
-  })
-})
+test.each([
+  ['tenant-1/caf\u00e9/', 'tenant-1/cafe\u0301/'],
+  ['tenant-1/cafe\u0301/', 'tenant-1/caf\u00e9/'],
+  ['tenant-1/cafe\u0301/', 'tenant-1/cafe\u0301/'],
+])(
+  'confines native moves to the granted folder in any Unicode form (%j, %j)',
+  async (prefix, folder) => {
+    const { provider, companion, moves, grantSession } = await fixture()
+    const session = await grantSession({ scopes: ['read', 'write'], prefix })
+    expect(session.prefix).toBe('tenant-1/caf\u00e9/')
+    const move = (destination: string) =>
+      provider.moveItem({
+        companion,
+        providerUserSession: session,
+        id: `${folder}a.jpg`,
+        destination,
+      })
+    await expect(move('tenant-1/cafe/b.jpg')).rejects.toEqual(
+      userError('S3_OUTSIDE_ALLOWED_FOLDER'),
+    )
+    expect(moves).toEqual([])
+    await move(`${folder}b.jpg`)
+    expect(JSON.parse(moves[0]?.get('params') ?? '{}')).toMatchObject({
+      source: 'tenant-1/caf\u00e9/a.jpg',
+      destination: 'tenant-1/caf\u00e9/b.jpg',
+    })
+  },
+)
 
 test('static Workspace credentials discard inherited upload STS tokens in S3 and moves', async () => {
   const { provider, companion, grantSession, moves, s3Tokens } = await fixture({
