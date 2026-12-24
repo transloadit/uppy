@@ -333,15 +333,35 @@ Show the remove button on every file after a successful upload (`boolean`,
 default: `false`).
 
 Enabling this option only shows the remove `X` button in the Dashboard UI, but
-to actually send a request you should listen to
-[`file-removed`](https://uppy.io/docs/uppy/#file-removed) event and add your
-logic there.
+to actually delete the file on your server you should listen to the
+[`file-removed`](/docs/uppy#file-removed) event and add your logic there.
+Because [`cancelAll()`](/docs/uppy#cancelall) and
+[`destroy()`](/docs/uppy#destroy) also emit `file-removed` for every file in
+state, guard against `cancel-all` so unmounting or cancelling another batch does
+not delete already-uploaded files (and if your app also calls `removeFile()` /
+`removeFiles()` programmatically on completed files, track explicit user removal
+as well).
 
 Example:
 
 ```js
+let isCancellingAll = false
+
+uppy.on('cancel-all', () => {
+  isCancellingAll = true
+  // Reset after cancelAll() finishes emitting synchronous file-removed events.
+  queueMicrotask(() => {
+    isCancellingAll = false
+  })
+})
+
 uppy.on('file-removed', (file) => {
-  if (file.progress.uploadComplete) {
+  if (
+    !isCancellingAll &&
+    file.progress.uploadComplete &&
+    !file.progress.postprocess &&
+    !file.error
+  ) {
     sendDeleteRequestForFile(file)
   }
 })

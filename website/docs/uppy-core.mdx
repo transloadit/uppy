@@ -534,7 +534,7 @@ const uppy = new Uppy({
       uppy.info('Skipping file with unknown MIME type', 'error', 500)
       return false
     }
-    return true
+    return !Object.hasOwn(files, currentFile.id)
   },
 })
 ```
@@ -742,9 +742,11 @@ for the file that was added.
 
 `addFile` throws on the first error, including `RestrictionError` when
 `onBeforeFileAdded(file)` returns `false` or `uppy.opts.restrictions` checks
-fail. When `onBeforeFileAdded` returns `false`, Uppy emits `restriction-failed`
-and throws a `RestrictionError` without showing a default UI info message
-(`isUserFacing: false`).
+fail. When `onBeforeFileAdded` returns `false` for a non-duplicate file, Uppy
+emits `restriction-failed` and throws a `RestrictionError` without showing a
+default UI info message (`isUserFacing: false`); existing duplicates still
+trigger a user-facing duplicate-file error, and reselected Golden Retriever
+ghost files bypass rejection.
 
 Every `addFile` call emits both `file-added` and `files-added`, with
 `files-added` carrying a single-element array. When adding more than one file at
@@ -853,9 +855,10 @@ the main reason to use this method for batch adds:
 - Per-file restriction failures (file too big, wrong type, duplicate file, or
   `onBeforeFileAdded` returning `false`) emit `restriction-failed` for each
   failing file: **they do not throw**, and valid files in the same batch are
-  still added. User-facing restriction failures also surface an info message
-  (returning `false` from `onBeforeFileAdded` sets `isUserFacing: false`, so it
-  does not show a default info message).
+  still added. User-facing restriction failures (including duplicate files) also
+  surface an info message, whereas returning `false` from `onBeforeFileAdded`
+  for a non-duplicate file sets `isUserFacing: false` and shows no default info
+  message.
 - Aggregate restriction failures (`maxNumberOfFiles` or `maxTotalFileSize`)
   emit `restriction-failed` (with `file` as `undefined`) and reject the **entire
   incoming batch** without throwing (emitting `files-added` with `[]`).
@@ -1017,8 +1020,9 @@ eligible).
 Synchronously emit `cancel-all`, remove all files via
 [`removeFiles()`](#removefilesfileids) (requesting abort on all in-progress
 uploads), and reset upload state (`currentUploads`, `totalProgress`, `error`,
-`allowNewUpload`, `recoveredState`). If you are using the Transloadit plugin,
-this also cancels running assemblies — even after an upload has finished.
+`allowNewUpload`, `recoveredState`). If you are using the Transloadit plugin, this also cancels tracked assemblies
+(including assemblies still encoding after upload when `waitForEncoding` or
+`waitForMetadata` is enabled).
 `cancelAll()` returns `void` and does not await asynchronous server-side abort
 requests. Unlike [`removeFile()`](#removefilefileid), `cancelAll()` clears and
 cancels the entire queue rather than individual files.
@@ -1343,11 +1347,12 @@ When `mode` is `'determinate'`, also add the `value` property:
 
 #### `progress`
 
-Fired when Uppy’s instance-wide total upload progress is recalculated across all
-files currently in state (including previously completed files that have not
-been cleared). Unlike [`upload-progress`](#upload-progress), total progress
-updates are **throttled to 500 ms** (`leading: true, trailing: true`) to keep UI
-re-renders and focus handling responsive during large uploads.
+Fired when Uppy’s instance-wide total upload progress is recalculated across
+started, processing, and previously completed files currently in state
+(excluding unstarted queued files). Unlike [`upload-progress`](#upload-progress),
+total progress updates are **throttled to 500 ms**
+(`leading: true, trailing: true`) to keep UI re-renders and focus handling
+responsive during large uploads.
 
 `progress` is emitted right before `state.totalProgress` is updated, so read the
 `progress` argument inside your handler rather than
