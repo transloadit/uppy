@@ -52,6 +52,8 @@ export default class BasePlugin<
 
   defaultLocale: OptionalPluralizeLocale
 
+  declare protected titleLocaleKey?: string | undefined
+
   i18n!: I18n
 
   i18nArray!: Translator['translateArray']
@@ -86,7 +88,6 @@ export default class BasePlugin<
 
   setOptions(newOpts: Partial<Opts>): void {
     this.opts = { ...this.opts, ...newOpts }
-    this.setPluginState(undefined) // so that UI re-renders with new options
     this.i18nInit()
   }
 
@@ -99,6 +100,14 @@ export default class BasePlugin<
       this.uppy.opts.locale,
       this.opts.locale,
     ])
+    const key = this.titleLocaleKey
+    if (key && 'title' in this) {
+      // Stop translating a changed title, even if a later translation matches it.
+      // To pin the current wording, set it in the source's locale.
+      if (this.i18n && this.title !== this.i18n(key))
+        this.titleLocaleKey = undefined
+      else this.title = translator.translate(key)
+    }
     this.i18n = translator.translate.bind(translator)
     this.i18nArray = translator.translateArray.bind(translator)
     this.setPluginState(undefined) // so that UI re-renders and we see the updated locale

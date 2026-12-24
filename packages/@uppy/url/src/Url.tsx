@@ -110,7 +110,8 @@ export default class Url<M extends Meta, B extends Body> extends UIPlugin<
     this.defaultLocale = locale
 
     this.i18nInit()
-    this.title = this.i18n('pluginNameUrl')
+    this.titleLocaleKey = 'pluginNameUrl'
+    this.title = this.i18n(this.titleLocaleKey)
 
     this.hostname = this.opts.companionUrl
 

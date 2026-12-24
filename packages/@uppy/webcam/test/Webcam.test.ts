@@ -7,6 +7,32 @@ import Webcam from '../lib/index.js'
 const RealMediaRecorder = globalThis.MediaRecorder
 
 describe('Webcam', () => {
+  it('uses the camera translation even with a custom plugin ID', () => {
+    using uppy = new Uppy().use(Webcam, { id: 'Recorder' })
+    const webcam = uppy.getPlugin<Webcam<any, any>>('Recorder')!
+
+    uppy.setOptions({ locale: { strings: { pluginNameCamera: 'Record' } } })
+    expect(webcam.title).toBe('Record')
+
+    webcam.title = 'My camera'
+    uppy.setOptions({ locale: { strings: { pluginNameCamera: 'My camera' } } })
+    uppy.setOptions({ locale: { strings: {} } })
+    expect(webcam.title).toBe('My camera')
+  })
+
+  it('keeps the camera name configured in the plugin locale', () => {
+    using uppy = new Uppy().use(Webcam, {
+      locale: { strings: { pluginNameCamera: 'Front camera' } },
+    })
+    uppy.setOptions({ locale: { strings: { cancel: 'Stop' } } })
+    const webcam = uppy.getPlugin('Webcam')!
+    expect(webcam.title).toBe('Front camera')
+
+    webcam.setOptions({ locale: { strings: { pluginNameCamera: 'Camera' } } })
+    uppy.setOptions({ locale: { strings: { pluginNameCamera: 'Record' } } })
+    expect(webcam.title).toBe('Camera')
+  })
+
   describe('_getMediaRecorderOptions', () => {
     it('should not have a mimeType set if no preferences given', () => {
       // @ts-expect-error

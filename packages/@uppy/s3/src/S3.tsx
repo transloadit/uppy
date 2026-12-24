@@ -407,7 +407,8 @@ export default class S3<M extends Meta, B extends Body>
 
     this.defaultLocale = locale
     this.i18nInit()
-    this.title = this.i18n('pluginNameS3')
+    this.titleLocaleKey = 'pluginNameS3'
+    this.title = this.i18n(this.titleLocaleKey)
     this.icon = () => <StorageIcon className="uppy-DashboardTab-iconS3" />
 
     this.provider = new S3SimpleAuthProvider(uppy, {

@@ -13,6 +13,28 @@ function render(html: string) {
   return root
 }
 
+test('refreshes the standalone title when the locale changes', () => {
+  using uppy = new Uppy().use(Url, { companionUrl: 'http://localhost:3020' })
+  const url = uppy.getPlugin('Url')!
+  expect(url.title).toBe('Link')
+
+  uppy.setOptions({ locale: { strings: { pluginNameUrl: 'Web link' } } })
+  expect(url.i18n('pluginNameUrl')).toBe('Web link')
+  expect(url.title).toBe('Web link')
+
+  let renderedTitle = url.title
+  uppy.once('state-update', () => {
+    renderedTitle = url.title
+  })
+  url.setOptions({ locale: { strings: { pluginNameUrl: 'Paste a URL' } } })
+  expect(renderedTitle).toBe('Paste a URL')
+  url.setOptions({ locale: { strings: {} } })
+  expect(url.title).toBe('Web link')
+
+  uppy.setOptions({ locale: undefined })
+  expect(url.title).toBe('Link')
+})
+
 test('should return correct file name with URL plugin from remote image with Content-Disposition', async () => {
   render('<div id="uppy"></div>')
   using uppy = new Uppy().use(Url, {

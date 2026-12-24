@@ -112,7 +112,8 @@ export default class GoogleDrive<M extends Meta, B extends Body>
     this.defaultLocale = locale
 
     this.i18nInit()
-    this.title = this.i18n('pluginNameGoogleDrive')
+    this.titleLocaleKey = 'pluginNameGoogleDrive'
+    this.title = this.i18n(this.titleLocaleKey)
 
     this.render = this.render.bind(this)
   }

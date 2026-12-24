@@ -10,6 +10,7 @@ import { useCallback } from 'preact/hooks'
 type AuthViewProps<M extends Meta, B extends Body> = {
   loading: boolean | string
   pluginName: string
+  isGoogleDrive: boolean
   pluginIcon: () => h.JSX.Element
   i18n: I18n
   handleAuth: ProviderViews<M, B>['handleAuth']
@@ -54,17 +55,15 @@ function GoogleIcon() {
 
 function DefaultForm<M extends Meta, B extends Body>({
   pluginName,
+  isGoogleDrive,
   i18n,
   onAuth,
 }: {
   pluginName: string
+  isGoogleDrive: boolean
   i18n: I18n
   onAuth: AuthViewProps<M, B>['handleAuth']
 }) {
-  // In order to comply with Google's brand we need to create a different button
-  // for the Google Drive plugin
-  const isGoogleDrive = pluginName === 'Google Drive'
-
   const onSubmit = useCallback(
     (e: Event) => {
       e.preventDefault()
@@ -97,23 +96,14 @@ function DefaultForm<M extends Meta, B extends Body>({
   )
 }
 
-const defaultRenderForm = ({
-  pluginName,
-  i18n,
-  onAuth,
-}: {
-  pluginName: string
-  i18n: I18n
-  onAuth: AuthViewProps<Meta, Body>['handleAuth']
-}) => <DefaultForm pluginName={pluginName} i18n={i18n} onAuth={onAuth} />
-
 export default function AuthView<M extends Meta, B extends Body>({
   loading,
   pluginName,
+  isGoogleDrive,
   pluginIcon,
   i18n,
   handleAuth,
-  renderForm = defaultRenderForm,
+  renderForm,
 }: AuthViewProps<M, B>) {
   return (
     <div className="uppy-Provider-auth">
@@ -124,7 +114,16 @@ export default function AuthView<M extends Meta, B extends Body>({
         })}
       </div>
 
-      {renderForm({ pluginName, i18n, loading, onAuth: handleAuth })}
+      {renderForm ? (
+        renderForm({ pluginName, i18n, loading, onAuth: handleAuth })
+      ) : (
+        <DefaultForm
+          pluginName={pluginName}
+          isGoogleDrive={isGoogleDrive}
+          i18n={i18n}
+          onAuth={handleAuth}
+        />
+      )}
     </div>
   )
 }

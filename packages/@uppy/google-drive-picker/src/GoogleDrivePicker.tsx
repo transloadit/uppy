@@ -56,7 +56,8 @@ export default class GoogleDrivePicker<M extends Meta, B extends Body>
 
     this.defaultLocale = locale
     this.i18nInit()
-    this.title = this.i18n('pluginNameGoogleDrivePicker')
+    this.titleLocaleKey = 'pluginNameGoogleDrivePicker'
+    this.title = this.i18n(this.titleLocaleKey)
 
     this.setPluginState({
       loading: false,
