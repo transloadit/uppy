@@ -8768,7 +8768,7 @@ __metadata:
     "@uppy/status-bar": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
     ng-packagr: "npm:^22.3.0"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     rxjs: "npm:~7.8.0"
     tslib: "npm:^2.8.1"
     typescript: "npm:^6.0.3"
@@ -8793,7 +8793,7 @@ __metadata:
     "@uppy-dev/tsconfig": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
     cssnano: "npm:^10.1.0"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     postcss: "npm:^8.5.32"
     postcss-cli: "npm:^12.0.0"
     preact: "npm:^10.29.2"
@@ -8816,7 +8816,7 @@ __metadata:
     "@uppy/core": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
     msw: "npm:^3.0.3"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     type-fest: "npm:^5.10.0"
     typescript: "npm:^7.0.2"
     vitest: "npm:^5.1.2"
@@ -8913,7 +8913,7 @@ __metadata:
     clsx: "npm:^2.1.1"
     cssnano: "npm:^10.1.0"
     dequal: "npm:^2.0.3"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     postcss: "npm:^8.5.32"
     postcss-cli: "npm:^12.0.0"
     preact: "npm:^10.29.2"
@@ -8947,7 +8947,7 @@ __metadata:
     "@uppy-dev/tsconfig": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
     compressorjs: "npm:^1.4.0"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     typescript: "npm:^7.0.2"
     vite: "npm:^8.3.5"
     vitest: "npm:^5.1.2"
@@ -8978,7 +8978,7 @@ __metadata:
     nanoid: "npm:^6.0.2"
     p-queue: "npm:^9.3.3"
     p-retry: "npm:^8.0.0"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     postcss: "npm:^8.5.32"
     postcss-cli: "npm:^12.0.0"
     preact: "npm:^10.29.2"
@@ -9009,7 +9009,7 @@ __metadata:
     lodash: "npm:^4.18.1"
     msw: "npm:^3.0.3"
     nanoid: "npm:^6.0.2"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     postcss: "npm:^8.5.32"
     postcss-cli: "npm:^12.0.0"
     preact: "npm:^10.29.2"
@@ -9103,7 +9103,7 @@ __metadata:
     "@uppy/xhr-upload": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
     lodash: "npm:^4.18.1"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     typescript: "npm:^7.0.2"
     vitest: "npm:^5.1.2"
   peerDependencies:
@@ -9222,7 +9222,7 @@ __metadata:
     "@uppy/dropbox": "workspace:^"
     "@uppy/unsplash": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
     typescript: "npm:^7.0.2"
@@ -9264,7 +9264,7 @@ __metadata:
     "@uppy/url": "workspace:^"
     "@uppy/zoom": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     typescript: "npm:^7.0.2"
     vitest: "npm:^5.1.2"
   peerDependencies:
@@ -9285,7 +9285,7 @@ __metadata:
     "@uppy/dashboard": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
     msw: "npm:^3.0.3"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     preact: "npm:^10.29.2"
     type-fest: "npm:^5.10.0"
     typescript: "npm:^7.0.2"
@@ -9338,7 +9338,7 @@ __metadata:
     "@uppy/components": "workspace:^"
     "@uppy/core": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     svelte: "npm:^5.56.5"
     svelte-check: "npm:^4.7.7"
     typescript: "npm:^6.0.3"
@@ -9369,7 +9369,7 @@ __metadata:
   dependencies:
     "@uppy-dev/tsconfig": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     typescript: "npm:^7.0.2"
     vitest: "npm:^5.1.2"
   peerDependencies:
@@ -9389,7 +9389,7 @@ __metadata:
     "@uppy/s3": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
     msw: "npm:^3.0.3"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     preact: "npm:^10.29.2"
     typescript: "npm:^7.0.2"
     vitest: "npm:^5.1.2"
@@ -9410,7 +9410,7 @@ __metadata:
     "@vitest/browser-playwright": "npm:^5.1.2"
     component-emitter: "npm:^2.0.0"
     msw: "npm:^3.0.3"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     typescript: "npm:^7.0.2"
     vitest: "npm:^5.1.2"
   peerDependencies:
@@ -9425,7 +9425,7 @@ __metadata:
     "@uppy-dev/tsconfig": "workspace:^"
     "@uppy/core": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     tus-js-client: "npm:^4.3.1"
     typescript: "npm:^7.0.2"
     vitest: "npm:^5.1.2"
@@ -9456,7 +9456,7 @@ __metadata:
     "@vitest/browser-playwright": "npm:^5.1.2"
     cssnano: "npm:^10.1.0"
     nanoid: "npm:^6.0.2"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     postcss: "npm:^8.5.32"
     postcss-cli: "npm:^12.0.0"
     preact: "npm:^10.29.2"
@@ -9476,7 +9476,7 @@ __metadata:
     "@uppy/components": "workspace:^"
     "@uppy/core": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     shallow-equal: "npm:^3.1.0"
     typescript: "npm:^7.0.2"
     vitest: "npm:^5.1.2"
@@ -9509,7 +9509,7 @@ __metadata:
     "@vitest/browser-playwright": "npm:^5.1.2"
     cssnano: "npm:^10.1.0"
     is-mobile: "npm:^5.0.0"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     postcss: "npm:^8.5.32"
     postcss-cli: "npm:^12.0.0"
     preact: "npm:^10.29.2"
@@ -9544,7 +9544,7 @@ __metadata:
     "@uppy/dashboard": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
     msw: "npm:^3.0.3"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     typescript: "npm:^7.0.2"
     vitest: "npm:^5.1.2"
   peerDependencies:
@@ -13513,7 +13513,7 @@ __metadata:
     "@vitejs/plugin-react": "npm:^6.1.2"
     "@vitest/browser-playwright": "npm:^5.1.2"
     msw: "npm:^3.0.3"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
     tailwindcss: "npm:^4.3.3"
@@ -13573,7 +13573,7 @@ __metadata:
     "@uppy/webcam": "npm:*"
     "@vitest/browser-playwright": "npm:^5.1.2"
     msw: "npm:^3.0.3"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     svelte: "npm:^5.56.5"
     svelte-check: "npm:^4.7.7"
     tailwindcss: "npm:^4.3.3"
@@ -13616,7 +13616,7 @@ __metadata:
     "@vitejs/plugin-vue": "npm:^6.0.11"
     "@vitest/browser-playwright": "npm:^5.1.2"
     msw: "npm:^3.0.3"
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
     tailwindcss: "npm:^4.3.3"
     vite: "npm:^8.3.5"
     vitest: "npm:^5.1.2"
@@ -19753,23 +19753,23 @@ __metadata:
   languageName: node
   linkType: hard
 
-"playwright-core@npm:1.65.2":
-  version: 1.65.2
-  resolution: "playwright-core@npm:1.65.2"
+"playwright-core@npm:1.66.0":
+  version: 1.66.0
+  resolution: "playwright-core@npm:1.66.0"
   bin:
     playwright-core: cli.js
-  checksum: 10/e48bdde4e248473231283b530ab90e95fd671e6e63a71676d73ec686aa92d9760ba21381beb84548079c264d836863f3a047df8d9604e716ba8f819a24f45b56
+  checksum: 10/62b0c7d47c497720d2834208b815cfdcc9112b2896131c6c48fe619770a78811d85e58e424acb9fbb38fd8b8ec66624e49bc86798cc57bbf79da9f67b7b8b68b
   languageName: node
   linkType: hard
 
-"playwright@npm:1.65.2":
-  version: 1.65.2
-  resolution: "playwright@npm:1.65.2"
+"playwright@npm:1.66.0":
+  version: 1.66.0
+  resolution: "playwright@npm:1.66.0"
   dependencies:
-    playwright-core: "npm:1.65.2"
+    playwright-core: "npm:1.66.0"
   bin:
     playwright: cli.js
-  checksum: 10/b688daed233962af11b5f722f715330bb4db52cdfc6d9f5f760ce5614ca5adc0fa2663a4f122e3878859711d27cd59da51210907486f6c9db81379ec2eed3b8f
+  checksum: 10/e9927da6c08be7585195fb704dab574eb30fc771c97386407d299092cc77bc4532a517727ec9ccbfb595435e6f218982b0a42e1f82845a9453e89194b0ee6098
   languageName: node
   linkType: hard
 
