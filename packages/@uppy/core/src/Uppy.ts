@@ -1836,13 +1836,16 @@ export class Uppy<
     this.on('upload-error', (file, error, response) => {
       errorHandler(error, file, response)
 
-      if (typeof error === 'object' && error.message) {
-        this.log(error.message, 'error')
+      // A Companion code has a message to show even when its own is empty.
+      const details =
+        typeof error === 'object' ? this.#userFacingMessage(error, file) : ''
+      if (typeof error === 'object' && (error.message || details)) {
+        this.log(error.message || details, 'error')
         const newError = new Error(
           this.i18n('failedToUpload', { file: file?.name ?? '' }),
         ) as any // we may want a new custom error here
         newError.isUserFacing = true // todo maybe don't do this with all errors?
-        newError.details = this.#userFacingMessage(error, file)
+        newError.details = details
         if (error.details) {
           newError.details += ` ${error.details}`
         }
