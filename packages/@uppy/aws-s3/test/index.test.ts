@@ -2058,6 +2058,50 @@ describe('AwsS3', () => {
       expect(signRequest.mock.calls[0][0].key).toBe('custom-two.txt')
     })
 
+    test('with several signing modes, warns and uses companionEndpoint', async () => {
+      let companionRequests = 0
+      network.use(
+        http.get('https://companion.example.com/s3/params', () => {
+          companionRequests++
+          return HttpResponse.json({
+            url: 'https://s3-post.example.com/',
+            fields: { key: 'from-companion' },
+          })
+        }),
+        http.post(
+          'https://s3-post.example.com/',
+          () =>
+            new HttpResponse('', {
+              status: 204,
+              headers: { Location: 'https://s3-post.example.com/uploaded' },
+            }),
+        ),
+      )
+      const signRequest = signer('direct.example.com')
+      const warn = vi.fn()
+      const bothModes = {
+        signRequest,
+        companionEndpoint: 'https://companion.example.com',
+      }
+      using core = new Core({
+        logger: { debug: () => {}, warn, error: () => {} },
+      }).use(AwsS3, { ...bothModes, shouldUseMultipart: false })
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls[0][0]).toContain('Pass only one of')
+      addSmallFile(core, 'one.txt')
+      await core.upload()
+
+      const plugin = core.getPlugin<AwsS3<any, any>>('AwsS3')!
+      plugin.setOptions({ signRequest })
+      plugin.setOptions(bothModes)
+      expect(warn).toHaveBeenCalledTimes(2)
+      addSmallFile(core, 'two.txt')
+      await core.upload()
+
+      expect(companionRequests).toBe(2)
+      expect(signRequest).not.toHaveBeenCalled()
+    })
+
     test('invalid signing options throw and leave the old options and client intact', async () => {
       network.use(http.put('https://bucket-ok.example.com/:key', okPut))
       const signA = signer('bucket-ok.example.com')
@@ -2068,12 +2112,6 @@ describe('AwsS3', () => {
       const plugin = core.getPlugin<AwsS3<any, any>>('AwsS3')!
       const optsBefore = plugin.opts
 
-      expect(() =>
-        plugin.setOptions({
-          signRequest: signA,
-          companionEndpoint: 'https://companion.example.com',
-        } as any),
-      ).toThrow('mutually exclusive')
       expect(() =>
         plugin.setOptions({ signRequest: 'not-a-fn' } as any),
       ).toThrow('signRequest must be a function')
