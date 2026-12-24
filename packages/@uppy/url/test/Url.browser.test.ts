@@ -1,6 +1,10 @@
+import type { Body, Meta } from '@uppy/core'
+import type { RequestClient } from '@uppy/core/companion-client'
+
 import Uppy from '@uppy/core'
+import { RateLimitedQueue } from '@uppy/core/utils'
 import Url from '@uppy/url'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { page } from 'vitest/browser'
 
 // Normally you would use one of vitest's framework renderers, such as vitest-browser-react,
@@ -12,6 +16,103 @@ function render(html: string) {
   document.body.appendChild(root)
   return root
 }
+
+test.each([
+  {
+    global: {},
+    link: {},
+    expected: 'Cannot connect to the server hosting this file',
+  },
+  { global: { urlCannotConnect: 'Global' }, link: {}, expected: 'Global' },
+  {
+    global: { urlCannotConnect: 'Global' },
+    link: { urlCannotConnect: 'Link' },
+    expected: 'Link',
+  },
+])(
+  'shows "$expected" for an unreachable server at lookup and upload',
+  async ({ global, link, expected }) => {
+    const companionUrl = 'https://companion.test'
+    using uppy = new Uppy({
+      locale: { strings: global, pluralize: () => 0 },
+    }).use(Url, {
+      id: 'custom-link',
+      companionUrl,
+      target: render(''),
+      locale: { strings: link },
+    })
+    // what Companion answers when it cannot reach the file server
+    const unreachable = () =>
+      Response.json(
+        {
+          code: 'URL_CANNOT_CONNECT',
+          message: 'Cannot connect to the server hosting this file',
+        },
+        { status: 502 },
+      )
+    using request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(unreachable())
+      .mockResolvedValueOnce(
+        Response.json({ name: 'file.txt', size: 1, type: 'text/plain' }),
+      )
+      .mockImplementation(async () => unreachable())
+    await page.getByRole('textbox').fill('https://files.test/file.txt')
+    const submit = page.getByRole('button')
+    await submit.click()
+    await expect.poll(() => uppy.getState().info.length).toBe(1)
+    expect(uppy.getState().info[0]!.message).toBe(expected)
+
+    await submit.click()
+    await expect.poll(() => uppy.getFiles().length).toBe(1)
+    const [file] = uppy.getFiles()
+    expect.assert(file?.isRemote)
+    const client = uppy.getRequestClientForFile<RequestClient<Meta, Body>>(file)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      vi.setTimerTickMode('nextTimerAsync')
+      await expect(
+        client.uploadRemoteFile(
+          file,
+          {},
+          {
+            signal: new AbortController().signal,
+            getQueue: () => new RateLimitedQueue(),
+          },
+        ),
+      ).rejects.toMatchObject({ statusCode: 502 })
+      // a 502 is retried
+      expect(
+        request.mock.calls.filter(([url]) => url === `${companionUrl}/url/get`)
+          .length,
+      ).toBeGreaterThan(1)
+      expect(uppy.getFile(file.id).error).toBe(expected)
+      expect(uppy.getState().info.at(-1)?.details).toBe(expected)
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)
+
+test('keeps the generic message for older Companion responses without a code', async () => {
+  using uppy = new Uppy().use(Url, {
+    companionUrl: 'https://companion.test',
+    target: render(''),
+  })
+  using _request = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(
+      Response.json(
+        { message: 'failed to fetch URL metadata' },
+        { status: 500 },
+      ),
+    )
+  await page.getByRole('textbox').fill('https://files.test/file.txt')
+  await page.getByRole('button').click()
+  await expect
+    .poll(() => uppy.getState().info[0]?.message)
+    .toBe('Companion failed to fetch this URL, please make sure it’s correct')
+})
 
 test('should return correct file name with URL plugin from remote image with Content-Disposition', async () => {
   render('<div id="uppy"></div>')

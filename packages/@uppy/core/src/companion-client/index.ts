@@ -21,6 +21,7 @@ export type {
 
 export { isAuthError } from './AuthError.js'
 export { defaultStorage } from './defaultStorage.js'
+export { describeCompanionError } from './errorCodes.js'
 export { default as getAllowedHosts } from './getAllowedHosts.js'
 export {
   createGooglePickerController,
