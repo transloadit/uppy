@@ -57,6 +57,7 @@ en_US.strings = {
   compressedX: 'Saved %{size} by compressing images',
   compressingImages: 'Compressing images...',
   connectedToInternet: 'Connected to the Internet',
+  convertingHeic: 'Converting photo to JPEG...',
   copiedSmartCdnUrl: 'Smart CDN URL copied to clipboard',
   copyLink: 'Copy link',
   copyLinkToClipboardFallback: 'Copy the URL below',
@@ -143,6 +144,8 @@ en_US.strings = {
   generatingThumbnails: 'Generating thumbnails...',
   googleDrivePickerFailed:
     'Google Drive could not be loaded. If this keeps happening, try allowing third-party cookies for this site.',
+  heicConversionFailed: 'Could not convert %{file} to JPEG.',
+  heicSequenceUnsupported: 'HEIF image sequences are not supported (%{file}).',
   import: 'Import',
   importFiles: 'Import files from:',
   importFrom: 'Import from %{name}',

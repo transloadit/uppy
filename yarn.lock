@@ -9149,7 +9149,34 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@uppy/image-editor@npm:*, @uppy/image-editor@workspace:*, @uppy/image-editor@workspace:packages/@uppy/image-editor":
+"@uppy/heic@workspace:packages/@uppy/heic":
+  version: 0.0.0-use.local
+  resolution: "@uppy/heic@workspace:packages/@uppy/heic"
+  dependencies:
+    "@types/node": "npm:^22.20.1"
+    "@uppy-dev/msw-setup": "workspace:^"
+    "@uppy-dev/tsconfig": "workspace:^"
+    "@uppy/core": "workspace:^"
+    "@uppy/dashboard": "workspace:^"
+    "@uppy/image-editor": "workspace:^"
+    "@uppy/xhr-upload": "workspace:^"
+    "@vitest/browser-playwright": "npm:^5.1.2"
+    heic-to: "npm:1.6.7"
+    msw: "npm:^3.0.3"
+    playwright: "npm:1.65.2"
+    typescript: "npm:^7.0.2"
+    vite: "npm:^8.3.5"
+    vitest: "npm:^5.1.2"
+  peerDependencies:
+    "@uppy/core": "workspace:^"
+    heic-to: ^1.6.7
+  peerDependenciesMeta:
+    heic-to:
+      optional: true
+  languageName: unknown
+  linkType: soft
+
+"@uppy/image-editor@npm:*, @uppy/image-editor@workspace:*, @uppy/image-editor@workspace:^, @uppy/image-editor@workspace:packages/@uppy/image-editor":
   version: 0.0.0-use.local
   resolution: "@uppy/image-editor@workspace:packages/@uppy/image-editor"
   dependencies:
@@ -14852,6 +14879,13 @@ __metadata:
     "@types/set-cookie-parser": "npm:^2.4.10"
     set-cookie-parser: "npm:^3.0.1"
   checksum: 10/f71d7aff5f0c0ceff089a0da9d3c80dd67d4a2177de2f049b3a1cdc027d56acd1f04bc44aa561f1715d0ccaa4efb704ae05b48dc9234fbf143439d0f692e1922
+  languageName: node
+  linkType: hard
+
+"heic-to@npm:1.6.7":
+  version: 1.6.7
+  resolution: "heic-to@npm:1.6.7"
+  checksum: 10/cf59500545412eab415da30aad6d4eb9594a4c2cc77bbab7f7c49bf762173e7f2462258396444132480a3bd059cf3ddb7b7571eb1e58cf7d9e4ae1019f8f962c
   languageName: node
   linkType: hard
 

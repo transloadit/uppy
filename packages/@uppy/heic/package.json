@@ -1,0 +1,67 @@
+{
+  "name": "@uppy/heic",
+  "description": "Convert local HEIC and HEIF still photos to JPEG before upload.",
+  "version": "0.0.0",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc --build tsconfig.build.json",
+    "typecheck": "tsc --build",
+    "test": "vitest run --browser=chromium --silent='passed-only'"
+  },
+  "keywords": [
+    "uppy",
+    "uppy-plugin",
+    "heic",
+    "heif",
+    "jpeg"
+  ],
+  "homepage": "https://uppy.io",
+  "bugs": {
+    "url": "https://github.com/transloadit/uppy/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/transloadit/uppy.git"
+  },
+  "files": [
+    "src",
+    "lib",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "exports": {
+    ".": "./lib/index.js",
+    "./heic-to": "./lib/heic-to.js",
+    "./package.json": "./package.json"
+  },
+  "peerDependencies": {
+    "@uppy/core": "workspace:^",
+    "heic-to": "^1.6.7"
+  },
+  "peerDependenciesMeta": {
+    "heic-to": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.1",
+    "@uppy-dev/msw-setup": "workspace:^",
+    "@uppy-dev/tsconfig": "workspace:^",
+    "@uppy/core": "workspace:^",
+    "@uppy/dashboard": "workspace:^",
+    "@uppy/image-editor": "workspace:^",
+    "@uppy/xhr-upload": "workspace:^",
+    "@vitest/browser-playwright": "^5.1.2",
+    "heic-to": "1.6.7",
+    "msw": "^3.0.3",
+    "playwright": "1.65.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.5",
+    "vitest": "^5.1.2"
+  }
+}

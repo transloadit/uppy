@@ -1,4 +1,4 @@
-import type { DefinePluginOpts, UIPluginOptions, Uppy } from '@uppy/core'
+import type { DefinePluginOpts, State, UIPluginOptions, Uppy } from '@uppy/core'
 import type { Body, LocalUppyFile, Meta, UppyFile } from '@uppy/core/utils'
 
 import { UIPlugin } from '@uppy/core'
@@ -142,6 +142,8 @@ export default class ThumbnailGenerator<
   queue: string[]
 
   queueProcessing: boolean
+
+  #activeRequests = new Map<string, symbol>()
 
   defaultThumbnailDimension: number
 
@@ -331,16 +333,22 @@ export default class ThumbnailGenerator<
 
   async requestThumbnail(file: UppyFile<M, B>): Promise<void> {
     if (isPreviewSupported(file.type) && !file.isRemote) {
+      const token = Symbol('thumbnail-request')
+      this.#activeRequests.set(file.id, token)
+      const isStale = () =>
+        this.#activeRequests.get(file.id) !== token ||
+        this.uppy.getFile(file.id)?.data !== file.data
+
       try {
         const preview = await this.createThumbnail(
           file,
           this.opts.thumbnailWidth,
           this.opts.thumbnailHeight,
         )
-        // The file was removed while its thumbnail was generated: nothing
-        // will show or revoke this URL.
-        if (!this.uppy.getFile(file.id)) {
-          URL.revokeObjectURL(preview)
+        // The file was removed, cleared, re-added, superseded by a newer
+        // thumbnail request, or its data changed while generating.
+        if (isStale()) {
+          if (isObjectURL(preview)) URL.revokeObjectURL(preview)
           return
         }
         this.setPreviewURL(file.id, preview)
@@ -351,8 +359,7 @@ export default class ThumbnailGenerator<
           preview,
         )
       } catch (err) {
-        // A removed file has nobody waiting for its thumbnail.
-        if (!this.uppy.getFile(file.id)) return
+        if (isStale()) return
         this.uppy.log(
           `[ThumbnailGenerator] Failed thumbnail for ${file.id}:`,
           'warning',
@@ -363,6 +370,10 @@ export default class ThumbnailGenerator<
           this.uppy.getFile(file.id),
           toError(err),
         )
+      } finally {
+        if (this.#activeRequests.get(file.id) === token) {
+          this.#activeRequests.delete(file.id)
+        }
       }
     }
   }
@@ -392,6 +403,7 @@ export default class ThumbnailGenerator<
    * Clean up the thumbnail for a file. Cancel lazy requests and free the thumbnail URL.
    */
   onFileRemoved = (file: UppyFile<M, B>): void => {
+    this.#activeRequests.delete(file.id)
     const index = this.queue.indexOf(file.id)
     if (index !== -1) {
       this.queue.splice(index, 1)
@@ -400,6 +412,20 @@ export default class ThumbnailGenerator<
     // Clean up object URLs.
     if (file.preview && isObjectURL(file.preview)) {
       URL.revokeObjectURL(file.preview)
+    }
+  }
+
+  onStateUpdate = (prevState: State<M, B>, nextState: State<M, B>): void => {
+    if (
+      prevState.files === nextState.files ||
+      this.#activeRequests.size === 0
+    ) {
+      return
+    }
+    for (const id of this.#activeRequests.keys()) {
+      if (!nextState.files[id]) {
+        this.#activeRequests.delete(id)
+      }
     }
   }
 
@@ -456,6 +482,7 @@ export default class ThumbnailGenerator<
   override install(): void {
     this.uppy.on('file-removed', this.onFileRemoved)
     this.uppy.on('cancel-all', this.onAllFilesRemoved)
+    this.uppy.on('state-update', this.onStateUpdate)
 
     if (this.opts.lazy) {
       this.uppy.on('thumbnail:request', this.onFileAdded)
@@ -474,6 +501,8 @@ export default class ThumbnailGenerator<
   override uninstall(): void {
     this.uppy.off('file-removed', this.onFileRemoved)
     this.uppy.off('cancel-all', this.onAllFilesRemoved)
+    this.uppy.off('state-update', this.onStateUpdate)
+    this.#activeRequests.clear()
 
     if (this.opts.lazy) {
       this.uppy.off('thumbnail:request', this.onFileAdded)
