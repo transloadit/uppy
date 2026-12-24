@@ -112,6 +112,7 @@ describe('Companion socket token requests', () => {
     { status: 423, body: { message: 'Locked' } },
     { status: 429, body: { message: 'Too many requests' } },
     { status: 503, body: { message: 'Service unavailable' } },
+    { status: 502, body: { code: 'URL_CANNOT_CONNECT' } },
   ])('retries a $status but stops on a plain 404', async ({ status, body }) => {
     using uppy = new Uppy()
     const respond = vi
