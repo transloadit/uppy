@@ -100,6 +100,48 @@ and make sure to include styles for them as well.
 
 :::
 
+### Modal mode and cleanup
+
+By default (`inline: false`), Dashboard renders as a modal inside `target`
+(`'body'` by default). Open and close it programmatically via
+[`uppy.getPlugin('Dashboard')`](/docs/uppy#getpluginid), or pass a CSS selector
+or DOM `Element` to [`trigger`](#trigger) (which Dashboard attaches and cleans
+up automatically).
+
+When unmounting a component or view, call [`uppy.destroy()`](/docs/uppy#destroy)
+to request cancellation of active uploads, uninstall Dashboard and any other
+plugins, and remove Uppy’s mounted DOM element inside `target` (your own
+container element remains). If you only want to swap out Dashboard while keeping
+the `Uppy` instance, call `uppy.removePlugin(dashboard)` instead:
+
+```js
+import Uppy from '@uppy/core'
+import Dashboard from '@uppy/dashboard'
+
+import '@uppy/core/css/style.min.css'
+import '@uppy/dashboard/css/style.min.css'
+
+// `#modal-container` and `#open-modal` must exist in the DOM first.
+const uppy = new Uppy().use(Dashboard, {
+  target: '#modal-container', // or 'body' (default)
+  closeModalOnClickOutside: true,
+})
+
+const dashboard = uppy.getPlugin('Dashboard')
+const openButton = document.querySelector('#open-modal')
+const onOpen = () => dashboard?.openModal()
+openButton?.addEventListener('click', onOpen)
+
+// Close programmatically:
+// dashboard?.closeModal()
+
+// Tear down Dashboard, Uppy, and any custom DOM listeners on unmount:
+function cleanup() {
+  openButton?.removeEventListener('click', onOpen)
+  uppy.destroy()
+}
+```
+
 ### Dragging and dropping folders
 
 Dragging and dropping folders onto the Dashboard works out of the box in
@@ -267,7 +309,7 @@ This is what the Dashboard sets by default:
 
 ```js
 const doneButtonHandler = () => {
-  this.uppy.cancelAll()
+  this.uppy.clear()
   this.requestCloseModal()
 }
 ```
@@ -291,15 +333,35 @@ Show the remove button on every file after a successful upload (`boolean`,
 default: `false`).
 
 Enabling this option only shows the remove `X` button in the Dashboard UI, but
-to actually send a request you should listen to
-[`file-removed`](https://uppy.io/docs/uppy/#file-removed) event and add your
-logic there.
+to actually delete the file on your server you should listen to the
+[`file-removed`](/docs/uppy#file-removed) event and add your logic there.
+Because [`cancelAll()`](/docs/uppy#cancelall) and
+[`destroy()`](/docs/uppy#destroy) also emit `file-removed` for every file in
+state, guard against `cancel-all` so unmounting or cancelling another batch does
+not delete already-uploaded files (and if your app also calls `removeFile()` /
+`removeFiles()` programmatically on completed files, track explicit user removal
+as well).
 
 Example:
 
 ```js
-uppy.on('file-removed', (file, reason) => {
-  if (reason === 'removed-by-user') {
+let isCancellingAll = false
+
+uppy.on('cancel-all', () => {
+  isCancellingAll = true
+  // Reset after cancelAll() finishes emitting synchronous file-removed events.
+  queueMicrotask(() => {
+    isCancellingAll = false
+  })
+})
+
+uppy.on('file-removed', (file) => {
+  if (
+    !isCancellingAll &&
+    file.progress.uploadComplete &&
+    !file.progress.postprocess &&
+    !file.error
+  ) {
     sendDeleteRequestForFile(file)
   }
 })
