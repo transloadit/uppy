@@ -7,7 +7,11 @@ import { useEffect, useRef, useState } from 'react'
  * context or a denied permission is the usual cause, and both mean nothing
  * reached the clipboard.
  */
-export function useCopyToClipboard(text: string, resetAfter = 2000) {
+export function useCopyToClipboard(
+  text: string,
+  onCopy?: () => void,
+  resetAfter = 2000,
+) {
   const [copied, setCopied] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
@@ -22,6 +26,7 @@ export function useCopyToClipboard(text: string, resetAfter = 2000) {
     setCopied(true)
     clearTimeout(timer.current)
     timer.current = setTimeout(() => setCopied(false), resetAfter)
+    onCopy?.()
   }
 
   return { copied, copy }

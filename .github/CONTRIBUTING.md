@@ -156,3 +156,35 @@ its README.
 
 Pushes to `main` deploy the site to GitHub Pages
 ([`deploy-website.yml`](./workflows/deploy-website.yml)).
+
+## Pull request and review policy
+
+We trust each developer’s judgement. Default: self-review and merge. Ask a teammate for review when there’s a good reason to (see below).
+
+### Hard rules
+
+- Every PR gets at least one independent AI agent review before merging: a fresh agent that didn’t write the code (Dependabot patch/minor bumps and the changesets release PR are exempt).
+- Use frontier AI models by default (the latest top-tier model of a major provider, not mini/fast variants), both for writing and for reviewing code.
+- Companion must never ship breaking API changes, because it runs as a hosted Transloadit service. This covers HTTP endpoints, request/response shapes, config options/env vars, OAuth redirect URIs and compatibility with older `@uppy/companion-client` versions. Make changes additive and deprecate instead of removing.
+
+### Request a review from a teammate when the PR
+
+- adds roughly 50+ net lines of code (excluding tests, lockfiles, generated code and reformatting)
+- adds new functionality or features
+- adds or changes Companion endpoints
+- touches security-sensitive code (auth, tokens, cookies, CORS, URL fetching in Companion)
+- adds runtime dependencies, bumps a major dependency version, or changes CI/release/deploy workflows
+- adds or changes public API in any package (breaking or not)
+
+### Usually fine to merge after agent review and your own final review
+
+- simple bug fixes
+- refactors without behaviour change
+- small, safe improvements that add little code or complexity
+- improvements to dev tooling (e.g. dev server, internal scripts, test setup, linting config), but not CI/release/deploy workflows (see above)
+
+### Before merging, evaluate (with the help of independent review agents)
+
+- Is this change worth it?
+- Is this the right approach? Before judging the diff, have the agent sketch how it would solve the problem from scratch, including one fundamentally different approach, then say keep, adjust or redo. A redo only when it’s worth the switching cost.
+- What can be removed? Ask for a review only for unnecessary code: what can be deleted, inlined, or replaced by an existing helper, the standard library or an installed dependency, without losing behaviour, validation, error handling, security or accessibility. A skill such as `/ponytail-review` can do this pass.

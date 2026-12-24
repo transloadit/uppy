@@ -14,6 +14,9 @@ import {
   AlertCircle,
   CheckCircle2,
   File as FileIcon,
+  Image as ImageIcon,
+  ImagePlus,
+  Loader2,
   Pause,
   Play,
   RotateCcw,
@@ -36,6 +39,172 @@ function formatBytes(bytes: number | null): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
 }
 
+const RASTER_IMAGE = /^image\/(jpe?g|gif|png|bmp|webp|avif)$/i
+const SAFE_DATA_IMAGE = /^data:image\/(jpe?g|gif|png|bmp|webp|avif);base64,/i
+
+type PreviewKind = 'data' | 'blob' | 'http'
+
+function classifyPreviewUrl(url: string): PreviewKind | null {
+  if (!url) return null
+  if (SAFE_DATA_IMAGE.test(url)) return 'data'
+  try {
+    const { protocol } = new URL(url, 'https://example.invalid')
+    if (protocol === 'blob:') return 'blob'
+    if (protocol === 'https:' || protocol === 'http:') return 'http'
+    return null
+  } catch {
+    return null
+  }
+}
+
+interface FileThumbnailProps {
+  data: unknown
+  type: string
+  isRemote: boolean
+  preview: string | undefined
+}
+
+function FileThumbnail({ data, type, isRemote, preview }: FileThumbnailProps) {
+  const trimmedPreview = preview?.trim() ?? ''
+  const previewKind = classifyPreviewUrl(trimmedPreview)
+  const safeExternalPreview = previewKind ? trimmedPreview : null
+
+  const [previewEntry, setPreviewEntry] = useState<{
+    blob: Blob
+    mime: string
+    url: string
+  } | null>(null)
+  const [prevSource, setPrevSource] = useState({
+    preview: trimmedPreview,
+    data,
+  })
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  if (prevSource.preview !== trimmedPreview || prevSource.data !== data) {
+    setPrevSource({ preview: trimmedPreview, data })
+    setFailedSrc(null)
+  }
+
+  const activeExternalPreview =
+    safeExternalPreview && failedSrc !== safeExternalPreview
+      ? safeExternalPreview
+      : null
+  const blob =
+    !isRemote && !activeExternalPreview && data instanceof Blob ? data : null
+  const rawMime = (type || (blob ? blob.type : ''))
+    .split(';', 1)[0]!
+    .trim()
+    .toLowerCase()
+  const safeMime = blob && RASTER_IMAGE.test(rawMime) ? rawMime : null
+
+  useEffect(() => {
+    if (!blob || !safeMime) {
+      setPreviewEntry(null)
+      return undefined
+    }
+    // A blob URL opened as a document (e.g. "Open image in new tab") is
+    // rendered as its MIME type, so an SVG or HTML blob would run scripts
+    // with the app's origin. Only raster types get a URL, re-typed to the
+    // validated raster MIME regardless of the Blob's own type.
+    const url = URL.createObjectURL(blob.slice(0, blob.size, safeMime))
+    setPreviewEntry({ blob, mime: safeMime, url })
+    return () => {
+      URL.revokeObjectURL(url)
+      setPreviewEntry((current) => (current?.url === url ? null : current))
+    }
+  }, [blob, safeMime])
+
+  const localUrl =
+    previewEntry && previewEntry.blob === blob && previewEntry.mime === safeMime
+      ? previewEntry.url
+      : null
+  const src = activeExternalPreview ?? localUrl
+  const isHttpPreview = activeExternalPreview !== null && previewKind === 'http'
+
+  if (src && failedSrc !== src) {
+    return (
+      <img
+        key={src}
+        src={src}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        referrerPolicy={isHttpPreview ? 'no-referrer' : undefined}
+        className="size-full object-cover"
+        onError={() => setFailedSrc(src)}
+      />
+    )
+  }
+
+  const isImage = rawMime.startsWith('image/') || safeExternalPreview !== null
+  return (
+    <div className="flex size-full items-center justify-center">
+      {isImage ? (
+        <ImageIcon
+          className="size-8 text-muted-foreground"
+          aria-hidden="true"
+        />
+      ) : (
+        <FileIcon className="size-8 text-muted-foreground" aria-hidden="true" />
+      )}
+    </div>
+  )
+}
+
+interface FileDisplayInput {
+  name?: string | undefined
+  size: number | null
+  error?: string | null | undefined
+  isPaused?: boolean | undefined
+  progress?:
+    | {
+        percentage?: number | undefined
+        uploadComplete?: boolean | undefined
+        preprocess?:
+          | {
+              mode: 'determinate'
+              message: string
+              value: number
+            }
+          | {
+              mode: 'indeterminate'
+              message?: string | undefined
+              value?: 0 | undefined
+            }
+          | undefined
+      }
+    | undefined
+}
+
+function getFileDisplayState(file: FileDisplayInput) {
+  const fileName = file.name || 'file'
+  const pct = Math.min(
+    100,
+    Math.max(0, Math.round(file.progress?.percentage ?? 0)),
+  )
+  const isComplete = Boolean(file.progress?.uploadComplete)
+  const hasError = Boolean(file.error)
+  const preprocess = file.progress?.preprocess
+  const isPreprocessing = Boolean(preprocess) && !hasError && !isComplete
+  const preprocessLabel = preprocess?.message || 'Preparing...'
+  const progressValue = isPreprocessing
+    ? preprocess?.mode === 'determinate'
+      ? Math.min(100, Math.max(0, Math.round(preprocess.value * 100)))
+      : null
+    : pct
+  const sizeLabel = formatBytes(file.size)
+
+  return {
+    fileName,
+    pct,
+    isComplete,
+    hasError,
+    isPreprocessing,
+    preprocessLabel,
+    progressValue,
+    sizeLabel,
+  }
+}
+
 export interface UppyDropzoneProps<
   M extends Meta = Meta,
   B extends Body = Record<string, never>,
@@ -48,6 +217,11 @@ export interface UppyDropzoneProps<
   note?: ReactNode | undefined
   /** Optional wrapper class name. */
   className?: string | undefined
+  /**
+   * File queue layout. `'list'` renders a vertical file list; `'grid'` renders
+   * a responsive thumbnail grid ideal for image uploads. Defaults to `'list'`.
+   */
+  layout?: 'list' | 'grid' | undefined
   /**
    * Show the Upload button in the footer. Set to `false` when using
    * `autoProceed: true` (active Cancel, Pause/Resume, and Retry controls still
@@ -62,6 +236,7 @@ interface DropzoneSurfaceProps {
   label: ReactNode
   note: ReactNode
   className?: string | undefined
+  layout: 'list' | 'grid'
   showUploadButton: boolean
   disabled: boolean
 }
@@ -70,6 +245,7 @@ function DropzoneSurface({
   label,
   note,
   className,
+  layout,
   showUploadButton,
   disabled,
 }: DropzoneSurfaceProps) {
@@ -162,6 +338,12 @@ function DropzoneSurface({
     (file) => !file.error && !file.progress?.uploadComplete,
   ).length
   const allUploaded = files.length > 0 && pendingCount === 0 && !hasFailed
+  const activePreprocess = files.find(
+    (file) =>
+      !file.error &&
+      !file.progress?.uploadComplete &&
+      Boolean(file.progress?.preprocess),
+  )?.progress?.preprocess
   const canPauseResume =
     Boolean(capabilities.resumableUploads) &&
     isUploading &&
@@ -251,7 +433,14 @@ function DropzoneSurface({
             : 'cursor-pointer hover:bg-muted/60',
         )}
       >
-        <Upload className="size-8 text-muted-foreground" aria-hidden="true" />
+        {layout === 'grid' ? (
+          <ImagePlus
+            className="size-8 text-muted-foreground"
+            aria-hidden="true"
+          />
+        ) : (
+          <Upload className="size-8 text-muted-foreground" aria-hidden="true" />
+        )}
         <div className="space-y-1">
           <p className="text-sm font-medium text-foreground">{label}</p>
           {note ? (
@@ -277,85 +466,222 @@ function DropzoneSurface({
       ) : null}
 
       {files.length > 0 ? (
-        <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-          {files.map((file) => {
-            const pct = Math.min(
-              100,
-              Math.max(0, Math.round(file.progress?.percentage ?? 0)),
-            )
-            const isComplete = Boolean(file.progress?.uploadComplete)
-            const hasError = Boolean(file.error)
-            const sizeLabel = formatBytes(file.size)
+        layout === 'grid' ? (
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(8.5rem,100%),1fr))] gap-3">
+            {files.map((file) => {
+              const {
+                fileName,
+                pct,
+                isComplete,
+                hasError,
+                isPreprocessing,
+                preprocessLabel,
+                progressValue,
+                sizeLabel,
+              } = getFileDisplayState(file)
+              const statusText = isComplete
+                ? 'Uploaded'
+                : isPreprocessing
+                  ? preprocessLabel
+                  : file.isPaused
+                    ? 'Paused'
+                    : !hasError && (isUploading || pct > 0)
+                      ? `${pct}%`
+                      : ''
 
-            return (
-              <li key={file.id} className="space-y-2 p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    {isComplete ? (
-                      <CheckCircle2
-                        className="size-4 shrink-0 text-primary"
-                        aria-hidden="true"
-                      />
-                    ) : hasError ? (
-                      <AlertCircle
-                        className="size-4 shrink-0 text-destructive"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <FileIcon
-                        className="size-4 shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-foreground">
-                        {file.name}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {sizeLabel}
-                        {isComplete
-                          ? `${sizeLabel ? ' · ' : ''}Uploaded`
-                          : file.isPaused
-                            ? `${sizeLabel ? ' · ' : ''}Paused`
-                            : ''}
-                      </p>
-                    </div>
-                  </div>
+              return (
+                <li
+                  key={file.id}
+                  className="min-w-0 overflow-hidden rounded-lg border border-border bg-card"
+                >
+                  <div className="relative aspect-square bg-muted">
+                    <FileThumbnail
+                      data={file.data}
+                      type={file.type}
+                      isRemote={Boolean(file.isRemote)}
+                      preview={file.preview}
+                    />
 
-                  <div className="flex shrink-0 items-center gap-2">
-                    {!hasError ? (
-                      <span className="text-xs tabular-nums text-muted-foreground">
-                        {pct}%
+                    {isComplete || hasError || isPreprocessing ? (
+                      <span
+                        className="absolute top-2 left-2 inline-flex size-6 items-center justify-center rounded-full border border-border/60 bg-background/80 shadow-sm backdrop-blur-sm"
+                        aria-hidden="true"
+                      >
+                        {isComplete ? (
+                          <CheckCircle2 className="size-3.5 text-primary" />
+                        ) : hasError ? (
+                          <AlertCircle className="size-3.5 text-destructive" />
+                        ) : (
+                          <Loader2 className="size-3.5 animate-spin text-foreground motion-reduce:animate-none" />
+                        )}
                       </span>
                     ) : null}
+
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="secondary"
                       size="icon"
                       disabled={isUploading}
-                      aria-label={`Remove ${file.name}`}
+                      aria-label={`Remove ${fileName}`}
+                      className="absolute top-2 right-2 size-7 rounded-full border border-border/60 bg-background/80 text-foreground shadow-sm backdrop-blur-sm hover:bg-background"
                       onClick={() => {
                         clearErrors()
                         uppy.removeFile(file.id)
                       }}
                     >
-                      <X className="size-4" aria-hidden="true" />
+                      <X className="size-3.5" aria-hidden="true" />
                     </Button>
                   </div>
-                </div>
 
-                {hasError ? (
-                  <p className="text-xs text-destructive">{file.error}</p>
-                ) : (
-                  <Progress
-                    value={pct}
-                    aria-label={`Upload progress for ${file.name}`}
-                  />
-                )}
-              </li>
-            )
-          })}
-        </ul>
+                  <div className="space-y-1.5 p-2.5">
+                    <p
+                      className="truncate text-xs font-medium text-foreground"
+                      title={fileName}
+                    >
+                      {fileName}
+                    </p>
+                    {sizeLabel || statusText ? (
+                      <p className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                        {sizeLabel ? (
+                          <span className="shrink-0">{sizeLabel}</span>
+                        ) : null}
+                        {statusText ? (
+                          <span
+                            className="min-w-0 truncate tabular-nums"
+                            title={statusText}
+                          >
+                            {statusText}
+                          </span>
+                        ) : null}
+                      </p>
+                    ) : null}
+                    {hasError ? (
+                      <p
+                        className="line-clamp-2 text-xs text-destructive"
+                        title={file.error ?? undefined}
+                      >
+                        {file.error}
+                      </p>
+                    ) : (
+                      <Progress
+                        value={progressValue}
+                        className={
+                          isPreprocessing && progressValue === null
+                            ? 'animate-pulse motion-reduce:animate-none'
+                            : undefined
+                        }
+                        aria-label={
+                          isPreprocessing
+                            ? `Preparing ${fileName}: ${preprocessLabel}`
+                            : `Upload progress for ${fileName}`
+                        }
+                      />
+                    )}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
+          <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+            {files.map((file) => {
+              const {
+                fileName,
+                pct,
+                isComplete,
+                hasError,
+                isPreprocessing,
+                preprocessLabel,
+                progressValue,
+                sizeLabel,
+              } = getFileDisplayState(file)
+
+              return (
+                <li key={file.id} className="space-y-2 p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {isComplete ? (
+                        <CheckCircle2
+                          className="size-4 shrink-0 text-primary"
+                          aria-hidden="true"
+                        />
+                      ) : hasError ? (
+                        <AlertCircle
+                          className="size-4 shrink-0 text-destructive"
+                          aria-hidden="true"
+                        />
+                      ) : isPreprocessing ? (
+                        <Loader2
+                          className="size-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <FileIcon
+                          className="size-4 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-foreground">
+                          {fileName}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {sizeLabel}
+                          {isComplete
+                            ? `${sizeLabel ? ' · ' : ''}Uploaded`
+                            : isPreprocessing
+                              ? `${sizeLabel ? ' · ' : ''}${preprocessLabel}`
+                              : file.isPaused
+                                ? `${sizeLabel ? ' · ' : ''}Paused`
+                                : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      {!hasError && !isPreprocessing ? (
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          {pct}%
+                        </span>
+                      ) : null}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        disabled={isUploading}
+                        aria-label={`Remove ${fileName}`}
+                        onClick={() => {
+                          clearErrors()
+                          uppy.removeFile(file.id)
+                        }}
+                      >
+                        <X className="size-4" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </div>
+
+                  {hasError ? (
+                    <p className="text-xs text-destructive">{file.error}</p>
+                  ) : (
+                    <Progress
+                      value={progressValue}
+                      className={
+                        isPreprocessing && progressValue === null
+                          ? 'animate-pulse motion-reduce:animate-none'
+                          : undefined
+                      }
+                      aria-label={
+                        isPreprocessing
+                          ? `Preparing ${fileName}: ${preprocessLabel}`
+                          : `Upload progress for ${fileName}`
+                      }
+                    />
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )
       ) : null}
 
       {showFooter ? (
@@ -391,7 +717,9 @@ function DropzoneSurface({
               }
             >
               {isUploading
-                ? 'Uploading...'
+                ? activePreprocess
+                  ? activePreprocess.message || 'Preparing...'
+                  : 'Uploading...'
                 : allUploaded
                   ? 'Uploaded'
                   : `Upload ${pendingCount} ${pendingCount === 1 ? 'file' : 'files'}`}
@@ -461,6 +789,7 @@ export function UppyDropzone<
   label = 'Drop files here, or click to browse',
   note,
   className,
+  layout = 'list',
   showUploadButton = true,
   disabled = false,
 }: UppyDropzoneProps<M, B>) {
@@ -472,6 +801,7 @@ export function UppyDropzone<
         label={label}
         note={note}
         className={className}
+        layout={layout}
         showUploadButton={showUploadButton}
         disabled={disabled}
       />

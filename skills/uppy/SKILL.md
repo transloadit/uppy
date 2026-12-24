@@ -1,6 +1,6 @@
 ---
 name: uppy
-description: Integrate, configure, migrate, or debug Uppy v6, the open source JavaScript file uploader, in React, Next.js, Vue, Svelte, Angular, or vanilla JS. Use when adding file uploads to an app, such as direct browser uploads to Amazon S3, Cloudflare R2, or MinIO with @uppy/aws-s3, resumable tus uploads to tusd or Supabase Storage with @uppy/tus, Vercel Blob or plain HTTP uploads with @uppy/xhr-upload, the Dashboard UI, headless components and hooks, Companion remote sources such as Google Drive and Dropbox, image compression before upload, or Transloadit processing. Also use when upgrading from Uppy 5, or when fixing missing CSS exports, removed @uppy/aws-s3 options, presigned URL failures, or Companion CORS errors.
+description: Integrate, configure, migrate, or debug Uppy v6, the open source JavaScript file uploader, in React, Next.js, Vue, Svelte, Angular, or vanilla JS. Use when adding file uploads to an app, such as direct browser uploads to Amazon S3, Cloudflare R2, or MinIO with @uppy/aws-s3, resumable tus uploads to tusd or Supabase Storage with @uppy/tus, Vercel Blob or plain HTTP uploads with @uppy/xhr-upload, the Dashboard UI, headless components and hooks, Tailwind CSS and shadcn/ui registry components, Companion remote sources such as Google Drive and Dropbox, image compression before upload, or Transloadit processing. Also use when upgrading from Uppy 5, or when fixing missing CSS exports, removed @uppy/aws-s3 options, presigned URL failures, or Companion CORS errors.
 license: MIT
 ---
 
@@ -142,6 +142,41 @@ export function Uploader() {
 }
 ```
 
+### `shadcn/ui` registry
+
+For React or Next.js apps already using `shadcn/ui`, install copy-pasteable
+Uppy 6 components directly from Uppy’s static registry at
+`https://uppy.io/r/registry.json`:
+
+```shell
+npx shadcn@latest add https://uppy.io/r/s3-uploader.json
+```
+
+Available items (replace `s3-uploader` in the URL). All four install
+`@uppy/core`, `@uppy/react`, `lucide-react`, and the `shadcn/ui` `Button` and
+`Progress` components; the uploader blocks also pull in `UppyDropzone` and
+their Uppy plugins:
+
+- `dropzone`: `UppyDropzone` (`@/components/uppy-dropzone`) — drop area, file
+  list or thumbnail grid (`layout="grid"`), per-file progress, retry, cancel,
+  clear, and pause/resume when supported by the uploader; pass your own `Uppy`
+  instance.
+- `image-uploader`: `ImageUploader` (`@/components/image-uploader`) +
+  `UppyDropzone` (`@uppy/compressor`, `@uppy/xhr-upload`) — thumbnail-grid
+  image uploader. Pass an HTTP `endpoint` for `@uppy/xhr-upload` (expects JSON
+  by default, or pass `getResponseData`) with raster defaults (`image/jpeg`,
+  `image/png`, `image/webp`) and `@uppy/compressor` compression, or pass your
+  own `Uppy` instance (configure `restrictions` and `@uppy/compressor` on that
+  instance for S3, R2, or tus).
+- `s3-uploader`: `S3Uploader` (`@/components/s3-uploader`) + `UppyDropzone`
+  (`@uppy/aws-s3`) — direct S3/R2 single-part and multipart uploads via a
+  configurable server signing route (`signEndpoint`, `/api/s3/sign` by default).
+  The CLI does not install the signing route: create `POST /api/s3/sign`
+  implementing the `signRequest` contract below and configure bucket CORS.
+- `tus-uploader`: `TusUploader` (`@/components/tus-uploader`) + `UppyDropzone`
+  (`@uppy/tus`) — resumable uploads against a required tus `endpoint` (changing
+  `endpoint` recreates the Uppy instance and drops queued files).
+
 ## `@uppy/aws-s3` in Uppy 6
 
 Configure exactly one of three mutually exclusive signing modes. All three work
@@ -154,7 +189,8 @@ with S3-compatible services (R2, MinIO, DigitalOcean Spaces).
    - `CreateMultipartUpload`: `{ method: 'POST', key }`
    - `UploadPart`: `{ method: 'PUT', key, uploadId, partNumber }`
    - `CompleteMultipartUpload` (`POST`), `AbortMultipartUpload` (`DELETE`),
-     and `ListParts` (`GET`) also carry `uploadId`.
+     and `ListParts` (`GET`, with optional `partNumberMarker` on pages after the
+     first) also carry `uploadId`.
 2. **`getCredentials` + `s3Endpoint`**: client-side SigV4 with temporary
    credentials. `getCredentials()` must return `{ credentials, region }`;
    `region` is required by the `CredentialsResponse` type.
@@ -226,21 +262,27 @@ uppy.use(Transloadit, {
   recreated. Move creation into `useEffect` (with `instance.destroy()` in its
   cleanup) or into a persistent provider.
 - S3 or R2 rejects the presigned `PUT` (`400`, `403`, or
-  `SignatureDoesNotMatch`): check the checksum setting above, the bucket CORS
-  rule, and that returned `headers` match exactly what the URL was signed with.
+  `SignatureDoesNotMatch`): check the region (R2 expects `auto`), `s3:PutObject`
+  permissions, that returned `headers` match what the URL was signed with, and
+  that the presigned URL has not expired. A bucket CORS failure shows up as a
+  network error (`S3NetworkError`) instead.
 - Multipart fails at the first part with `NoSuchUpload`: your server changed the
-  object key. Return the new `key` from the request that creates the upload and
-  sign later requests for the key they arrive with.
+  object key on a request that carries an `uploadId`, or signed it for a
+  different bucket. Return the new `key` only from the request that creates the
+  upload, and sign later requests for the key they arrive with.
 - Companion CORS or OAuth popup never resolves: confirm `corsOrigins` includes
   your app origin and that Companion is version 7 or later.
 
 ## Reference
 
 - Documentation index for agents: [llms.txt](https://uppy.io/llms.txt)
+- [Custom upload UI with Tailwind CSS and shadcn/ui](https://uppy.io/docs/guides/headless-tailwind-shadcn.md)
+- [Direct multipart uploads to Cloudflare R2 and AWS S3](https://uppy.io/docs/guides/cloudflare-r2-s3-multipart.md)
 - [Next.js uploads to S3 or Cloudflare R2](https://uppy.io/docs/guides/nextjs-s3.md)
 - [Resumable uploads to Supabase Storage](https://uppy.io/docs/guides/supabase-storage.md)
 - [Direct uploads to Vercel Blob](https://uppy.io/docs/guides/vercel-blob.md)
 - [`@uppy/aws-s3`](https://uppy.io/docs/aws-s3.md)
 - [`@uppy/tus`](https://uppy.io/docs/tus.md)
 - [Uppy with Transloadit](https://uppy.io/docs/guides/uppy-transloadit.md)
+- [Troubleshooting uploads](https://uppy.io/docs/guides/troubleshooting-uploads.md)
 - [Migration guides](https://uppy.io/docs/guides/migration-guides.md)

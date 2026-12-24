@@ -2,6 +2,7 @@
 sidebar_position: 4
 # The s3 and server options have sub-options (h5).
 toc_max_heading_level: 5
+description: Open-source server that authenticates and streams files from remote sources like Google Drive, Dropbox, and URLs to S3, tus, or HTTP backends.
 ---
 
 # Companion
@@ -183,6 +184,13 @@ You can also pass in the path to your JSON config file, like so:
 ```bash
 companion --config /path/to/companion.json
 ```
+
+Instead of `--config` (or `-c`), you can set `COMPANION_CONFIG_FILE` to the
+file’s path, or `COMPANION_CONFIG_JSON` to the JSON itself, which suits
+containers. Use either a file or inline JSON, not both; a `--config` path wins
+over `COMPANION_CONFIG_FILE`. Options in the JSON configuration override the
+ones set through `COMPANION_*` environment variables; a list, such as
+`uploadUrls`, replaces the environment’s list instead of being merged with it.
 
 You may also want to run Companion in a process manager like
 [PM2](https://pm2.keymetrics.io/) to make sure it gets restarted on upon
@@ -631,7 +639,8 @@ the Drive provider, because it only exposes files the app created or the user
 picked; use [`@uppy/google-drive-picker`](/docs/google-drive-picker) for that.
 
 There is no environment variable for this option: with standalone Companion,
-set it in the JSON configuration file (`companion --config`).
+set it in the JSON configuration (`companion --config`, `COMPANION_CONFIG_FILE`
+or `COMPANION_CONFIG_JSON`).
 
 ##### `providerOptions[provider].customParams`
 
@@ -663,11 +672,13 @@ When the Uppy client sets `companionKeysParams`, Companion sends the endpoint a
 `POST` with the JSON body `{ provider, parameters }`, where `parameters` is that
 `companionKeysParams` value, and expects `{ credentials: { key, secret } }`
 back. Signing in this way also needs `preAuthSecret`. For Zoom, also return the
-app’s `verificationToken` inside `credentials`. If the provider’s `key` is unset
-(an empty `COMPANION_<SERVICE>_KEY` counts as set), Facebook and Zoom requests
-other than sign-in that carry no `companionKeysParams`, such as Zoom’s
-deauthorization callback, also ask the endpoint, with `parameters: null`. Token
-refresh and Box logout always use the configured `key` and `secret`.
+app’s `verificationToken` inside `credentials`. Token refresh asks the endpoint
+too, with the client’s `companionKeysParams`. If the provider’s `key` is unset
+(an empty `COMPANION_<SERVICE>_KEY` counts as set), these requests also ask the
+endpoint when they carry no `companionKeysParams`, with `parameters: null`:
+token refresh, Facebook listing, downloads and logout, and Zoom logout and its
+deauthorization callback. Box logout always uses the configured `key` and
+`secret`.
 
 The endpoint must answer directly within 10 seconds: Companion does not follow
 redirects, so configure its final URL. With standalone Companion, set

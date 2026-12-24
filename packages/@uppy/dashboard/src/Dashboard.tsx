@@ -945,8 +945,11 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
     }
   }
 
-  private handleComplete = ({ failed }: UploadResult<M, B>) => {
-    if (this.opts.closeAfterFinish && !failed?.length) {
+  private handleComplete = (result: UploadResult<M, B>) => {
+    if (
+      this.opts.closeAfterFinish &&
+      this.uppy.isUploadSessionComplete(result)
+    ) {
       // All uploads are done
       this.requestCloseModal()
     }
@@ -989,6 +992,8 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
 
   #openFileEditorWhenFilesAdded = (files: UppyFile<M, B>[]) => {
     const firstFile = files[0]
+    // every file in the batch was refused
+    if (!firstFile) return
 
     const { metaFields } = this.getPluginState()
     const isMetaEditorEnabled = metaFields && metaFields.length > 0

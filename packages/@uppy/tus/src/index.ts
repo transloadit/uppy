@@ -512,8 +512,22 @@ export default class Tus<M extends Meta, B extends Body> extends BasePlugin<
         return () => {}
       }
 
-      upload.findPreviousUploads().then((previousUploads) => {
-        const previousUpload = previousUploads[0]
+      // In tus-js-client, `storeFingerprintForResuming: false` only stops
+      // writing new entries; `findPreviousUploads()` would still read and
+      // resume existing ones. Skip lookup when fingerprint resuming is off,
+      // and when `uploadUrl` is already set only adopt the matching entry so
+      // `_urlStorageKey` cleanup still works without overriding `uploadUrl`.
+      const findPrevious =
+        uploadOptions.storeFingerprintForResuming === false
+          ? Promise.resolve<tus.PreviousUpload[]>([])
+          : upload.findPreviousUploads()
+
+      findPrevious.then((previousUploads) => {
+        const previousUpload = uploadOptions.uploadUrl
+          ? previousUploads.find(
+              (entry) => entry.uploadUrl === uploadOptions.uploadUrl,
+            )
+          : previousUploads[0]
         if (previousUpload) {
           this.uppy.log(
             `[Tus] Resuming upload of ${file.id} started at ${previousUpload.creationTime}`,

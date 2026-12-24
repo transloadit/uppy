@@ -17,7 +17,7 @@ worry about more important problems than building a file uploader.
 - **Upload** to the final destination, optionally process/encode
 
 **[Read the docs](https://uppy.io/docs)** |
-**[Try Uppy](https://uppy.io/examples/dashboard/)**
+**[Try Uppy](https://uppy.io/examples/#dashboard)**
 
 Uppy is being developed by the folks at [Transloadit](https://transloadit.com),
 a versatile file encoding service.

@@ -33,6 +33,7 @@ import getFileName from './getFileName.js'
 import locale from './locale.js'
 import { debugLogger, justErrorsLogger } from './loggers.js'
 import {
+  assertWhenFullHasLimit,
   defaultOptions as defaultRestrictionOptions,
   Restricter,
   RestrictionError,
@@ -516,7 +517,12 @@ export class Uppy<
       debug: false,
       restrictions: defaultRestrictionOptions,
       meta: {},
-      onBeforeFileAdded: (file, files) => !Object.hasOwn(files, file.id),
+      // With `whenFull: 'replace'`, picking a file that failed to upload again
+      // replaces it, like picking another file would.
+      onBeforeFileAdded: (file, files) =>
+        !Object.hasOwn(files, file.id) ||
+        (this.opts.restrictions.whenFull === 'replace' &&
+          Boolean(files[file.id].error)),
       onBeforeUpload: (files) => files,
       store: new DefaultStore(),
       logger: justErrorsLogger,
@@ -536,6 +542,7 @@ export class Uppy<
         ...opts?.restrictions,
       },
     }
+    assertWhenFullHasLimit(this.opts.restrictions)
 
     // Support debug: true for backwards-compatability, unless logger is set in opts
     // opts instead of this.opts to avoid comparing objects — we set logger: justErrorsLogger in defaultOptions
@@ -690,13 +697,15 @@ export class Uppy<
   }
 
   setOptions(newOpts: MinimalRequiredOptions<M, B>): void {
+    const restrictions = {
+      ...this.opts.restrictions,
+      ...newOpts?.restrictions,
+    }
+    assertWhenFullHasLimit(restrictions)
     this.opts = {
       ...this.opts,
       ...(newOpts as UppyOptions<M, B>),
-      restrictions: {
-        ...this.opts.restrictions,
-        ...newOpts?.restrictions,
-      },
+      restrictions,
     }
 
     if (newOpts.meta) {
@@ -1291,6 +1300,22 @@ export class Uppy<
           newFile = onBeforeFileAddedResult
         }
 
+        // `onBeforeFileAdded` may allow overwriting a file, but not while it is
+        // uploading: the upload would carry on with the old data.
+        if (
+          this.checkIfFileAlreadyExists(newFile.id) &&
+          Object.values(this.getState().currentUploads).some((upload) =>
+            upload.fileIDs.includes(newFile.id),
+          )
+        ) {
+          throw new RestrictionError(
+            this.i18n('noDuplicates', {
+              fileName: newFile.name ?? this.i18n('unnamed'),
+            }),
+            { file: newFile },
+          )
+        }
+
         this.#restricter.validateSingleFile(newFile)
 
         // need to add it to the new local state immediately, so we can use the state to validate the next files too
@@ -1326,10 +1351,20 @@ export class Uppy<
 
     for (const file of replacedFiles) delete nextFilesState[file.id]
 
+    const replacedFileIDs = replacedFiles.map((f) => f.id)
+    // A file that is overwritten by one with its id is replaced as well.
+    if (this.opts.restrictions.whenFull === 'replace') {
+      for (const { id } of validFilesToAdd) {
+        if (existingFiles[id] && !existingFiles[id].isGhost) {
+          replacedFileIDs.push(id)
+        }
+      }
+    }
+
     return {
       nextFilesState,
       validFilesToAdd,
-      replacedFileIDs: replacedFiles.map((f) => f.id),
+      replacedFileIDs,
       errors,
     }
   }
@@ -1482,9 +1517,14 @@ export class Uppy<
     const restrictionErrors = errors.filter((error) => error.isRestriction)
     const nonRestrictionErrors = errors.filter((error) => !error.isRestriction)
 
-    if (nonRestrictionErrors.length > 0) {
-      this.#informAndEmit(restrictionErrors)
+    // When files are replaced, the refused files are reported once that is done,
+    // so that a `restriction-failed` listener that adds or removes files can't
+    // get in between choosing the files to replace and replacing them.
+    const reportRefusedLast =
+      replacedFileIDs.length > 0 && nonRestrictionErrors.length === 0
+    if (!reportRefusedLast) this.#informAndEmit(restrictionErrors)
 
+    if (nonRestrictionErrors.length > 0) {
       let message = 'Multiple errors occurred while adding files:\n'
       for (const subError of nonRestrictionErrors) {
         message += `\n * ${subError.message}`
@@ -1533,10 +1573,8 @@ export class Uppy<
       }
     }
 
-    // Reported once the state is committed, so that a listener that adds or
-    // removes files works on the current state. Before auto-proceed, so that a
-    // listener can still turn it off.
-    this.#informAndEmit(restrictionErrors)
+    // Before auto-proceed, so that a listener can still turn it off.
+    if (reportRefusedLast) this.#informAndEmit(restrictionErrors)
 
     if (validFilesToAdd.length > 0) {
       this.#startIfAutoProceed()
@@ -1627,7 +1665,9 @@ export class Uppy<
     })
   }
 
-  #doRetryAll(): Promisable<UploadResult<M, B> | undefined> {
+  #doRetryAll(
+    onDone?: (result: UploadResult<M, B>) => void,
+  ): Promisable<UploadResult<M, B> | undefined> {
     const filesToRetry = this.#getFilesToRetry()
 
     const updatedFiles = { ...this.getState().files }
@@ -1647,22 +1687,66 @@ export class Uppy<
     this.emit('retry-all', this.getFilesByIds(filesToRetry))
 
     if (filesToRetry.length === 0) {
-      return {
-        successful: [],
-        failed: [],
-      }
+      const result = { successful: [], failed: [] }
+      // Nothing ran, so this does not end a session again.
+      this.#abandonedResults.add(result)
+      onDone?.(result)
+      return result
     }
 
     const uploadID = this.#createUpload(filesToRetry, {
       forceAllowNewUpload: true, // create new upload even if allowNewUpload: false
     })
-    return this.#runUpload(uploadID)
+    return this.#runUpload(uploadID, onDone, this.#retryFailed)
+  }
+
+  /**
+   * Reports a retry whose pre- or postprocessing or upload step threw: marks
+   * the files still in it failed, so a later completion of another upload does
+   * not count them as done, and emits `error` like `upload()`, so listeners
+   * waiting for the retry hear it ended.
+   */
+  #retryFailed = (fileIDs: string[], err: unknown): void => {
+    const error = toError(err)
+    this.patchFilesState(
+      Object.fromEntries(fileIDs.map((id) => [id, { error: error.message }])),
+    )
+    this.#informAndEmit([error])
   }
 
   async retryAll(): Promise<UploadResult<M, B> | undefined> {
-    const result = await this.#doRetryAll()
-    this.emit('complete', result!)
-    return result
+    return await this.#doRetryAll(this.#emitComplete)
+  }
+
+  #emitComplete = (result: UploadResult<M, B>): void => {
+    this.emit('complete', result)
+  }
+
+  /** Results of uploads that were cancelled or superseded before they ended. */
+  #abandonedResults = new WeakSet<UploadResult<M, B>>()
+
+  /**
+   * Whether this upload result ends the upload session with every file
+   * uploaded. `complete` fires per upload, so a single-file retry can complete
+   * while other uploads still run.
+   *
+   * @experimental Added for Dashboard's `closeAfterFinish` and Form's
+   * `submitOnSuccess`: it may change incompatibly, also in minor releases.
+   */
+  isUploadSessionComplete(result: UploadResult<M, B>): boolean {
+    const uploaded = new Set(result.successful?.map((file) => file.id))
+    return (
+      !result.failed?.length &&
+      !this.#abandonedResults.has(result) &&
+      Object.keys(this.getState().currentUploads).length === 0 &&
+      this.getFiles().every(
+        (file) =>
+          // An uploader may resolve without emitting upload-success.
+          (file.progress.uploadComplete || uploaded.has(file.id)) &&
+          !file.error &&
+          !file.progress.postprocess,
+      )
+    )
   }
 
   cancelAll(): void {
@@ -1675,7 +1759,8 @@ export class Uppy<
       this.removeFiles(fileIDs)
     }
 
-    this.setState(defaultUploadState)
+    // Also ends uploads started with no files, which removing files does not.
+    this.setState({ ...defaultUploadState, currentUploads: {} })
   }
 
   /**
@@ -1692,7 +1777,8 @@ export class Uppy<
     const uploadID = this.#createUpload([fileID], {
       forceAllowNewUpload: true, // create new upload even if allowNewUpload: false
     })
-    return this.#runUpload(uploadID)
+    // Not async, so setup errors above (e.g. an unknown file ID) stay synchronous.
+    return this.#runUpload(uploadID, this.#emitComplete, this.#retryFailed)
   }
 
   logout(): void {
@@ -2328,9 +2414,7 @@ export class Uppy<
    */
   async restore(uploadID: string): Promise<UploadResult<M, B> | undefined> {
     this.log(`Core: Running restored upload "${uploadID}"`)
-    const result = await this.#runUpload(uploadID)
-    this.emit('complete', result!)
-    return result
+    return await this.#runUpload(uploadID, this.#emitComplete)
   }
 
   /**
@@ -2428,8 +2512,18 @@ export class Uppy<
 
   /**
    * Run an upload. This picks up where it left off in case the upload is being restored.
+   *
+   * @param onDone - Runs right after the upload leaves `currentUploads`, before
+   * any other upload can finish, so `complete` listeners see what is still running.
+   * @param onFail - Runs when a step throws while this upload is still running,
+   * not when it was cancelled or superseded by a retry before. Gets the files
+   * still in the upload: removed or separately retried ones have left it.
    */
-  async #runUpload(uploadID: string): Promise<UploadResult<M, B> | undefined> {
+  async #runUpload(
+    uploadID: string,
+    onDone?: (result: UploadResult<M, B>) => void,
+    onFail?: (fileIDs: string[], err: unknown) => void,
+  ): Promise<UploadResult<M, B> | undefined> {
     const getCurrentUpload = (): CurrentUpload<M, B> => {
       const { currentUploads } = this.getState()
       return currentUploads[uploadID]
@@ -2472,7 +2566,9 @@ export class Uppy<
         }
       }
     } catch (err) {
+      const failed = getCurrentUpload()
       this.#removeUpload(uploadID)
+      if (failed) onFail?.(failed.fileIDs, err)
       throw err
     }
 
@@ -2508,9 +2604,6 @@ export class Uppy<
       currentUpload = getCurrentUpload()
     }
     // Emit completion events.
-    // This is in a separate function so that the `currentUploads` variable
-    // always refers to the latest state. In the handler right above it refers
-    // to an outdated object without the `.result` property.
     let result: UploadResult<M, B> | undefined
     if (currentUpload) {
       result = currentUpload.result
@@ -2537,7 +2630,9 @@ export class Uppy<
         failed: [],
         uploadID,
       }
+      this.#abandonedResults.add(result)
     }
+    onDone?.(result)
     return result
   }
 
@@ -2554,15 +2649,17 @@ export class Uppy<
     // retry any failed files from a previous upload() call
     const filesToRetry = this.#getFilesToRetry()
     if (filesToRetry.length > 0) {
-      const retryResult = await this.#doRetryAll() // we don't want the complete event to fire
-
-      const hasNewFiles =
-        this.getFiles().filter((file) => file.progress.uploadStarted == null)
-          .length > 0
+      let hasNewFiles = false
+      const retryResult = await this.#doRetryAll((result) => {
+        hasNewFiles = this.getFiles().some(
+          (file) => file.progress.uploadStarted == null,
+        )
+        // New files are uploaded next, and that upload reports completion.
+        if (!hasNewFiles) this.#emitComplete(result)
+      })
 
       // if no new files, make it idempotent and return
       if (!hasNewFiles) {
-        this.emit('complete', retryResult!)
         return retryResult
       }
       // reload files which might have  changed after retry
@@ -2611,10 +2708,7 @@ export class Uppy<
       })
 
       const uploadID = this.#createUpload(waitingFileIDs)
-      const result = await this.#runUpload(uploadID)
-
-      this.emit('complete', result!)
-      return result
+      return await this.#runUpload(uploadID, this.#emitComplete)
     } catch (err) {
       this.#informAndEmit([toError(err)])
       throw err

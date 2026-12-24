@@ -1,5 +1,6 @@
 ---
 slug: /react
+description: Use Uppy in React 18 and React 19 with Dashboard wrappers, headless components, and hooks like useDropzone, useFileInput, and useUppyState.
 ---
 
 import Tabs from '@theme/Tabs'
@@ -213,6 +214,107 @@ function StartUpload() {
     >
       {status === 'uploading' ? `Uploading ${progress}%` : 'Upload'}
     </button>
+  )
+}
+```
+
+#### `useS3Manager(pluginId, options?)`
+
+:::caution Experimental
+
+`useS3Manager` is `@experimental` and its state shape or commands will change
+incompatibly, including in minor releases.
+
+:::
+
+Headless React hook for browsing and managing files in a manager-mode storage
+plugin (`@uppy/s3` or `@uppy/transloadit-storage` configured with
+`mode: 'manager'`). Must be called inside an
+[`UppyContextProvider`](#uppycontextprovider).
+
+**Parameters**
+
+- `pluginId` (`string`): ID of the installed storage plugin (for example
+  `'S3'`). Throws if the plugin is not installed or is not a storage plugin
+  (`@uppy/s3` or `@uppy/transloadit-storage`). If the plugin is left in picker
+  mode (the default), `useS3Manager` logs a warning via `uppy.log` and continues
+  without manager actions — pass `mode: 'manager'` when registering the plugin.
+- `options` (`{ initialFolderKey?: string | null }`, optional): Folder key to
+  open on first mount (defaults to `null`, the root folder). Only applied on
+  initial mount.
+
+**Returns (`S3ManagerSnapshot` from `@uppy/components`)**
+
+- `state`: `{ authenticated, loading, currentFolderId, partialTree, breadcrumbs, selected, detailItem, dialog, cancellable, actions, toolbarActions, bulkActions }`.
+  `loading` is `boolean | string` (a string carries progress text for long
+  operations), `authenticated` is `boolean | undefined`, and `partialTree` holds
+  the items in the displayed folder.
+- Async commands: `open(folderId)` (`string | null`), `refresh()`,
+  `runAction(action, item)`, `runToolbarAction(action)`,
+  `runBulkAction(action)`, `login(authFormData?)`, and `logout()` return
+  `Promise<void>`. `openPath(key)` (`string | null`) and `loadMore()` return
+  `Promise<boolean>` (resolving to `false` while `state.cancellable` is `true`).
+- Sync commands (`void`): `checkbox(item, isShiftKeyPressed, visibleOrder?)`,
+  `cancelSelection()`, `openDetail(item)`, `closeDetail()`,
+  `submitDialog(value?)`, `cancelDialog()`, and `cancelOperation()`.
+
+Commands that start a network request are no-ops while `state.cancellable` is
+`true`.
+
+```tsx
+import Uppy from '@uppy/core'
+import { UppyContextProvider, useS3Manager } from '@uppy/react'
+import S3 from '@uppy/s3'
+import { useState } from 'react'
+
+function BucketBrowser() {
+  const { state, open, refresh, loadMore } = useS3Manager('S3', {
+    initialFolderKey: 'uploads/',
+  })
+
+  if (state.loading) {
+    return (
+      <p>{typeof state.loading === 'string' ? state.loading : 'Loading...'}</p>
+    )
+  }
+
+  return (
+    <div>
+      <button type="button" onClick={() => refresh()}>
+        Refresh
+      </button>
+      <ul>
+        {state.partialTree.map((item) => (
+          <li key={item.id}>
+            {item.type === 'folder' ? (
+              <button type="button" onClick={() => open(item.id)}>
+                {item.data.name}/
+              </button>
+            ) : (
+              <span>{item.data.name}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <button type="button" onClick={() => loadMore()}>
+        Load more
+      </button>
+    </div>
+  )
+}
+
+export function App() {
+  const [uppy] = useState(() =>
+    new Uppy().use(S3, {
+      companionUrl: 'https://companion.example.com',
+      mode: 'manager',
+    }),
+  )
+
+  return (
+    <UppyContextProvider uppy={uppy}>
+      <BucketBrowser />
+    </UppyContextProvider>
   )
 }
 ```

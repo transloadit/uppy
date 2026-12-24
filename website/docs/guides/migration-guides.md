@@ -1,3 +1,7 @@
+---
+description: Step-by-step migration guides for upgrading major Uppy and Companion versions, including Uppy 6 and Companion 7 breaking changes.
+---
+
 # Migration guides
 
 These cover all the major Uppy versions and how to migrate to them.

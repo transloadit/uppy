@@ -1,12 +1,11 @@
 # uppy.io agent-readiness Worker
 
-uppy.io is a Docusaurus site served by **GitHub Pages**, which cannot set
-response headers or run server-side code. Two agent-readiness behaviours
-therefore cannot be fixed in this repo alone and need this Worker in the
-Cloudflare zone that already proxies the domain:
+**GitHub Pages** serves the static Docusaurus site at uppy.io. The Cloudflare
+Worker handles requests that need server-side logic.
 
 | Behaviour                    | Why it needs a server                                                                                 |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Permanent redirects          | The Worker sends a 301. GitHub Pages serves only the HTML from `src/plugins/examples-redirect.js`.    |
 | Markdown content negotiation | Requires reading `Accept:` and setting `Vary: Accept`. GitHub Pages does neither.                     |
 | JSON error responses         | Requires returning a JSON body with a 4xx/5xx status. GitHub Pages only serves the static `404.html`. |
 
@@ -61,6 +60,12 @@ curl -sI -H 'Accept: text/html,application/xhtml+xml,*/*' https://uppy.io/docs/q
 # 3. Errors are JSON for agents, with a real 404 status.
 curl -s -H 'Accept: application/json' -w '\n%{http_code}\n' https://uppy.io/does-not-exist
 # expect: a JSON body with error.code, error.message, error.resolution, then 404
+
+# 4. The Dashboard redirect preserves the query before the fragment.
+curl -sSI 'https://uppy.io/examples/dashboard?utm_source=readme' \
+  | grep -Ei '^(HTTP/|location:)'
+# HTTP/2 301
+# location: https://uppy.io/examples/?utm_source=readme#dashboard
 ```
 
 ## Tests

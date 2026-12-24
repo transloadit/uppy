@@ -9,7 +9,7 @@ import Link from '@docusaurus/Link'
 import Heading from '@theme/Heading'
 import Layout from '@theme/Layout'
 import Dashboard from '@uppy/react/dashboard'
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import {
   Audio,
   Box,
@@ -38,6 +38,8 @@ import IconUpload from '../../static/img/upload.svg'
 import IconWrench from '../../static/img/wrench.svg'
 import AgentPrompt from '../components/AgentPrompt'
 import InstallCommand from '../components/InstallCommand'
+import { trackDemoInstance } from '../utils/plausible'
+import transloaditUrl from '../utils/transloadit-url.cjs'
 import styles from './index.module.css'
 
 const companionUrl = 'https://companion.uppy.io'
@@ -302,8 +304,16 @@ const capabilities = [
     body: (
       <>
         Send files straight to{' '}
-        <Link href="https://transloadit.com/">Transloadit</Link> for encoding
-        and file processing.
+        <Link
+          href={transloaditUrl(
+            'https://transloadit.com/',
+            'home',
+            'home-handoff',
+          )}
+        >
+          Transloadit
+        </Link>{' '}
+        for encoding and file processing.
       </>
     ),
   },
@@ -377,6 +387,68 @@ const capabilities = [
   },
 ]
 
+function createHomeUppy() {
+  const uppy = new Uppy({ debug: true })
+    .use(Webcam)
+    .use(ScreenCapture)
+    .use(Audio)
+    .use(ImageEditor, {})
+    .use(Tus, { endpoint })
+    .use(Dropbox, { companionUrl })
+    .use(Url, { companionUrl })
+    .use(OneDrive, { companionUrl })
+    .use(Unsplash, { companionUrl })
+    .use(Box, { companionUrl })
+    .use(Zoom, { companionUrl })
+    .use(GoogleDrivePicker, {
+      companionUrl,
+      clientId: googlePickerClientId,
+      apiKey: googlePickerApiKey,
+      appId: googlePickerAppId,
+    })
+    .use(GooglePhotosPicker, {
+      companionUrl,
+      clientId: googlePickerClientId,
+    })
+
+  // Expose for easier debugging
+  globalThis.uppy = uppy
+  return uppy
+}
+
+function HomeDemo() {
+  const [uppy, setUppy] = useState<Uppy | null>(null)
+  useEffect(() => {
+    const instance = createHomeUppy()
+    const untrack = trackDemoInstance(instance, 'home')
+    setUppy(instance)
+    return () => {
+      untrack()
+      if (globalThis.uppy === instance) globalThis.uppy = undefined
+      instance.destroy()
+    }
+  }, [])
+
+  if (!uppy) return null
+
+  return (
+    <Dashboard
+      uppy={uppy}
+      width="100%"
+      height={460}
+      plugins={[
+        'Webcam',
+        'Dropbox',
+        'Url',
+        'OneDrive',
+        'Unsplash',
+        'Box',
+        'ImageEditor',
+      ]}
+    />
+  )
+}
+
 export default function Home(): ReactNode {
   const [target, setTarget] = useState(installTargets[0].name)
   const [manager, setManager] = useState(packageManagers[0].name)
@@ -441,52 +513,7 @@ export default function Home(): ReactNode {
         <div className={styles.showcase}>
           <div className={styles.demoCol}>
             <div className={styles.demo}>
-              <BrowserOnly>
-                {() => {
-                  const uppy = new Uppy({ debug: true })
-                    .use(Webcam)
-                    .use(ScreenCapture)
-                    .use(Audio)
-                    .use(ImageEditor, {})
-                    .use(Tus, { endpoint })
-                    .use(Dropbox, { companionUrl })
-                    .use(Url, { companionUrl })
-                    .use(OneDrive, { companionUrl })
-                    .use(Unsplash, { companionUrl })
-                    .use(Box, { companionUrl })
-                    .use(Zoom, { companionUrl })
-                    .use(GoogleDrivePicker, {
-                      companionUrl,
-                      clientId: googlePickerClientId,
-                      apiKey: googlePickerApiKey,
-                      appId: googlePickerAppId,
-                    })
-                    .use(GooglePhotosPicker, {
-                      companionUrl,
-                      clientId: googlePickerClientId,
-                    })
-
-                  // Expose for easier debugging
-                  globalThis.uppy = uppy
-
-                  return (
-                    <Dashboard
-                      uppy={uppy}
-                      width="100%"
-                      height={460}
-                      plugins={[
-                        'Webcam',
-                        'Dropbox',
-                        'Url',
-                        'OneDrive',
-                        'Unsplash',
-                        'Box',
-                        'ImageEditor',
-                      ]}
-                    />
-                  )
-                }}
-              </BrowserOnly>
+              <BrowserOnly>{() => <HomeDemo />}</BrowserOnly>
             </div>
           </div>
 
@@ -547,6 +574,10 @@ export default function Home(): ReactNode {
 
                     <InstallCommand
                       command={`${activeManager!.prefix} ${activeTarget!.packages}`}
+                      trackingProps={{
+                        target: activeTarget!.name,
+                        packageManager: activeManager!.name,
+                      }}
                       className={styles.heroInstall}
                     />
                   </div>
@@ -565,7 +596,13 @@ export default function Home(): ReactNode {
             what happens after the upload, for the projects that need it. */}
         <div className={styles.heroHandoff}>
           <p>Need to resize, encode, optimize, store or deliver your files?</p>
-          <Link href="https://transloadit.com/">
+          <Link
+            href={transloaditUrl(
+              'https://transloadit.com/',
+              'home',
+              'home-hero',
+            )}
+          >
             Try Transloadit <span aria-hidden>→</span>
           </Link>
         </div>
@@ -673,10 +710,18 @@ export default function Home(): ReactNode {
             <Heading as="h2">Made by Transloadit</Heading>
             <p>
               Uppy is the open-source file uploader created and maintained by{' '}
-              <Link href="https://transloadit.com/">Transloadit</Link>. We
-              originally built it to solve browser-upload problems reported by
-              Transloadit customers, then released it under the MIT License for
-              everyone to use. Uppy works with many upload backends; with
+              <Link
+                href={transloaditUrl(
+                  'https://transloadit.com/',
+                  'home',
+                  'home-made-by',
+                )}
+              >
+                Transloadit
+              </Link>
+              . We originally built it to solve browser-upload problems reported
+              by Transloadit customers, then released it under the MIT License
+              for everyone to use. Uppy works with many upload backends; with
               Transloadit, it is the official browser uploader and provides
               first-party support for resumable uploads, remote sources, and
               Assembly progress.

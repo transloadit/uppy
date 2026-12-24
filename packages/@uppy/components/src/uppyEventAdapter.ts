@@ -12,6 +12,12 @@ export function createUppyEventAdapter({
   onStatusChange: (status: UploadStatus) => void
   onProgressChange: (progress: number) => void
 }): { cleanup: () => void } {
+  // Failed files that upload() retries: not those missing required metadata.
+  const hasRetryableFiles = () =>
+    uppy
+      .getFiles()
+      .some((file) => file.error && !file.missingRequiredMetaFields?.length)
+
   const onFileAdded = () => {
     onStatusChange('ready')
   }
@@ -27,12 +33,34 @@ export function createUppyEventAdapter({
     onStatusChange('uploading')
   }
   const onComplete: UppyEventMap<any, any>['complete'] = (result) => {
-    // If there are no uploads in failed or successful 'cancel-all' was called.
-    // Because 'complete' is called afterwards, we don't want to set the status to 'complete'
-    if (result?.failed?.length || result?.successful?.length) {
+    // Single-file retries complete on their own: wait for the last upload.
+    if (Object.keys(uppy.getState().currentUploads).length > 0) return
+    const files = uppy.getFiles()
+    // An uploader may resolve without emitting upload-success.
+    const uploaded = new Set(result?.successful?.map((file) => file.id))
+    if (files.length === 0) {
+      // e.g. a 'complete' listener cleared them, or nothing was uploaded.
+      onStatusChange('init')
+    } else if (
+      // A file still waits to be uploaded, or a cancelled upload left failed
+      // ones: let the button start the next upload.
+      files.some(
+        (file) =>
+          !file.progress.uploadComplete &&
+          !uploaded.has(file.id) &&
+          !file.error,
+      ) ||
+      (!result?.successful?.length &&
+        !result?.failed?.length &&
+        files.some((file) => file.error))
+    ) {
+      onStatusChange('ready')
+    } else if (hasRetryableFiles()) {
+      onStatusChange('error')
+    } else {
       onStatusChange('complete')
-      onProgressChange(0)
     }
+    onProgressChange(0)
   }
   const onError = () => {
     onStatusChange('error')
@@ -51,13 +79,16 @@ export function createUppyEventAdapter({
 
   // Start from the current state, so a provider that mounts after files were
   // added (or switches to another Uppy instance) doesn't report 'init'.
-  const { isUploadInProgress, isAllPaused, isAllComplete, isAllErrored } =
+  const { isAllPaused, isAllComplete, isAllErrored } =
     uppy.getObjectOfFilesPerState()
+  // A failed file has started and not completed, but is no longer uploading.
+  const isUploadInProgress =
+    Object.keys(uppy.getState().currentUploads).length > 0
   if (uppy.getFiles().length === 0) onStatusChange('init')
   else if (isUploadInProgress)
     onStatusChange(isAllPaused ? 'paused' : 'uploading')
   else if (isAllComplete) onStatusChange('complete')
-  else if (isAllErrored) onStatusChange('error')
+  else if (isAllErrored || hasRetryableFiles()) onStatusChange('error')
   else onStatusChange('ready')
   onProgressChange(isUploadInProgress ? uppy.getState().totalProgress : 0)
 

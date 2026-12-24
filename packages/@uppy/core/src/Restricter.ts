@@ -13,6 +13,7 @@ export type Restrictions = {
    * What happens when adding files would go over `maxNumberOfFiles`:
    * `'reject'` refuses the new files, `'replace'` removes the oldest files to
    * make room for them, once they have passed the other restrictions.
+   * `'replace'` needs `maxNumberOfFiles`.
    */
   whenFull?: 'reject' | 'replace'
   minNumberOfFiles: number | null
@@ -59,6 +60,18 @@ class RestrictionError<M extends Meta, B extends Body> extends Error {
   }
 
   isRestriction = true
+}
+
+/** There is no "full" to act on without a limit, so don't silently ignore it. */
+export function assertWhenFullHasLimit({
+  whenFull,
+  maxNumberOfFiles,
+}: Restrictions): void {
+  if (whenFull === 'replace' && !maxNumberOfFiles) {
+    throw new TypeError(
+      "`restrictions.whenFull: 'replace'` needs `restrictions.maxNumberOfFiles`",
+    )
+  }
 }
 
 class Restricter<M extends Meta, B extends Body> {

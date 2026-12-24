@@ -1,5 +1,6 @@
 ---
 sidebar_position: 7
+description: Upload files directly from the browser to Vercel Blob in Next.js using @uppy/xhr-upload and server-generated signed URLs.
 ---
 
 # Direct uploads to Vercel Blob with Next.js

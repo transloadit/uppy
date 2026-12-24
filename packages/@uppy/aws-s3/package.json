@@ -45,14 +45,14 @@
     "type-fest": "^5.10.0"
   },
   "devDependencies": {
-    "@aws-sdk/client-sts": "^3.1188.0",
+    "@aws-sdk/client-sts": "^3.1192.0",
     "@types/node": "^22.20.1",
     "@uppy-dev/msw-setup": "workspace:^",
     "@uppy-dev/tsconfig": "workspace:^",
     "@uppy/core": "workspace:^",
     "@vitest/browser-playwright": "^5.1.2",
     "msw": "^3.0.3",
-    "playwright": "1.65.2",
+    "playwright": "1.66.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },

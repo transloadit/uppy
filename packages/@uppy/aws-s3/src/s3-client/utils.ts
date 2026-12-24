@@ -54,7 +54,7 @@ export function omitContentType(
 
 /** Strips query string and hash from a URL to derive the object location. */
 export function removeQueryString(urlString: string): string {
-  const urlObject = new URL(urlString)
+  const urlObject = new URL(urlString, globalThis.location?.href)
   urlObject.search = ''
   urlObject.hash = ''
   return urlObject.href
@@ -219,3 +219,6 @@ export class S3ServiceError extends S3Error {
     this.body = body
   }
 }
+
+export const isNoSuchUploadError = (err: unknown): boolean =>
+  (err as { code?: unknown } | null)?.code === 'NoSuchUpload'

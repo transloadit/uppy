@@ -67,6 +67,8 @@ formUppy.on('upload-error', (_file, err) => {
 })
 
 formUppy.on('complete', ({ transloadit }) => {
+  // A cancelled upload or retry completes without an assembly.
+  if (!transloadit?.length) return
   const btn = document.getElementById('uppy-select-files')
   btn.hidden = true
   const selectedFiles = document.getElementById('uppy-form-selected-files')

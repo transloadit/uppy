@@ -26,12 +26,13 @@ const addFiles = <M extends Meta, B extends Body>(
 
   const filesToAdd: UppyFileNonGhost<M, B>[] = []
   const filesAlreadyAdded: UppyFileNonGhost<M, B>[] = []
+  const { whenFull } = plugin.uppy.opts.restrictions
   for (const file of uppyFiles) {
-    if (
-      plugin.uppy.checkIfFileAlreadyExists(
-        getSafeFileId(file, plugin.uppy.getID()),
-      )
-    ) {
+    const id = getSafeFileId(file, plugin.uppy.getID())
+    // a file that failed to upload can be picked again to replace it
+    const replacesFailedFile =
+      whenFull === 'replace' && Boolean(plugin.uppy.getFile(id)?.error)
+    if (plugin.uppy.checkIfFileAlreadyExists(id) && !replacesFailedFile) {
       filesAlreadyAdded.push(file)
     } else {
       filesToAdd.push(file)

@@ -1,3 +1,7 @@
+---
+description: Compare Uppy with Dropzone, FilePond, Uploadcare, UploadThing, and other JavaScript uploaders across features, frameworks, sources, and destinations.
+---
+
 # Comparison of uploaders
 
 ## Licenses, hosting, and interrupted uploads

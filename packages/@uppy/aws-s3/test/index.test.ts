@@ -10,6 +10,7 @@ import { HttpResponse, http } from 'msw'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 
 import AwsS3 from '../lib/index.js'
+import S3mini from '../lib/s3-client/S3mini.js'
 
 const KB = 1024
 const MB = KB * KB
@@ -1577,5 +1578,862 @@ describe('AwsS3', () => {
       const signedKeys = signRequest.mock.calls.map((call: any) => call[0].key)
       expect(signedKeys.every((k: string) => k === persistedKey)).toBe(true)
     })
+
+    test('restarts multipart upload when listParts returns 404 NoSuchUpload (signRequest)', async () => {
+      const staleUploadId = 'stale-upload-id'
+      const freshUploadId = 'fresh-upload-id'
+      const staleKey = 'stale-key'
+      const freshKey = 'fresh-key'
+      const operations: string[] = []
+
+      const signRequest = vi.fn().mockImplementation((req: any) => {
+        const params = new URLSearchParams()
+        if (req.uploadId) params.set('uploadId', req.uploadId)
+        if (req.partNumber != null)
+          params.set('partNumber', String(req.partNumber))
+        return {
+          url: `https://test-bucket.s3.us-east-1.amazonaws.com/${req.key}?${params}`,
+        }
+      })
+
+      network.use(
+        http.get(s3Url, () => {
+          operations.push('listParts')
+          return new HttpResponse(
+            `<?xml version="1.0" encoding="UTF-8"?>
+             <Error>
+               <Code>NoSuchUpload</Code>
+               <Message>The specified upload does not exist.</Message>
+             </Error>`,
+            {
+              status: 404,
+              headers: { 'Content-Type': 'application/xml; charset=utf-8' },
+            },
+          )
+        }),
+        http.post(s3Url, ({ request }) => {
+          const hasUploadId = new URL(request.url).searchParams.has('uploadId')
+          if (!hasUploadId) {
+            operations.push('createMultipart')
+            return new HttpResponse(
+              s3Responses.createMultipart(freshUploadId, freshKey),
+              { status: 200, headers: { 'Content-Type': 'application/xml' } },
+            )
+          }
+          operations.push('completeMultipart')
+          return new HttpResponse(
+            s3Responses.completeMultipart(
+              `https://test-bucket.s3.us-east-1.amazonaws.com/${freshKey}`,
+              freshKey,
+            ),
+            { status: 200, headers: { 'Content-Type': 'application/xml' } },
+          )
+        }),
+        http.put(s3Url, () => {
+          operations.push('uploadPart')
+          return new HttpResponse('', {
+            status: 200,
+            headers: { ETag: '"etag-fresh-1"' },
+          })
+        }),
+      )
+
+      using core = new Core().use(AwsS3, {
+        signRequest,
+        shouldUseMultipart: true,
+        generateObjectKey: () => freshKey,
+      })
+
+      const fileId = core.addFile({
+        source: 'test',
+        name: 'big.dat',
+        type: 'application/octet-stream',
+        data: new File([new Uint8Array(6 * MB)], 'big.dat'),
+      })
+
+      core.setFileState(fileId, {
+        s3Multipart: { uploadId: staleUploadId, key: staleKey },
+      })
+
+      const result = await core.upload()
+
+      expect(result?.failed).toHaveLength(0)
+      expect(result?.successful).toHaveLength(1)
+      expect(operations).toEqual([
+        'listParts',
+        'createMultipart',
+        'uploadPart',
+        'uploadPart',
+        'completeMultipart',
+      ])
+      expect(core.getFile(fileId).s3Multipart).toBeUndefined()
+    })
+
+    test('restarts multipart upload when Companion returns 404 NoSuchUpload', async () => {
+      const companion = 'https://companion.example.com'
+      const operations: string[] = []
+
+      network.use(
+        http.get(`${companion}/s3/multipart/:uploadId`, () => {
+          operations.push('listParts')
+          return HttpResponse.json(
+            {
+              error: 'The specified multipart upload does not exist.',
+              code: 'NoSuchUpload',
+            },
+            { status: 404 },
+          )
+        }),
+        http.post(`${companion}/s3/multipart`, () => {
+          operations.push('createMultipart')
+          return HttpResponse.json({
+            uploadId: 'fresh-companion-upload',
+            key: 'fresh-companion-key',
+          })
+        }),
+        http.get(
+          `${companion}/s3/multipart/:uploadId/:partNumber`,
+          ({ params }) => {
+            operations.push(`signPart:${params.partNumber}`)
+            return HttpResponse.json({
+              url: `https://test-bucket.s3.us-east-1.amazonaws.com/fresh-companion-key?partNumber=${params.partNumber}`,
+            })
+          },
+        ),
+        http.put(s3Url, () => {
+          operations.push('uploadPart')
+          return new HttpResponse('', {
+            status: 200,
+            headers: { ETag: '"etag-c1"' },
+          })
+        }),
+        http.post(`${companion}/s3/multipart/:uploadId/complete`, () => {
+          operations.push('completeMultipart')
+          return HttpResponse.json({
+            location:
+              'https://test-bucket.s3.us-east-1.amazonaws.com/fresh-companion-key',
+            key: 'fresh-companion-key',
+            bucket: 'test-bucket',
+          })
+        }),
+      )
+
+      using core = new Core().use(AwsS3, {
+        companionEndpoint: companion,
+        shouldUseMultipart: true,
+      })
+
+      const fileId = core.addFile({
+        source: 'test',
+        name: 'big.dat',
+        type: 'application/octet-stream',
+        data: new File([new Uint8Array(6 * MB)], 'big.dat'),
+      })
+
+      core.setFileState(fileId, {
+        s3Multipart: {
+          uploadId: 'stale-companion-upload',
+          key: 'stale-companion-key',
+        },
+      })
+
+      const result = await core.upload()
+
+      expect(result?.failed).toHaveLength(0)
+      expect(result?.successful).toHaveLength(1)
+      // 404 is not retried; listParts runs once and falls through to createMultipart
+      expect(operations.filter((op) => op === 'listParts')).toHaveLength(1)
+      expect(operations).toContain('createMultipart')
+      expect(operations).toContain('completeMultipart')
+      expect(core.getFile(fileId).s3Multipart).toBeUndefined()
+    })
+
+    test('does not restart upload on non-NoSuchUpload 404 (e.g. NoSuchBucket)', async () => {
+      const operations: string[] = []
+      const signRequest = vi.fn().mockImplementation((req: any) => ({
+        url: `https://test-bucket.s3.us-east-1.amazonaws.com/${req.key}?uploadId=${req.uploadId ?? ''}`,
+      }))
+
+      network.use(
+        http.get(s3Url, () => {
+          operations.push('listParts')
+          return new HttpResponse(
+            `<?xml version="1.0" encoding="UTF-8"?>
+             <Error>
+               <Code>NoSuchBucket</Code>
+               <Message>The specified bucket does not exist.</Message>
+             </Error>`,
+            { status: 404, headers: { 'Content-Type': 'application/xml' } },
+          )
+        }),
+        http.post(s3Url, () => {
+          operations.push('createMultipart')
+          return new HttpResponse(s3Responses.createMultipart('id', 'k'), {
+            status: 200,
+            headers: { 'Content-Type': 'application/xml' },
+          })
+        }),
+      )
+
+      using core = new Core().use(AwsS3, {
+        signRequest,
+        shouldUseMultipart: true,
+      })
+
+      const fileId = core.addFile({
+        source: 'test',
+        name: 'big.dat',
+        type: 'application/octet-stream',
+        data: new File([new Uint8Array(6 * MB)], 'big.dat'),
+      })
+
+      core.setFileState(fileId, {
+        s3Multipart: { uploadId: 'some-upload', key: 'some-key' },
+      })
+
+      const result = await core.upload()
+
+      expect(result?.failed).toHaveLength(1)
+      expect(operations).toEqual(['listParts'])
+      expect(core.getFile(fileId).s3Multipart).toEqual({
+        uploadId: 'some-upload',
+        key: 'some-key',
+      })
+    })
+
+    test('resets 100% restored progress and emits fresh uploadId on part-uploaded after NoSuchUpload', async () => {
+      const freshUploadId = 'fresh-progress-upload'
+      const freshKey = 'fresh-progress-key'
+      const partUploadIds: Array<string | undefined> = []
+      const observedPercentages: number[] = []
+
+      const signRequest = vi.fn().mockImplementation((req: any) => {
+        const params = new URLSearchParams()
+        if (req.uploadId) params.set('uploadId', req.uploadId)
+        if (req.partNumber != null)
+          params.set('partNumber', String(req.partNumber))
+        return {
+          url: `https://test-bucket.s3.us-east-1.amazonaws.com/${req.key}?${params}`,
+        }
+      })
+
+      network.use(
+        http.get(
+          s3Url,
+          () =>
+            new HttpResponse(
+              `<?xml version="1.0" encoding="UTF-8"?>
+               <Error><Code>NoSuchUpload</Code></Error>`,
+              { status: 404, headers: { 'Content-Type': 'application/xml' } },
+            ),
+        ),
+        http.post(s3Url, ({ request }) => {
+          const hasUploadId = new URL(request.url).searchParams.has('uploadId')
+          if (!hasUploadId) {
+            return new HttpResponse(
+              s3Responses.createMultipart(freshUploadId, freshKey),
+              { status: 200, headers: { 'Content-Type': 'application/xml' } },
+            )
+          }
+          return new HttpResponse(
+            s3Responses.completeMultipart(
+              `https://test-bucket.s3.us-east-1.amazonaws.com/${freshKey}`,
+              freshKey,
+            ),
+            { status: 200, headers: { 'Content-Type': 'application/xml' } },
+          )
+        }),
+        http.put(
+          s3Url,
+          () =>
+            new HttpResponse('', {
+              status: 200,
+              headers: { ETag: '"etag-p"' },
+            }),
+        ),
+      )
+
+      using core = new Core().use(AwsS3, {
+        signRequest,
+        shouldUseMultipart: true,
+        generateObjectKey: () => freshKey,
+      })
+
+      core.on('s3-multipart:part-uploaded', (file) => {
+        partUploadIds.push(file.s3Multipart?.uploadId)
+      })
+      core.on('upload-progress', (file) => {
+        if (file) {
+          observedPercentages.push(
+            core.getFile(file.id)?.progress.percentage ?? -1,
+          )
+        }
+      })
+
+      const fileId = core.addFile({
+        source: 'test',
+        name: 'big.dat',
+        type: 'application/octet-stream',
+        data: new File([new Uint8Array(6 * MB)], 'big.dat'),
+      })
+
+      // Simulate Golden Retriever restoring an in-progress upload whose parts
+      // had reached 100% before reload (uploadComplete is still false).
+      const existing = core.getFile(fileId)
+      core.setFileState(fileId, {
+        isRestored: true,
+        s3Multipart: { uploadId: 'stale-100-upload', key: 'stale-key' },
+        progress: {
+          ...existing.progress,
+          uploadStarted: Date.now() - 1000,
+          uploadComplete: false,
+          percentage: 100,
+          bytesUploaded: 6 * MB,
+        },
+      })
+      core.setState({
+        currentUploads: {
+          'restored-upload': {
+            fileIDs: [fileId],
+            step: 0,
+            result: {},
+          },
+        },
+      })
+
+      const result = await core.restore('restored-upload')
+
+      expect(result?.failed).toHaveLength(0)
+      expect(result?.successful).toHaveLength(1)
+      expect(partUploadIds).toEqual([freshUploadId, freshUploadId])
+      expect(observedPercentages).toContain(0)
+    })
+  })
+
+  describe('setOptions', () => {
+    const addSmallFile = (core: Core<any, any>, name: string) =>
+      core.addFile({
+        source: 'test',
+        name,
+        type: 'text/plain',
+        data: new File([new Uint8Array(100)], name, { type: 'text/plain' }),
+      })
+    const okPut = () =>
+      new HttpResponse('', { status: 200, headers: { ETag: '"etag"' } })
+    const signer = (host: string) =>
+      vi.fn((req: { key: string }) => ({ url: `https://${host}/${req.key}` }))
+
+    test('swapping signRequest: in-flight upload keeps the old signer, later uploads use the new one', async () => {
+      let firstStarted!: () => void
+      const started = new Promise<void>((resolve) => {
+        firstStarted = resolve
+      })
+      let finishFirst!: () => void
+      const hold = new Promise<void>((resolve) => {
+        finishFirst = resolve
+      })
+      network.use(
+        http.put('https://first.example.com/:key', async () => {
+          firstStarted()
+          await hold
+          return okPut()
+        }),
+        http.put('https://second.example.com/:key', okPut),
+      )
+      const signFirst = signer('first.example.com')
+      const signSecond = signer('second.example.com')
+
+      using core = new Core().use(AwsS3, {
+        signRequest: signFirst,
+        shouldUseMultipart: false,
+      })
+      addSmallFile(core, 'first.txt')
+      const firstUpload = core.upload()
+      await started
+
+      core.getPlugin<AwsS3<any, any>>('AwsS3')!.setOptions({
+        signRequest: signSecond,
+      })
+      finishFirst()
+      await firstUpload
+
+      addSmallFile(core, 'second.txt')
+      await core.upload()
+
+      expect(signFirst).toHaveBeenCalledTimes(1)
+      expect(signSecond).toHaveBeenCalledTimes(1)
+    })
+
+    test('changing s3Endpoint rebuilds the client, unchanged options keep cached credentials', async () => {
+      const requestedHosts: string[] = []
+      network.use(
+        http.put(/\.s3\.us-east-1\.amazonaws\.com\//, ({ request }) => {
+          requestedHosts.push(new URL(request.url).host)
+          return okPut()
+        }),
+      )
+
+      const getCredentials = vi.fn(() => ({
+        credentials: {
+          accessKeyId: 'AKIA',
+          secretAccessKey: 'secret',
+          sessionToken: 'token',
+        },
+        region: 'us-east-1',
+      }))
+      using core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://bucket-a.s3.us-east-1.amazonaws.com',
+        getCredentials,
+        shouldUseMultipart: false,
+      })
+      const plugin = core.getPlugin<AwsS3<any, any>>('AwsS3')!
+
+      addSmallFile(core, 'a1.txt')
+      await core.upload()
+
+      // Re-passing the same signing options keeps the cached credentials
+      plugin.setOptions({
+        s3Endpoint: 'https://bucket-a.s3.us-east-1.amazonaws.com',
+        getCredentials,
+      })
+      addSmallFile(core, 'a2.txt')
+      await core.upload()
+      expect(getCredentials).toHaveBeenCalledTimes(1)
+
+      plugin.setOptions({
+        s3Endpoint: 'https://bucket-b.s3.us-east-1.amazonaws.com',
+      })
+      addSmallFile(core, 'b1.txt')
+      await core.upload()
+      expect(getCredentials).toHaveBeenCalledTimes(2)
+      expect(requestedHosts).toEqual([
+        'bucket-a.s3.us-east-1.amazonaws.com',
+        'bucket-a.s3.us-east-1.amazonaws.com',
+        'bucket-b.s3.us-east-1.amazonaws.com',
+      ])
+    })
+
+    test('setting another signing mode switches to it', async () => {
+      const companionHosts: string[] = []
+      network.use(
+        http.get('https://companion-a.example.com/s3/params', ({ request }) => {
+          companionHosts.push(new URL(request.url).host)
+          return HttpResponse.json({
+            url: 'https://s3-post.example.com/',
+            fields: { key: 'from-companion' },
+          })
+        }),
+        http.post(
+          'https://s3-post.example.com/',
+          () =>
+            new HttpResponse('', {
+              status: 204,
+              headers: { Location: 'https://s3-post.example.com/uploaded' },
+            }),
+        ),
+        http.put('https://direct.example.com/:key', okPut),
+      )
+
+      const signRequest = signer('direct.example.com')
+      using core = new Core().use(AwsS3, {
+        signRequest,
+        generateObjectKey: (file) => `custom-${file.name}`,
+        shouldUseMultipart: false,
+      })
+      const plugin = core.getPlugin<AwsS3<any, any>>('AwsS3')!
+
+      plugin.setOptions({
+        companionEndpoint: 'https://companion-a.example.com',
+      })
+      addSmallFile(core, 'one.txt')
+      await core.upload()
+      expect(companionHosts).toEqual(['companion-a.example.com'])
+      expect(signRequest).not.toHaveBeenCalled()
+
+      // Leaving companion mode brings back generateObjectKey
+      plugin.setOptions({ signRequest })
+      addSmallFile(core, 'two.txt')
+      await core.upload()
+      expect(signRequest).toHaveBeenCalledTimes(1)
+      expect(signRequest.mock.calls[0][0].key).toBe('custom-two.txt')
+    })
+
+    test('invalid signing options throw and leave the old options and client intact', async () => {
+      network.use(http.put('https://bucket-ok.example.com/:key', okPut))
+      const signA = signer('bucket-ok.example.com')
+      using core = new Core().use(AwsS3, {
+        signRequest: signA,
+        shouldUseMultipart: false,
+      })
+      const plugin = core.getPlugin<AwsS3<any, any>>('AwsS3')!
+      const optsBefore = plugin.opts
+
+      expect(() =>
+        plugin.setOptions({
+          signRequest: signA,
+          companionEndpoint: 'https://companion.example.com',
+        } as any),
+      ).toThrow('mutually exclusive')
+      expect(() =>
+        plugin.setOptions({ signRequest: 'not-a-fn' } as any),
+      ).toThrow('signRequest must be a function')
+      expect(() =>
+        plugin.setOptions({ signRequest: undefined } as any),
+      ).toThrow('is required')
+
+      expect(plugin.opts).toBe(optsBefore)
+      addSmallFile(core, 'ok.txt')
+      await core.upload()
+      expect(signA).toHaveBeenCalledTimes(1)
+    })
+
+    test('clears stale s3Endpoint and region when switching away from getCredentials', () => {
+      using core = new Core().use(AwsS3, {
+        s3Endpoint: 'https://old-bucket.s3.us-east-1.amazonaws.com',
+        region: 'us-east-1',
+        getCredentials: async () => ({
+          credentials: {
+            accessKeyId: 'AKIAOLD',
+            secretAccessKey: 'secret',
+            sessionToken: 'token',
+          },
+          region: 'us-east-1',
+        }),
+      })
+      const plugin = core.getPlugin('AwsS3')!
+
+      plugin.setOptions({
+        signRequest: () => ({
+          url: 'https://other.example.com/key',
+        }),
+      })
+
+      expect(() =>
+        plugin.setOptions({
+          getCredentials: async () => ({
+            credentials: {
+              accessKeyId: 'AKIANEW',
+              secretAccessKey: 'secret',
+              sessionToken: 'token',
+            },
+            region: 'eu-west-1',
+          }),
+        }),
+      ).toThrow('s3Endpoint must be a string')
+    })
+
+    test('keeps active client in sync if a state-update listener calls setOptions reentrantly', async () => {
+      const signA = vi.fn().mockImplementation((req: any) => ({
+        url: `https://a.example.com/${req.key}`,
+      }))
+      const signB = vi.fn().mockImplementation((req: any) => ({
+        url: `https://b.example.com/${req.key}`,
+      }))
+      const signC = vi.fn().mockImplementation((req: any) => ({
+        url: `https://c.example.com/${req.key}`,
+      }))
+      network.use(
+        http.put(
+          'https://c.example.com/:key',
+          () =>
+            new HttpResponse('', {
+              status: 200,
+              headers: { ETag: '"etag-c"' },
+            }),
+        ),
+      )
+
+      using core = new Core().use(AwsS3, {
+        signRequest: signA,
+        shouldUseMultipart: false,
+      })
+      const plugin = core.getPlugin('AwsS3')!
+
+      let redirected = false
+      core.on('state-update', () => {
+        if (
+          !redirected &&
+          'signRequest' in plugin.opts &&
+          plugin.opts.signRequest === signB
+        ) {
+          redirected = true
+          plugin.setOptions({ signRequest: signC })
+        }
+      })
+
+      plugin.setOptions({ signRequest: signB })
+      addSmallFile(core, 'reentrant.txt')
+      const result = await core.upload()
+
+      expect(result?.failed).toHaveLength(0)
+      expect(signB).not.toHaveBeenCalled()
+      expect(signC).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('completeMultipartUpload response handling', () => {
+    /**
+     * Returns a Core with a 6 MB file added, uploading multipart to
+     * `signedUrl` (absolute or relative), whose CompleteMultipartUpload
+     * responds with `completeXml`.
+     */
+    function setupCompleteResponse({
+      signedUrl,
+      key,
+      completeXml,
+    }: {
+      signedUrl: string
+      key: string
+      completeXml: string
+    }) {
+      const objectUrl = new URL(signedUrl, window.location.href).href
+
+      const signRequest = vi.fn().mockImplementation((req: any) => {
+        const params = new URLSearchParams()
+        if (req.uploadId) params.set('uploadId', req.uploadId)
+        if (req.partNumber != null)
+          params.set('partNumber', String(req.partNumber))
+        params.set('X-Amz-Signature', 'deadbeef')
+        return { url: `${signedUrl}?${params}` }
+      })
+
+      network.use(
+        http.post(
+          objectUrl,
+          ({ request }) =>
+            new HttpResponse(
+              new URL(request.url).searchParams.has('uploadId')
+                ? completeXml
+                : s3Responses.createMultipart('test-upload-id', key),
+              { status: 200, headers: { 'Content-Type': 'application/xml' } },
+            ),
+        ),
+        http.put(
+          objectUrl,
+          () =>
+            new HttpResponse('', {
+              status: 200,
+              headers: { ETag: '"part-etag-1"' },
+            }),
+        ),
+      )
+
+      const core = new Core().use(AwsS3, {
+        signRequest,
+        shouldUseMultipart: true,
+        generateObjectKey: () => key,
+      })
+      core.addFile({
+        source: 'test',
+        name: 'file.bin',
+        type: 'application/octet-stream',
+        data: new File([new Uint8Array(6 * MB)], 'file.bin'),
+      })
+      return core
+    }
+
+    test('succeeds and derives location from request URL when <Location> is omitted', async () => {
+      const key = 'uploads/file.m4a'
+      const objectUrl = `https://t3.storageapi.dev/my-bucket/${key}`
+
+      using core = setupCompleteResponse({
+        signedUrl: objectUrl,
+        key,
+        completeXml: `<?xml version="1.0" encoding="UTF-8"?>
+          <CompleteMultipartUploadResult>
+            <Bucket>my-bucket</Bucket>
+            <Key>${key}</Key>
+            <ETag>"baa6b12ad13d3ce815aeeb872c45e597-18"</ETag>
+          </CompleteMultipartUploadResult>`,
+      })
+
+      const result = await core.upload()
+
+      expect(result?.failed).toHaveLength(0)
+      expect(result?.successful).toHaveLength(1)
+      const uploaded = core.getFiles()[0]
+      expect(uploaded.response?.uploadURL).toBe(objectUrl)
+      expect(uploaded.response?.body).toEqual({
+        location: objectUrl,
+        key,
+      })
+    })
+
+    test('falls back to request URL when <Location> is empty or presigned URL is relative', async () => {
+      const key = 'uploads/proxy-file.m4a'
+      const relativePath = `/s3-proxy/my-bucket/${key}`
+
+      using core = setupCompleteResponse({
+        signedUrl: relativePath,
+        key,
+        completeXml: `<?xml version="1.0" encoding="UTF-8"?>
+          <CompleteMultipartUploadResult>
+            <Location></Location>
+            <Bucket>my-bucket</Bucket>
+            <Key>${key}</Key>
+            <ETag>"etag-empty-loc"</ETag>
+          </CompleteMultipartUploadResult>`,
+      })
+
+      const result = await core.upload()
+
+      expect(result?.failed).toHaveLength(0)
+      expect(result?.successful).toHaveLength(1)
+      expect(core.getFiles()[0].response?.uploadURL).toBe(
+        new URL(relativePath, window.location.href).href,
+      )
+    })
+
+    test.each([
+      [
+        'CompleteMultipartUploadResult missing <Key>',
+        `<?xml version="1.0" encoding="UTF-8"?>
+         <CompleteMultipartUploadResult>
+           <Bucket>test-bucket</Bucket>
+           <ETag>"etag-no-key"</ETag>
+         </CompleteMultipartUploadResult>`,
+      ],
+      [
+        'HTTP 200 <Error> XML body',
+        `<?xml version="1.0" encoding="UTF-8"?>
+         <Error>
+           <Code>InternalError</Code>
+           <Message>We encountered an internal error. Please try again.</Message>
+         </Error>`,
+      ],
+    ])(
+      'fails when CompleteMultipartUpload returns %s',
+      async (_label, completeXml) => {
+        using core = setupCompleteResponse({
+          signedUrl:
+            'https://test-bucket.s3.us-east-1.amazonaws.com/uploads/broken.bin',
+          key: 'uploads/broken.bin',
+          completeXml,
+        })
+
+        const result = await core.upload()
+
+        expect(result?.successful).toHaveLength(0)
+        expect(result?.failed).toHaveLength(1)
+        expect(result?.failed?.[0].error).toContain('missing Key')
+      },
+    )
+  })
+})
+
+describe('S3mini listParts', () => {
+  const listPartsPage = (partNumbers: number[], nextMarker?: number | string) =>
+    `<?xml version="1.0" encoding="UTF-8"?>
+     <ListPartsResult>
+       <IsTruncated>${nextMarker != null}</IsTruncated>
+       ${nextMarker != null ? `<NextPartNumberMarker>${nextMarker}</NextPartNumberMarker>` : ''}
+       ${partNumbers.map((n) => `<Part><PartNumber>${n}</PartNumber><ETag>"etag-${n}"</ETag></Part>`).join('')}
+     </ListPartsResult>`
+
+  test('follows NextPartNumberMarker across multiple pages including an empty page', async () => {
+    const markers: (string | null)[] = []
+    network.use(
+      http.get(s3Url, ({ request }) => {
+        const marker = new URL(request.url).searchParams.get(
+          'part-number-marker',
+        )
+        markers.push(marker)
+        const body =
+          marker == null
+            ? listPartsPage([1, 2], 2)
+            : marker === '2'
+              ? listPartsPage([], 3)
+              : listPartsPage([4])
+        return new HttpResponse(body, {
+          status: 200,
+          headers: { 'Content-Type': 'application/xml' },
+        })
+      }),
+    )
+
+    const s3 = new S3mini({
+      endpoint: 'https://test-bucket.s3.us-east-1.amazonaws.com',
+      getCredentials: () => ({
+        credentials: {
+          accessKeyId: 'test-access-key',
+          secretAccessKey: 'test-secret-key',
+          sessionToken: 'test-session-token',
+        },
+        region: 'us-east-1',
+      }),
+    })
+
+    const parts = await s3.listParts({ uploadId: 'upload-id', key: 'big.dat' })
+
+    expect(parts).toEqual([
+      { partNumber: 1, etag: '"etag-1"' },
+      { partNumber: 2, etag: '"etag-2"' },
+      { partNumber: 4, etag: '"etag-4"' },
+    ])
+    expect(markers).toEqual([null, '2', '3'])
+  })
+
+  test('passes partNumberMarker to signRequest only for later pages', async () => {
+    network.use(
+      http.get(s3Url, ({ request }) => {
+        const marker = new URL(request.url).searchParams.get(
+          'part-number-marker',
+        )
+        const body = marker == null ? listPartsPage([1], 1) : listPartsPage([2])
+        return new HttpResponse(body, {
+          status: 200,
+          headers: { 'Content-Type': 'application/xml' },
+        })
+      }),
+    )
+
+    const signRequest = vi.fn((req: any) => {
+      const params = new URLSearchParams({ uploadId: req.uploadId })
+      if (req.partNumberMarker != null) {
+        params.set('part-number-marker', String(req.partNumberMarker))
+      }
+      return {
+        url: `https://test-bucket.s3.us-east-1.amazonaws.com/${req.key}?${params}`,
+      }
+    })
+    const s3 = new S3mini({ signRequest })
+
+    const parts = await s3.listParts({ uploadId: 'upload-id', key: 'big.dat' })
+
+    expect(parts.map((p) => p.partNumber)).toEqual([1, 2])
+    expect(signRequest.mock.calls.map(([req]) => req)).toStrictEqual([
+      { method: 'GET', key: 'big.dat', uploadId: 'upload-id' },
+      {
+        method: 'GET',
+        key: 'big.dat',
+        uploadId: 'upload-id',
+        partNumberMarker: 1,
+      },
+    ])
+  })
+
+  test('stops paginating and deduplicates parts if NextPartNumberMarker does not advance', async () => {
+    let calls = 0
+    network.use(
+      http.get(s3Url, () => {
+        calls++
+        // Simulates a legacy custom signer that ignores partNumberMarker
+        return new HttpResponse(listPartsPage([1], 1), {
+          status: 200,
+          headers: { 'Content-Type': 'application/xml' },
+        })
+      }),
+    )
+
+    const s3 = new S3mini({
+      signRequest: (req: any) => ({
+        url: `https://test-bucket.s3.us-east-1.amazonaws.com/${req.key}?uploadId=${req.uploadId}`,
+      }),
+    })
+
+    const parts = await s3.listParts({ uploadId: 'upload-id', key: 'big.dat' })
+
+    expect(calls).toBe(2)
+    expect(parts).toEqual([{ partNumber: 1, etag: '"etag-1"' }])
   })
 })

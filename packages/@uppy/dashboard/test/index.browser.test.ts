@@ -506,3 +506,23 @@ test('requests a large thumbnail for a new file that shares its data with the on
   )
   expect(requestedNames).toContain('new.png')
 })
+
+test('autoOpen ignores a batch in which every file was refused', () => {
+  render('<div id="uppy"></div>')
+  using uppy = new Uppy({
+    restrictions: { allowedFileTypes: ['image/*'] },
+  }).use(Dashboard, {
+    target: '#uppy',
+    inline: true,
+    autoOpen: 'metaEditor',
+    metaFields: [{ id: 'license', name: 'License' }],
+  })
+
+  uppy.addFiles([
+    { name: 'a.txt', type: 'text/plain', data: new File(['a'], 'a.txt') },
+  ])
+
+  expect(uppy.getState().info.map((info) => info.message)).toEqual([
+    'You can only upload: image/*',
+  ])
+})

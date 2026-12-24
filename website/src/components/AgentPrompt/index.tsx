@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard'
+import { trackPlausibleEvent } from '../../utils/plausible'
 import CopyStateIcon from '../CopyStateIcon'
 import { agentPrompt } from './prompt'
 import styles from './styles.module.css'
@@ -16,7 +17,9 @@ type Props = {
  * thing, whatever is scrolled into view.
  */
 export default function AgentPrompt({ className }: Props): ReactNode {
-  const { copied, copy } = useCopyToClipboard(agentPrompt)
+  const { copied, copy } = useCopyToClipboard(agentPrompt, () =>
+    trackPlausibleEvent('Install Copy', { type: 'agent-prompt' }),
+  )
 
   return (
     <div className={[styles.wrapper, className].filter(Boolean).join(' ')}>
