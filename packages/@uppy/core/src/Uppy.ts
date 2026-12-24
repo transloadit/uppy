@@ -33,6 +33,7 @@ import getFileName from './getFileName.js'
 import locale from './locale.js'
 import { debugLogger, justErrorsLogger } from './loggers.js'
 import {
+  assertWhenFullHasLimit,
   defaultOptions as defaultRestrictionOptions,
   Restricter,
   RestrictionError,
@@ -516,7 +517,12 @@ export class Uppy<
       debug: false,
       restrictions: defaultRestrictionOptions,
       meta: {},
-      onBeforeFileAdded: (file, files) => !Object.hasOwn(files, file.id),
+      // With `whenFull: 'replace'`, picking a file that failed to upload again
+      // replaces it, like picking another file would.
+      onBeforeFileAdded: (file, files) =>
+        !Object.hasOwn(files, file.id) ||
+        (this.opts.restrictions.whenFull === 'replace' &&
+          Boolean(files[file.id].error)),
       onBeforeUpload: (files) => files,
       store: new DefaultStore(),
       logger: justErrorsLogger,
@@ -536,6 +542,7 @@ export class Uppy<
         ...opts?.restrictions,
       },
     }
+    assertWhenFullHasLimit(this.opts.restrictions)
 
     // Support debug: true for backwards-compatability, unless logger is set in opts
     // opts instead of this.opts to avoid comparing objects — we set logger: justErrorsLogger in defaultOptions
@@ -690,13 +697,15 @@ export class Uppy<
   }
 
   setOptions(newOpts: MinimalRequiredOptions<M, B>): void {
+    const restrictions = {
+      ...this.opts.restrictions,
+      ...newOpts?.restrictions,
+    }
+    assertWhenFullHasLimit(restrictions)
     this.opts = {
       ...this.opts,
       ...(newOpts as UppyOptions<M, B>),
-      restrictions: {
-        ...this.opts.restrictions,
-        ...newOpts?.restrictions,
-      },
+      restrictions,
     }
 
     if (newOpts.meta) {
@@ -981,7 +990,8 @@ export class Uppy<
     files: ValidateableFile<M, B>[] = this.getFiles(),
   ): RestrictionError<M, B> | null {
     try {
-      this.#restricter.validate(files, [file])
+      this.#restricter.validateSingleFile(file)
+      this.#restricter.validateFiles(this.#filesAfterAdding(files, [file]))
     } catch (err) {
       return err as any
     }
@@ -1000,13 +1010,62 @@ export class Uppy<
   validateAggregateRestrictions(
     files: ValidateableFile<M, B>[],
   ): string | null {
-    const existingFiles = this.getFiles()
     try {
-      this.#restricter.validateAggregateRestrictions(existingFiles, files)
+      this.#restricter.validateFiles(
+        this.#filesAfterAdding(this.getFiles(), files),
+      )
     } catch (err) {
       return getErrorMessage(err)
     }
     return null
+  }
+
+  /**
+   * The files as they would be after adding `addingFiles` to `existingFiles`,
+   * with the files they replace (see `restrictions.whenFull`) left out.
+   */
+  #filesAfterAdding(
+    existingFiles: ValidateableFile<M, B>[],
+    addingFiles: ValidateableFile<M, B>[],
+  ): ValidateableFile<M, B>[] {
+    const files = [...existingFiles, ...addingFiles]
+    const replaced = new Set(
+      this.#restricter.getFilesToReplace(files, new Set(addingFiles)),
+    )
+    this.#assertReplaceable(replaced)
+    return files.filter((f) => !replaced.has(f))
+  }
+
+  /**
+   * A file in a running upload is replaced only if the uploader can cancel
+   * that file alone; otherwise its upload would carry on.
+   */
+  #assertReplaceable(replaced: ReadonlySet<ValidateableFile<M, B>>): void {
+    const { capabilities, currentUploads, files } = this.getState()
+    if (capabilities.individualCancellation || replaced.size === 0) return
+    for (const upload of Object.values(currentUploads)) {
+      if (upload.fileIDs.some((id) => replaced.has(files[id]))) {
+        throw new RestrictionError(this.i18n('noMoreFilesAllowed'))
+      }
+    }
+  }
+
+  /**
+   * Whether a file can be added now: new uploads are allowed, and one more
+   * file fits the restrictions on all files together, or replaces one
+   * (`restrictions.whenFull: 'replace'`). For UI that offers to add files.
+   */
+  canAddFiles(): boolean {
+    if (!this.getState().allowNewUpload) return false
+    const oneMoreFile = { type: '', extension: '', size: 0 }
+    try {
+      this.#restricter.validateFiles(
+        this.#filesAfterAdding(this.getFiles(), [oneMoreFile]),
+      )
+    } catch {
+      return false
+    }
+    return true
   }
 
   #checkRequiredMetaFieldsOnFile(file: UppyFile<M, B>): boolean {
@@ -1152,11 +1211,15 @@ export class Uppy<
     }
   }
 
-  #checkAndUpdateFileState(
-    filesToAdd: (File | MinimalRequiredUppyFile<M, B>)[],
-  ): {
+  /**
+   * Works out what adding `filesToAdd` changes, without changing anything: the
+   * next `state.files`, the files that are added, the files they replace
+   * (see `restrictions.whenFull`), and the errors.
+   */
+  #planAddingFiles(filesToAdd: (File | MinimalRequiredUppyFile<M, B>)[]): {
     nextFilesState: State<M, B>['files']
     validFilesToAdd: UppyFile<M, B>[]
+    replacedFileIDs: string[]
     errors: RestrictionError<M, B>[]
   } {
     let { files: existingFiles } = this.getState()
@@ -1237,6 +1300,22 @@ export class Uppy<
           newFile = onBeforeFileAddedResult
         }
 
+        // `onBeforeFileAdded` may allow overwriting a file, but not while it is
+        // uploading: the upload would carry on with the old data.
+        if (
+          this.checkIfFileAlreadyExists(newFile.id) &&
+          Object.values(this.getState().currentUploads).some((upload) =>
+            upload.fileIDs.includes(newFile.id),
+          )
+        ) {
+          throw new RestrictionError(
+            this.i18n('noDuplicates', {
+              fileName: newFile.name ?? this.i18n('unnamed'),
+            }),
+            { file: newFile },
+          )
+        }
+
         this.#restricter.validateSingleFile(newFile)
 
         // need to add it to the new local state immediately, so we can use the state to validate the next files too
@@ -1247,13 +1326,17 @@ export class Uppy<
       }
     }
 
+    // The restrictions on all files together are checked once, on the files as
+    // they would be after this batch: checking them per file would be slow.
+    const nextFiles = Object.values(nextFilesState)
+    const replacedFiles = this.#restricter.getFilesToReplace(
+      nextFiles,
+      new Set(validFilesToAdd),
+    )
     try {
-      // need to run this separately because it's much more slow, so if we run it inside the for-loop it will be very slow
-      // when many files are added
-      this.#restricter.validateAggregateRestrictions(
-        Object.values(existingFiles),
-        validFilesToAdd,
-      )
+      const replaced = new Set(replacedFiles)
+      this.#assertReplaceable(replaced)
+      this.#restricter.validateFiles(nextFiles.filter((f) => !replaced.has(f)))
     } catch (err) {
       errors.push(err as any)
 
@@ -1261,14 +1344,120 @@ export class Uppy<
       return {
         nextFilesState: existingFiles,
         validFilesToAdd: [],
+        replacedFileIDs: [],
         errors,
+      }
+    }
+
+    for (const file of replacedFiles) delete nextFilesState[file.id]
+
+    const replacedFileIDs = replacedFiles.map((f) => f.id)
+    // A file that is overwritten by one with its id is replaced as well.
+    if (this.opts.restrictions.whenFull === 'replace') {
+      for (const { id } of validFilesToAdd) {
+        if (existingFiles[id] && !existingFiles[id].isGhost) {
+          replacedFileIDs.push(id)
+        }
       }
     }
 
     return {
       nextFilesState,
       validFilesToAdd,
+      replacedFileIDs,
       errors,
+    }
+  }
+
+  /**
+   * Puts the files with newly added ones into state. Unless they replace files
+   * (`restrictions.whenFull: 'replace'`), only `files` changes.
+   */
+  #commitAddedFiles(
+    files: State<M, B>['files'],
+    replacedFileIDs: string[],
+  ): void {
+    if (replacedFileIDs.length === 0) {
+      this.setState({ files })
+    } else {
+      this.#commitFiles(files, replacedFileIDs)
+    }
+  }
+
+  /**
+   * Puts `files` into state in one update. `removedFileIDs` are the files that
+   * are gone: they leave the uploads they were in, and `file-removed` is
+   * emitted for them once the state is updated.
+   */
+  #commitFiles(files: State<M, B>['files'], removedFileIDs: string[]): void {
+    const {
+      files: previousFiles,
+      currentUploads,
+      capabilities,
+    } = this.getState()
+
+    const removedFiles: Record<string, UppyFile<M, B>> = Object.create(null)
+    for (const fileID of removedFileIDs) {
+      if (previousFiles[fileID]) removedFiles[fileID] = previousFiles[fileID]
+    }
+
+    // Remove files from the `fileIDs` list in each upload.
+    const updatedUploads = { ...currentUploads }
+    for (const [uploadID, upload] of Object.entries(currentUploads)) {
+      const fileIDs = upload.fileIDs.filter((id) => !(id in removedFiles))
+
+      // Remove the upload if no files are associated with it anymore.
+      if (fileIDs.length === 0) {
+        delete updatedUploads[uploadID]
+        continue
+      }
+
+      if (fileIDs.length === upload.fileIDs.length) continue
+
+      if (!capabilities.individualCancellation) {
+        throw new Error(
+          'The installed uploader plugin does not allow removing files during an upload.',
+        )
+      }
+
+      updatedUploads[uploadID] = { ...upload, fileIDs }
+    }
+
+    const stateUpdate: Partial<State<M, B>> = {
+      currentUploads: updatedUploads,
+      files,
+    }
+
+    // Once no file is left, new uploads are allowed again, and `error` and
+    // `recoveredState` go with the files they belonged to. They also go when
+    // new files replace all the files that were there.
+    const removedIDs = Object.keys(removedFiles)
+    if (Object.keys(files).length === 0) {
+      stateUpdate.allowNewUpload = true
+      stateUpdate.error = null
+      stateUpdate.recoveredState = null
+    } else if (
+      removedIDs.length > 0 &&
+      removedIDs.length === Object.keys(previousFiles).length
+    ) {
+      stateUpdate.error = null
+      stateUpdate.recoveredState = null
+    }
+
+    this.setState(stateUpdate)
+
+    if (removedIDs.length === 0) return
+
+    this.#updateTotalProgressThrottled()
+
+    for (const fileID of removedIDs) {
+      this.emit('file-removed', removedFiles[fileID])
+    }
+
+    if (removedIDs.length > 5) {
+      this.log(`Removed ${removedIDs.length} files`)
+    } else {
+      this.log(`Removed files: ${removedIDs.join(', ')}`)
     }
   }
 
@@ -1282,15 +1471,15 @@ export class Uppy<
    * multi-file adds — see its documentation for batch semantics.
    */
   addFile(file: File | MinimalRequiredUppyFile<M, B>): UppyFile<M, B>['id'] {
-    const { nextFilesState, validFilesToAdd, errors } =
-      this.#checkAndUpdateFileState([file])
+    const { nextFilesState, validFilesToAdd, replacedFileIDs, errors } =
+      this.#planAddingFiles([file])
 
     const restrictionErrors = errors.filter((error) => error.isRestriction)
     this.#informAndEmit(restrictionErrors)
 
     if (errors.length > 0) throw errors[0]
 
-    this.setState({ files: nextFilesState })
+    this.#commitAddedFiles(nextFilesState, replacedFileIDs)
 
     const [firstValidFileToAdd] = validFilesToAdd
 
@@ -1322,13 +1511,18 @@ export class Uppy<
    * errors still abort the batch before any files are added.
    */
   addFiles(fileDescriptors: MinimalRequiredUppyFile<M, B>[]): void {
-    const { nextFilesState, validFilesToAdd, errors } =
-      this.#checkAndUpdateFileState(fileDescriptors)
+    const { nextFilesState, validFilesToAdd, replacedFileIDs, errors } =
+      this.#planAddingFiles(fileDescriptors)
 
     const restrictionErrors = errors.filter((error) => error.isRestriction)
-    this.#informAndEmit(restrictionErrors)
-
     const nonRestrictionErrors = errors.filter((error) => !error.isRestriction)
+
+    // When files are replaced, the refused files are reported once that is done,
+    // so that a `restriction-failed` listener that adds or removes files can't
+    // get in between choosing the files to replace and replacing them.
+    const reportRefusedLast =
+      replacedFileIDs.length > 0 && nonRestrictionErrors.length === 0
+    if (!reportRefusedLast) this.#informAndEmit(restrictionErrors)
 
     if (nonRestrictionErrors.length > 0) {
       let message = 'Multiple errors occurred while adding files:\n'
@@ -1357,9 +1551,11 @@ export class Uppy<
       }
     }
 
-    // OK, we haven't thrown an error, we can start updating state and emitting events now:
-
-    this.setState({ files: nextFilesState })
+    // OK, we haven't thrown an error, we can start updating state and emitting events now.
+    // With no file to add there is nothing to commit: replacing needs a new file.
+    if (validFilesToAdd.length > 0) {
+      this.#commitAddedFiles(nextFilesState, replacedFileIDs)
+    }
 
     for (const file of validFilesToAdd) {
       this.emit('file-added', file)
@@ -1377,81 +1573,18 @@ export class Uppy<
       }
     }
 
+    // Before auto-proceed, so that a listener can still turn it off.
+    if (reportRefusedLast) this.#informAndEmit(restrictionErrors)
+
     if (validFilesToAdd.length > 0) {
       this.#startIfAutoProceed()
     }
   }
 
   removeFiles(fileIDs: string[]): void {
-    const { files, currentUploads } = this.getState()
-    const updatedFiles = { ...files }
-    const updatedUploads = { ...currentUploads }
-
-    const removedFiles = Object.create(null)
-    for (const fileID of fileIDs) {
-      if (files[fileID]) {
-        removedFiles[fileID] = files[fileID]
-        delete updatedFiles[fileID]
-      }
-    }
-
-    // Remove files from the `fileIDs` list in each upload.
-    function fileIsNotRemoved(uploadFileID: string): boolean {
-      return removedFiles[uploadFileID] === undefined
-    }
-
-    for (const uploadID of Object.keys(updatedUploads)) {
-      const newFileIDs =
-        currentUploads[uploadID].fileIDs.filter(fileIsNotRemoved)
-
-      // Remove the upload if no files are associated with it anymore.
-      if (newFileIDs.length === 0) {
-        delete updatedUploads[uploadID]
-        continue
-      }
-
-      const { capabilities } = this.getState()
-      if (
-        newFileIDs.length !== currentUploads[uploadID].fileIDs.length &&
-        !capabilities.individualCancellation
-      ) {
-        throw new Error(
-          'The installed uploader plugin does not allow removing files during an upload.',
-        )
-      }
-
-      updatedUploads[uploadID] = {
-        ...currentUploads[uploadID],
-        fileIDs: newFileIDs,
-      }
-    }
-
-    const stateUpdate: Partial<State<M, B>> = {
-      currentUploads: updatedUploads,
-      files: updatedFiles,
-    }
-
-    // If all files were removed - allow new uploads,
-    // and clear recoveredState
-    if (Object.keys(updatedFiles).length === 0) {
-      stateUpdate.allowNewUpload = true
-      stateUpdate.error = null
-      stateUpdate.recoveredState = null
-    }
-
-    this.setState(stateUpdate)
-    this.#updateTotalProgressThrottled()
-
-    const removedFileIDs = Object.keys(removedFiles)
-    for (const fileID of removedFileIDs) {
-      this.emit('file-removed', removedFiles[fileID])
-    }
-
-    if (removedFileIDs.length > 5) {
-      this.log(`Removed ${removedFileIDs.length} files`)
-    } else {
-      this.log(`Removed files: ${removedFileIDs.join(', ')}`)
-    }
+    const files = { ...this.getState().files }
+    for (const fileID of fileIDs) delete files[fileID]
+    this.#commitFiles(files, fileIDs)
   }
 
   removeFile(fileID: string): void {
