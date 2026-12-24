@@ -153,7 +153,7 @@ describe('CompanionS3 against the recorded Companion wire', () => {
       's3-multipart',
       `${operation}: the upload does not exist`,
     )
-    // S3Uploader starts the upload over on this code
+    // S3Uploader starts over when listing parts fails with this code
     await expect(run(client())).rejects.toMatchObject({
       status: 404,
       code: 'NoSuchUpload',
