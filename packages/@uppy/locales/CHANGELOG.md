@@ -1,5 +1,18 @@
 # @uppy/locales
 
+## 5.3.4
+
+### Patch Changes
+
+- 0e0064d: @uppy/locales: update French (fr_FR)
+- ff1e4b0: @uppy/locales: update Brazilian Portuguese (pt_BR)
+- Updated dependencies [a3e83b6]
+- Updated dependencies [b433975]
+- Updated dependencies [b1727e5]
+- Updated dependencies [ed79d9c]
+- Updated dependencies [b330c57]
+  - @uppy/core@6.5.0
+
 ## 5.3.3
 
 ### Patch Changes

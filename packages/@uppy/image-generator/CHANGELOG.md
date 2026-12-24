@@ -1,5 +1,14 @@
 # @uppy/image-generator
 
+## 2.0.2
+
+### Patch Changes
+
+- 43f9f26: Update README documentation and usage examples for Uppy v6.
+- Updated dependencies [694389f]
+- Updated dependencies [5e863dd]
+  - @uppy/transloadit@6.2.0
+
 ## 2.0.1
 
 ### Patch Changes

@@ -1,5 +1,17 @@
 # @uppy/remote-sources
 
+## 4.0.1
+
+### Patch Changes
+
+- ed79d9c: Changing the global locale with `uppy.setOptions()` now keeps plugin translation overrides, including those set on individual Remote Sources plugins. Use `plugin.setOptions({ locale })` to replace an override.
+- 43f9f26: Update README documentation and usage examples for Uppy v6.
+- Updated dependencies [08842b8]
+- Updated dependencies [61900cc]
+- Updated dependencies [b330c57]
+  - @uppy/dashboard@6.0.5
+  - @uppy/onedrive@6.0.2
+
 ## 4.0.0
 
 ### Patch Changes

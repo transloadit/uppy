@@ -1,5 +1,17 @@
 # @uppy/transloadit
 
+## 6.2.0
+
+### Minor Changes
+
+- 5e863dd: Upgrade `@transloadit/types` from 4 to 6. The exported `AssemblyResponse`, `AssemblyFile`, `AssemblyResult` and `AssemblyInstructionsInput` types now follow the current API contract: Assembly URLs and `instance` can be `null`, `uploads` can contain reserved files that have no `id` yet, and some metadata fields accept more value types. TypeScript users may need to narrow these values. Restoring an Assembly now skips reserved files that have not been uploaded yet.
+
+### Patch Changes
+
+- 694389f: Clear stale `file.tus.uploadUrl` when attaching a file to a newly created Assembly, so retrying a failed upload uploads to the new Assembly instead of resuming into the previous one. Also stop matching an Assembly upload without a `tus_upload_url` (for example a non-tus upload) to the first unfinished file.
+- Updated dependencies [2acc9a1]
+  - @uppy/tus@6.0.3
+
 ## 6.1.1
 
 ### Patch Changes

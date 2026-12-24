@@ -1,5 +1,11 @@
 # @uppy/status-bar
 
+## 6.0.3
+
+### Patch Changes
+
+- 43f9f26: Update README documentation and usage examples for Uppy v6.
+
 ## 6.0.2
 
 ### Patch Changes
