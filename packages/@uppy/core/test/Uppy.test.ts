@@ -1890,6 +1890,80 @@ describe('src/Core', () => {
         expect(onComplete.mock.calls[0][0]).toEqual(await retry)
       })
 
+      it.each(['retryUpload', 'retryAll', 'upload'] as const)(
+        'does not bring back a file removed as a failing %s ends',
+        async (method) => {
+          using core = new Core()
+          core.addUploader(() => Promise.reject(new Error('step failed')))
+          const id = await addFailedFile(core)
+          const onError = vi.fn()
+          core.on('error', onError)
+          core.on('state-update', (prev, next) => {
+            const ended =
+              Object.keys(prev.currentUploads).length > 0 &&
+              Object.keys(next.currentUploads).length === 0
+            if (ended) core.removeFile(id)
+          })
+
+          await expect(core[method](id)).rejects.toThrow('step failed')
+          expect(core.getFiles()).toEqual([])
+          expect(onError).toHaveBeenCalledTimes(1)
+        },
+      )
+
+      it('lets a listener clear() once a failing retry marks its file failed', async () => {
+        using core = new Core()
+        core.addUploader(() => Promise.reject(new Error('step failed')))
+        const id = await addFailedFile(core)
+        // clear() then throws while an upload runs.
+        core.setState({
+          capabilities: {
+            ...core.getState().capabilities,
+            individualCancellation: false,
+          },
+        })
+        core.on('state-update', (_prev, next) => {
+          if (next.files[id]?.error === 'step failed') core.clear()
+        })
+
+        await expect(core.retryUpload(id)).rejects.toThrow('step failed')
+        expect(core.getFiles()).toEqual([])
+        expect(core.getState().currentUploads).toEqual({})
+      })
+
+      it('does not bring back a file removed before its failing retry started', async () => {
+        using core = new Core()
+        core.addUploader(() => Promise.reject(new Error('step failed')))
+        const id = await addFailedFile(core)
+        core.on('upload-retry', () => core.removeFile(id))
+
+        await expect(core.retryUpload(id)).rejects.toThrow('step failed')
+        expect(core.getFiles()).toEqual([])
+      })
+
+      it('does not mark a file failed that was added back as a failing retry ends', async () => {
+        using core = new Core()
+        core.addUploader(() => Promise.reject(new Error('step failed')))
+        const id = await addFailedFile(core)
+        const data = core.getFile(id).data as Blob
+        core.on('state-update', (prev, next) => {
+          const ended =
+            Object.keys(prev.currentUploads).length > 0 &&
+            Object.keys(next.currentUploads).length === 0
+          if (!ended) return
+          core.removeFile(id)
+          core.addFile({
+            source: 'vi',
+            name: 'retry.jpg',
+            type: 'image/jpeg',
+            data,
+          })
+        })
+
+        await expect(core.retryUpload(id)).rejects.toThrow('step failed')
+        expect(core.getFile(id).error).toBeFalsy()
+      })
+
       it('reports nothing when a cancelled retry rejects later', async () => {
         using core = new Core()
         let fail = (_err: Error) => {}
