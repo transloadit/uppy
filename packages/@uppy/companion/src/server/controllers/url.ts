@@ -3,6 +3,7 @@ import type { Response } from 'express'
 import type { Request } from '../../types/express.js'
 
 import express from 'express'
+import { RequestError } from 'got'
 
 import { downloadURL } from '../download.js'
 import { getURLMeta, validateURL } from '../helpers/request.js'
@@ -17,6 +18,32 @@ const getValidURL = (req: Request): string | undefined => {
     validateURL(url, req.companion.options.allowLocalUrls)
     ? url
     : undefined
+}
+
+function isUnreachable(err: unknown): boolean {
+  // Node copies the first address's code onto the aggregate. Check all
+  // attempts so a timeout isn't hidden by a refusal on another address.
+  if (err instanceof AggregateError) {
+    return err.errors.length > 0 && err.errors.every(isUnreachable)
+  }
+  const { code, dnsQueryFailed } = asRecord(err)
+  return (
+    !dnsQueryFailed &&
+    typeof code === 'string' &&
+    ['ENOTFOUND', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH'].includes(code)
+  )
+}
+
+function respondWithUrlError(err: unknown, res: Response, message?: string) {
+  if (err instanceof RequestError && isUnreachable(err.cause)) {
+    // A bad gateway response keeps the download retryable in Uppy.
+    res.status(502).json({
+      code: 'URL_CANNOT_CONNECT',
+      message: 'Cannot connect to the server hosting this file',
+    })
+    return true
+  }
+  return respondWithError(err, res, message)
 }
 
 /**
@@ -42,7 +69,7 @@ const meta = async (req: Request, res: Response): Promise<void> => {
   } catch (err) {
     logger.error(err, 'controller.url.meta.error', req.id)
     const message = 'failed to fetch URL metadata'
-    if (respondWithError(err, res, message)) return
+    if (respondWithUrlError(err, res, message)) return
     res.status(500).json({ message })
   }
 }
@@ -70,7 +97,7 @@ const get = async (req: Request, res: Response): Promise<void> => {
     await startDownUpload({ req, res, download, getSize: undefined })
   } catch (err) {
     logger.error(err, 'controller.url.error', req.id)
-    if (respondWithError(err, res)) return
+    if (respondWithUrlError(err, res)) return
     res.status(500).json({ message: 'failed to fetch URL' })
   }
 }

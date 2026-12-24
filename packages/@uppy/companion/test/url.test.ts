@@ -1,3 +1,5 @@
+import { Resolver } from 'node:dns/promises'
+
 import nock from 'nock'
 import request from 'supertest'
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest'
@@ -29,6 +31,66 @@ const invalids = [
   123,
   'ftp://url.myendpoint.com/files',
 ]
+
+const cannotConnect = {
+  code: 'URL_CANNOT_CONNECT',
+  message: 'Cannot connect to the server hosting this file',
+}
+const metaFailure = { message: 'failed to fetch URL metadata' }
+const connectionError = (code: string) =>
+  Object.assign(new Error(code), { code })
+
+test.each([
+  ['meta', 'ENOTFOUND', 502, cannotConnect],
+  ['meta', 'EHOSTUNREACH', 502, cannotConnect],
+  ['get', 'ECONNREFUSED', 502, cannotConnect],
+  ['get', 'ENETUNREACH', 502, cannotConnect],
+  ['meta', 'ETIMEDOUT', 500, metaFailure],
+  ['meta', 'EAI_AGAIN', 500, metaFailure],
+  ['meta', ['ECONNREFUSED', 'ETIMEDOUT'], 500, metaFailure],
+  ['meta', ['ETIMEDOUT', 'ECONNREFUSED'], 500, metaFailure],
+  ['meta', ['ECONNREFUSED', 'EHOSTUNREACH'], 502, cannotConnect],
+])('/url/%s reports %s as a %i', async (route, code, status, body) => {
+  const error = Array.isArray(code)
+    ? Object.assign(new AggregateError(code.map(connectionError)), {
+        code: code[0],
+      })
+    : connectionError(code)
+  const upstream = nock('http://url.myendpoint.com')
+    .intercept('/files', route === 'meta' ? 'HEAD' : 'GET')
+    .replyWithError(error)
+
+  await request(await getMockServer())
+    .post(`/url/${route}`)
+    .send({
+      url: 'http://url.myendpoint.com/files',
+      endpoint: 'http://tusd.tusdemo.net/files',
+      protocol: 'tus',
+    })
+    .expect(status, body)
+
+  upstream.done()
+})
+
+test.each([
+  ['ENOTFOUND', 502, cannotConnect],
+  ['ESERVFAIL', 500, metaFailure],
+])(
+  'no IPv6 address and an IPv4 lookup returning %s',
+  async (code, status, body) => {
+    using _ipv4 = vi
+      .spyOn(Resolver.prototype, 'resolve4')
+      .mockRejectedValue({ code })
+    using _ipv6 = vi
+      .spyOn(Resolver.prototype, 'resolve6')
+      .mockRejectedValue({ code: 'ENODATA' })
+
+    await request(await getMockServer())
+      .post('/url/meta')
+      .send({ url: 'http://url.example.com/files' })
+      .expect(status, body)
+  },
+)
 
 describe('url meta', () => {
   test("return a url's meta data", async () => {
