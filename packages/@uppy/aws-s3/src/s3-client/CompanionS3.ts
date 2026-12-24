@@ -223,9 +223,9 @@ class S3Companion extends S3Client {
       },
     )
 
-    // The types allow Companion to leave these out, as S3 may. On success it
-    // always sends them, and unlike S3mini this client never checked, so it
-    // still doesn't.
+    // Companion forwards what S3 answers, and some S3-compatible services
+    // leave out `Location` (see #7108). This client never checked these, so
+    // it still passes them on as they are.
     return { location: location as string, bucket, key: resultKey as string }
   }
 

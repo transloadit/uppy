@@ -24,6 +24,7 @@ const fixtures: Record<string, { cases: WireCase[] }> = {
 interface SentRequest {
   method: string
   path: string
+  contentType: string | null
   body: string
 }
 
@@ -44,6 +45,7 @@ function replay(file: string, name: string) {
       sent.push({
         method: req.method,
         path: `${url.pathname}${url.search}`,
+        contentType: req.headers.get('content-type'),
         body: await req.text(),
       })
       return HttpResponse.json(response.body as never, {
@@ -54,6 +56,7 @@ function replay(file: string, name: string) {
   const expected: SentRequest = {
     method: request.method,
     path: request.path,
+    contentType: request.body === undefined ? null : 'application/json',
     body: request.body === undefined ? '' : JSON.stringify(request.body),
   }
   return { sent, expected, response: response.body }
@@ -128,6 +131,33 @@ describe('CompanionS3 against the recorded Companion wire', () => {
   test('abort: success', async () => {
     const { sent, expected } = replay('s3-multipart', 'abort: success')
     await client().abortMultipartUpload(target)
+    expect(sent).toEqual([expected])
+  })
+
+  test.each([
+    ['list parts', (c: S3Companion) => c.listParts(target)],
+    [
+      'complete',
+      (c: S3Companion) =>
+        c.completeMultipartUpload({
+          ...target,
+          parts: [
+            { partNumber: 1, etag: 'etag-1' },
+            { partNumber: 2, etag: 'etag-2' },
+          ],
+        }),
+    ],
+    ['abort', (c: S3Companion) => c.abortMultipartUpload(target)],
+  ])('%s: the upload does not exist', async (operation, run) => {
+    const { sent, expected } = replay(
+      's3-multipart',
+      `${operation}: the upload does not exist`,
+    )
+    // S3Uploader starts the upload over on this code
+    await expect(run(client())).rejects.toMatchObject({
+      status: 404,
+      code: 'NoSuchUpload',
+    })
     expect(sent).toEqual([expected])
   })
 

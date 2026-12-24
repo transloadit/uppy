@@ -16,6 +16,8 @@ afterEach(() => {
 
 interface WireCase {
   name: string
+  /** Companion's wire test sends a token when this is set. */
+  authToken?: unknown
   request: { method: string; path: string; body?: unknown }
   response?: { status: number; body?: unknown; text?: string }
 }
@@ -47,13 +49,21 @@ function replay(name: string) {
   const c = cases.find((wireCase) => wireCase.name === name)
   if (!c?.response) throw new Error(`no recorded case ${name}`)
   const { request, response } = c
-  const sent: { method: string; path: string; body: string }[] = []
+  const sent: {
+    method: string
+    path: string
+    authToken: string | null
+    contentType: string | null
+    body: string
+  }[] = []
   network.use(
     http.all(`${companion}/*`, async ({ request: req }) => {
       const url = new URL(req.url)
       sent.push({
         method: req.method,
         path: `${url.pathname}${url.search}`,
+        authToken: req.headers.get('uppy-auth-token'),
+        contentType: req.headers.get('content-type'),
         body: await req.text(),
       })
       return response.body === undefined
@@ -66,6 +76,9 @@ function replay(name: string) {
   const expected = {
     method: request.method,
     path: request.path,
+    // the token S3Plugin's storage holds
+    authToken: c.authToken === undefined ? null : 'token',
+    contentType: 'application/json',
     body: JSON.stringify(request.body),
   }
   return { sent, expected }

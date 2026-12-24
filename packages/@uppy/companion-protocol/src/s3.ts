@@ -128,11 +128,13 @@ export interface BatchSignPartsResponse {
   presignedUrls: Record<string, string>
 }
 
-/** A part to combine. Other fields, such as checksums, are passed to S3. */
+/** A part to combine. */
 export interface CompletedPart {
   PartNumber: number
   /** With or without quotes. */
   ETag: string
+  /** Other fields, such as checksums (`ChecksumSHA256`), go to S3 as they are. */
+  [field: string]: unknown
 }
 
 /** `POST /s3/multipart/:uploadId/complete`, as JSON. */

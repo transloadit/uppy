@@ -15,6 +15,7 @@ import type {
   S3ErrorBody,
   SignPartResponse,
   TemporaryCredentialsResponse,
+  UploadParametersQuery,
   UploadParametersResponse,
 } from '@uppy/companion-protocol'
 import type { NextFunction, Response, Router } from 'express'
@@ -62,6 +63,12 @@ type FieldSchemas<T> = { [K in keyof T]-?: z.ZodType<NonNullable<T[K]>> }
 const partNumberSchema = z.string().refine(isPartNumber).transform(Number)
 // Non-string values are left out when the metadata becomes S3 fields.
 const metadataSchema = z.record(z.string(), z.unknown()).catch({})
+
+// `metadata[…]` comes in parsed, as `req.query.metadata`.
+const uploadParametersQueryFields = {
+  filename: requiredString,
+  type: z.string(),
+} satisfies Pick<FieldSchemas<UploadParametersQuery>, 'filename' | 'type'>
 
 const createMultipartUploadFields = {
   filename: requiredString,
@@ -461,7 +468,7 @@ export default function s3(
     if (!client) return
 
     const filename = parseInput(
-      requiredString,
+      uploadParametersQueryFields.filename,
       req.query['filename'],
       res,
       's3: the "filename" query parameter is required and must be a non-empty string',
@@ -490,10 +497,12 @@ export default function s3(
       return
     }
 
-    const type = req.query['type']
+    const type = uploadParametersQueryFields.type.safeParse(
+      req.query['type'],
+    ).data
     const fields: Record<string, string> = {
       success_action_status: '201',
-      ...(typeof type === 'string' && { 'content-type': type }),
+      ...(type !== undefined && { 'content-type': type }),
     }
 
     if (config.acl != null) fields['acl'] = config.acl

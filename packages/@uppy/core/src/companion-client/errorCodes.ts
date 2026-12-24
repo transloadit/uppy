@@ -4,9 +4,6 @@ import type locale from '../locale.js'
 
 type LocaleKey = keyof (typeof locale)['strings']
 
-/** The error codes this version of Uppy knows; see `UserFacingApiError`. */
-export type CompanionErrorCode = ProviderErrorCode
-
 /**
  * Each error code Companion reports (`{ code }` in a 4xx body), mapped to the
  * locale string that describes it to the user. `satisfies` makes the compiler
@@ -31,7 +28,14 @@ const companionErrorLocaleKeys = {
   WEBDAV_CANNOT_CONNECT: 'webdavCannotConnect',
   WEBDAV_INVALID_URL: 'webdavInvalidUrl',
   WEBDAV_LOGIN_FAILED: 'webdavLoginFailed',
-} as const satisfies Record<CompanionErrorCode, LocaleKey>
+} as const satisfies Record<ProviderErrorCode, LocaleKey>
+
+/**
+ * The error codes this version of Uppy knows; see `UserFacingApiError`. Not
+ * `ProviderErrorCode` itself: a newer `@uppy/companion-protocol` may add codes
+ * this version has no translation for.
+ */
+export type CompanionErrorCode = keyof typeof companionErrorLocaleKeys
 
 /**
  * What to show the user for a `UserFacingApiError`: the code's locale string
