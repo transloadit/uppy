@@ -1,3 +1,15 @@
+import type {
+  CompleteMultipartUploadRequest,
+  CompleteMultipartUploadResponse,
+  CreateMultipartUploadRequest,
+  CreateMultipartUploadResponse,
+  ListPartsResponse,
+  MultipartUploadQuery,
+  SignPartResponse,
+  UploadParametersQuery,
+  UploadParametersResponse,
+} from '@uppy/companion-protocol'
+
 import type * as IT from './types.js'
 
 import { NetworkError } from '@uppy/core/utils'
@@ -5,6 +17,10 @@ import { NetworkError } from '@uppy/core/utils'
 import * as C from './consts.js'
 import S3Client from './S3Client.js'
 import * as U from './utils.js'
+
+/** The query of a request on an existing multipart upload. */
+const query = (params: MultipartUploadQuery) =>
+  new URLSearchParams({ ...params })
 
 /**
  * S3Companion is an S3Client that interacts with a Companion server to perform S3 operations.
@@ -95,11 +111,11 @@ class S3Companion extends S3Client {
       ...Object.fromEntries(
         Object.entries(metadata).map(([k, v]) => [`metadata[${k}]`, String(v)]),
       ),
-    })
-    const { url, fields } = await this._fetchJson<{
-      url: string
-      fields: Record<string, string>
-    }>(`/params?${searchParams}`, { signal })
+    } satisfies UploadParametersQuery)
+    const { url, fields } = await this._fetchJson<UploadParametersResponse>(
+      `/params?${searchParams}`,
+      { signal },
+    )
 
     await this.waitForOnline(signal)
     return this.postObject({ url, fields, data, onProgress, signal })
@@ -115,14 +131,16 @@ class S3Companion extends S3Client {
       throw new TypeError(`${C.ERROR_PREFIX}fileType must be a string`)
     }
 
-    const { key, uploadId } = await this._fetchJson<{
-      key?: string
-      uploadId?: string
-    }>('/multipart', {
-      method: 'POST',
-      body: { filename: requestedKey, metadata, type: fileType },
-      signal,
-    })
+    const { key, uploadId } =
+      await this._fetchJson<CreateMultipartUploadResponse>('/multipart', {
+        method: 'POST',
+        body: {
+          filename: requestedKey,
+          metadata,
+          type: fileType,
+        } satisfies CreateMultipartUploadRequest,
+        signal,
+      })
 
     if (uploadId == null) throw new Error('No uploadId returned')
     if (key == null) throw new Error('No key returned')
@@ -138,8 +156,8 @@ class S3Companion extends S3Client {
     onProgress,
     signal,
   }: IT.UploadPartParams) {
-    const { url } = await this._fetchJson<{ url: string }>(
-      `/multipart/${encodeURIComponent(uploadId)}/${encodeURIComponent(partNumber)}?${new URLSearchParams({ key })}`,
+    const { url } = await this._fetchJson<SignPartResponse>(
+      `/multipart/${encodeURIComponent(uploadId)}/${encodeURIComponent(partNumber)}?${query({ key })}`,
       { signal },
     )
 
@@ -170,8 +188,8 @@ class S3Companion extends S3Client {
       throw new TypeError(C.ERROR_UPLOAD_ID_REQUIRED)
     }
 
-    const parts = await this._fetchJson<{ PartNumber: string; ETag: string }[]>(
-      `/multipart/${encodeURIComponent(uploadId)}?${new URLSearchParams({ key })}`,
+    const parts = await this._fetchJson<ListPartsResponse>(
+      `/multipart/${encodeURIComponent(uploadId)}?${query({ key })}`,
       { signal },
     )
 
@@ -191,12 +209,8 @@ class S3Companion extends S3Client {
       location,
       bucket,
       key: resultKey,
-    } = await this._fetchJson<{
-      location: string
-      bucket?: string
-      key: string
-    }>(
-      `/multipart/${encodeURIComponent(uploadId)}/complete?${new URLSearchParams({ key })}`,
+    } = await this._fetchJson<CompleteMultipartUploadResponse>(
+      `/multipart/${encodeURIComponent(uploadId)}/complete?${query({ key })}`,
       {
         method: 'POST',
         body: {
@@ -204,12 +218,15 @@ class S3Companion extends S3Client {
             PartNumber: part.partNumber,
             ETag: part.etag,
           })),
-        },
+        } satisfies CompleteMultipartUploadRequest,
         signal,
       },
     )
 
-    return { location, bucket, key: resultKey }
+    // Companion forwards what S3 answers, and some S3-compatible services
+    // leave out `Location` (see #7108). This client never checked these, so
+    // it still passes them on as they are.
+    return { location: location as string, bucket, key: resultKey as string }
   }
 
   public override async abortMultipartUpload({
@@ -218,7 +235,7 @@ class S3Companion extends S3Client {
     signal,
   }: IT.AbortMultipartUploadParams) {
     await this._fetchJson(
-      `/multipart/${encodeURIComponent(uploadId)}?${new URLSearchParams({ key })}`,
+      `/multipart/${encodeURIComponent(uploadId)}?${query({ key })}`,
       { method: 'DELETE', signal },
     )
   }
