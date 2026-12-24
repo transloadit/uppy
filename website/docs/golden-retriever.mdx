@@ -196,3 +196,46 @@ How long to store metadata and files for. Used for `IndexedDB` and, when
 #### `serviceWorker`
 
 Whether to enable `Service Worker` storage (`boolean`, default: `false`).
+
+#### `indexedDB`
+
+Options forwarded at runtime to Golden Retriever’s `IndexedDBStore` for storing
+local file blobs (`Object`, optional):
+
+- `maxFileSize` (`number`, default: `10 * 1024 * 1024` / `10485760` bytes,
+  10 MiB): Maximum size of an individual file blob stored in IndexedDB. Files
+  larger than this are skipped by IndexedDB (they require `serviceWorker: true`
+  to restore without becoming ghosts).
+- `maxTotalSize` (`number`, default: `300 * 1024 * 1024` / `314572800` bytes,
+  300 MiB): Threshold for stopping additional blob writes for the current Uppy
+  instance (`uppy.getID()`). Because `IndexedDBStore` compares the existing
+  stored size (`currentSize > maxTotalSize`) without counting the incoming blob,
+  total stored size can exceed this threshold by up to one file (or more during
+  concurrent writes), and browser storage quotas may still reject writes earlier.
+- `dbName` (`string`, default: `'uppy-blobs'`): Name of the IndexedDB database
+  used for file blobs. Note that metadata snapshots and automatic expiry cleanup
+  (`expires`) always target the default `'uppy-blobs'` database, so blobs stored
+  under a custom `dbName` are not automatically evicted when they expire.
+
+```js
+import Uppy from '@uppy/core'
+import GoldenRetriever from '@uppy/golden-retriever'
+
+const uppy = new Uppy().use(GoldenRetriever, {
+  indexedDB: {
+    maxFileSize: 10485760, // 10 MiB (default)
+    maxTotalSize: 300 * 1024 * 1024, // 300 MiB (default)
+  },
+})
+```
+
+:::note TypeScript
+
+`IndexedDBStore` accepts `maxFileSize`, `maxTotalSize`, and `dbName` at runtime,
+but `GoldenRetrieverOptions['indexedDB']` currently declares only
+`{ name?: string; version?: number }` (which `IndexedDBStore` ignores at
+runtime). If you configure `maxFileSize` or `maxTotalSize` in TypeScript, cast
+the `indexedDB` object (for example,
+`indexedDB: { maxFileSize: 10485760 } as any`).
+
+:::

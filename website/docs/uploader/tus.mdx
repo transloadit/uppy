@@ -315,6 +315,42 @@ For remote files uploaded through Companion, `file.tus` overrides for
 sent. Per-file `chunkSize` and `retryDelays` only affect local browser uploads;
 Companion uses its own chunk size and retry delays.
 
+### Pause, cancel, and termination
+
+For active **local browser uploads**:
+
+- **Pausing (`uppy.pauseResume(fileID)` / `uppy.pauseAll()`):** Releases the
+  file’s slot in the [`limit`](#limit) queue and calls `upload.abort()` on the
+  underlying `tus.Upload` **without** terminating the upload on the server.
+  Resuming re-queues the file and continues from the last uploaded offset.
+- **Cancelling or removing (`uppy.removeFile(fileID)` /
+  `uppy.removeFiles(fileIDs)` / `uppy.cancelAll()`):** Releases the queue slot,
+  calls `upload.abort(true)` when `upload.url` has been created (a best-effort
+  HTTP `DELETE` termination request to the tus server; termination failures are
+  logged as warnings), and discards the `tus.Upload` instance. Once an upload
+  has failed or finished cleaning up after `upload-success`, its active uploader
+  listeners are removed, so removing the file afterwards does not send a
+  `DELETE` request (removing a file synchronously inside an `upload-success`
+  listener still triggers termination because listener cleanup runs immediately
+  after the event).
+
+For **remote uploads through Companion**, pause and resume send `pause` /
+`resume` commands over the Companion socket (the `limit` queue slot stays
+occupied while the remote upload is active), and cancellation aborts the remote
+upload through Companion.
+
+- **Auto-start and upload events:** Set `autoProceed: true` on
+  [`new Uppy()`](/docs/uppy#autoproceed) to start uploading automatically when
+  files are added. During an upload, `@uppy/tus` emits
+  [`upload-progress`](/docs/uppy#upload-progress) as bytes transfer,
+  [`upload-success`](/docs/uppy#upload-success) on completion (with
+  `response.uploadURL` set to the uploaded URL, and `response.body.xhr`
+  containing the final `XMLHttpRequest` for local uploads), or
+  [`upload-error`](/docs/uppy#upload-error) when retries are exhausted or on
+  terminal non-retryable `4xx` responses (all `4xx` statuses except `409`,
+  `423`, and `429`, excluding resume `HEAD` responses other than `423` when an
+  `endpoint` is configured, where `tus-js-client` starts a fresh upload).
+
 ### Errors
 
 When a request fails and the [retries](#retrydelays) are exhausted, the server’s
