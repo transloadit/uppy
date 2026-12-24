@@ -1,5 +1,46 @@
 # uppy
 
+## 6.0.10
+
+### Patch Changes
+
+- Updated dependencies [f2c4f6f]
+- Updated dependencies [5f83fab]
+- Updated dependencies [6a3a02b]
+- Updated dependencies [b6c47a0]
+- Updated dependencies [43f9f26]
+- Updated dependencies [a3e83b6]
+- Updated dependencies [b433975]
+- Updated dependencies [b1727e5]
+- Updated dependencies [08842b8]
+- Updated dependencies [0e0064d]
+- Updated dependencies [ed79d9c]
+- Updated dependencies [61900cc]
+- Updated dependencies [43f9f26]
+- Updated dependencies [ff1e4b0]
+- Updated dependencies [b330c57]
+- Updated dependencies [0a38c03]
+- Updated dependencies [694389f]
+- Updated dependencies [5e863dd]
+- Updated dependencies [2acc9a1]
+  - @uppy/aws-s3@6.4.1
+  - @uppy/compressor@4.0.2
+  - @uppy/core@6.5.0
+  - @uppy/dashboard@6.0.5
+  - @uppy/locales@5.3.4
+  - @uppy/remote-sources@4.0.1
+  - @uppy/onedrive@6.0.2
+  - @uppy/audio@4.0.3
+  - @uppy/image-editor@5.0.3
+  - @uppy/image-generator@2.0.2
+  - @uppy/screen-capture@6.0.5
+  - @uppy/status-bar@6.0.3
+  - @uppy/xhr-upload@6.0.2
+  - @uppy/form@6.0.1
+  - @uppy/thumbnail-generator@6.0.4
+  - @uppy/transloadit@6.2.0
+  - @uppy/tus@6.0.3
+
 ## 6.0.9
 
 ### Patch Changes

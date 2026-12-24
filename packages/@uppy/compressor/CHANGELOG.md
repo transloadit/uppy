@@ -1,5 +1,11 @@
 # @uppy/compressor
 
+## 4.0.2
+
+### Patch Changes
+
+- 43f9f26: Update package description and keywords for npm discoverability.
+
 ## 4.0.1
 
 ### Patch Changes

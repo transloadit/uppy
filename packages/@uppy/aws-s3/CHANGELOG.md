@@ -1,5 +1,19 @@
 # @uppy/aws-s3
 
+## 6.4.1
+
+### Patch Changes
+
+- f2c4f6f: Fall back to the request object URL when an S3-compatible provider omits `<Location>` from `CompleteMultipartUploadResult` XML. Relative presigned URLs now also work: they are resolved against the page URL, so single-part and POST-policy uploads no longer fail with `Invalid URL` after a successful upload.
+- 5f83fab: Handle restored S3 multipart uploads whose `uploadId` no longer exists (`NoSuchUpload`):
+  
+  - `@uppy/companion`: return `404` with `code: 'NoSuchUpload'` instead of `500` when S3 rejects `ListParts`, `CompleteMultipartUpload` or `AbortMultipartUpload` with `NoSuchUpload`.
+  - `@uppy/aws-s3`: when `ListParts` fails with `NoSuchUpload`, clear the stale `s3Multipart` state, reset progress and start a new multipart upload instead of failing on every retry. Depending on key generation (`generateObjectKey`, custom signer, or Companion `getKey`), the replacement upload may use a new key (leaving an already-completed object as a duplicate) or overwrite the existing key. In Companion mode this needs the updated `@uppy/companion`.
+  - `@uppy/aws-s3`: `upload-progress`, `s3-multipart:part-uploaded`, `upload-success` and `upload-error` now pass the current file object instead of the one captured when the upload started, so event listeners see up-to-date `file.s3Multipart`.
+  - `@uppy/aws-s3`: S3 XML error responses are now also parsed when the content type has parameters (`application/xml; charset=utf-8`) or is `text/xml`, so the error code in the body (such as `NoSuchUpload`) is read.
+- 6a3a02b: Fix resuming multipart uploads with more than 1,000 uploaded parts. `listParts` now follows `NextPartNumberMarker` until `IsTruncated` is false and signs `part-number-marker` in SigV4 for later pages. Custom `signRequest` backends receive `partNumberMarker` on pages after the first and must forward it as the `part-number-marker` query parameter (for example, `PartNumberMarker: String(partNumberMarker)` in AWS SDK `ListPartsCommand`) for pagination beyond 1,000 parts to take effect.
+- b6c47a0: `setOptions()` now rebuilds the S3 client when a signing option changes, instead of ignoring it. Setting one signing mode unsets the others, so you can switch modes. Passing more than one of `companionEndpoint`, `getCredentials` and `signRequest` now logs a warning; the first one set still wins, in that order.
+
 ## 6.4.0
 
 ### Minor Changes

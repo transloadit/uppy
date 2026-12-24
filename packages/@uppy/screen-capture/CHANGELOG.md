@@ -1,5 +1,11 @@
 # @uppy/screen-capture
 
+## 6.0.5
+
+### Patch Changes
+
+- 43f9f26: Update README documentation and usage examples for Uppy v6.
+
 ## 6.0.4
 
 ### Patch Changes

@@ -1,5 +1,28 @@
 # @uppy/companion
 
+## 7.4.0
+
+### Minor Changes
+
+- a06c93d: Standalone Companion can read its JSON configuration from the `COMPANION_CONFIG_JSON` environment variable or from a file named in `COMPANION_CONFIG_FILE`, besides `--config`/`-c`. An invalid configuration, both inline JSON and a file, or `--config` without a path is now an error, and `--config=path` is now read too. A list in the JSON configuration (such as `uploadUrls`, `corsOrigins` or `server.validHosts`) now replaces the one from the environment instead of being merged with it item by item, which could keep entries the configuration meant to remove.
+
+### Patch Changes
+
+- 5f83fab: Handle restored S3 multipart uploads whose `uploadId` no longer exists (`NoSuchUpload`):
+  
+  - `@uppy/companion`: return `404` with `code: 'NoSuchUpload'` instead of `500` when S3 rejects `ListParts`, `CompleteMultipartUpload` or `AbortMultipartUpload` with `NoSuchUpload`.
+  - `@uppy/aws-s3`: when `ListParts` fails with `NoSuchUpload`, clear the stale `s3Multipart` state, reset progress and start a new multipart upload instead of failing on every retry. Depending on key generation (`generateObjectKey`, custom signer, or Companion `getKey`), the replacement upload may use a new key (leaving an already-completed object as a duplicate) or overwrite the existing key. In Companion mode this needs the updated `@uppy/companion`.
+  - `@uppy/aws-s3`: `upload-progress`, `s3-multipart:part-uploaded`, `upload-success` and `upload-error` now pass the current file object instead of the one captured when the upload started, so event listeners see up-to-date `file.s3Multipart`.
+  - `@uppy/aws-s3`: S3 XML error responses are now also parsed when the content type has parameters (`application/xml; charset=utf-8`) or is `text/xml`, so the error code in the body (such as `NoSuchUpload`) is read.
+- 109f7df: Companion validates the destination hostname on each tus request and supplies the tus transport with connection options from the same WHATWG URL.
+  
+  Keep WebDAV imports responsive when a server sends long XML declarations, fragmented responses or verbose error messages. Companion’s protected HTTPS connections no longer support servers that offer only finite-field DHE cipher suites.
+- eec137f: A `POST /connect/:provider` request without a body now answers 400 instead of 500, and a custom provider whose Grant config sets `dynamic: true` no longer fails every login with 500. At startup, Companion now makes every `dynamic` in the Grant config, including those of its `overrides`, a list of fields without `state` and `nonce`, so Grant always keeps its own random CSRF `state` and OIDC `nonce`: `dynamic: true` or any other value that isn't a list becomes `[]`, `state` and `nonce` are dropped from a list, and Companion warns about each change. Every failed login (a rejected OAuth callback, or send-token refusing the client's origin) now answers the same way: a login socket that subscribes late still receives the error (but a failure never replaces a successful login that is still waiting for its socket), Uppy clients that wait for a `postMessage` get an error page that reports the failure, and newer clients get a page that closes the login window. send-token refusing an origin outside the customer-defined allowed origins now answers 403 instead of passing the request on to the host app's routes.
+- fd20917: Fix URL and Google Photos Picker imports from servers that reject requests for JSON. When a remote server rejects a URL metadata request, `/url/meta` now reports its HTTP status in `statusCode`, like `/url/get`.
+- cfb08ac: When Redis does not answer, storing and publishing an OAuth login result each give up after five seconds, also when `redisOptions.commandTimeout` is longer. If the result cannot be published, the login popup shows an error and closes itself, Uppy reports the login as cancelled, and the user can sign in again.
+- b4d6c9f: Refreshing an OAuth token now uses the same credentials and redirect URI as the login: the keys from the credentials endpoint (`credentialsURL` / `COMPANION_*_KEYS_ENDPOINT`) instead of the configured defaults, and the `transloadit_gateway` redirect URI when the credentials name one. Before, providers that check the redirect URI on refresh, such as OneDrive, could fail to refresh.
+- 3a46153: Return HTTP 502 with `URL_CANNOT_CONNECT` when `/url/get` or `/url/meta` cannot reach the file server.
+
 ## 7.3.0
 
 ### Minor Changes

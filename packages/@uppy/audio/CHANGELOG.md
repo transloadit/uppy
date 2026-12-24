@@ -1,5 +1,11 @@
 # @uppy/audio
 
+## 4.0.3
+
+### Patch Changes
+
+- 43f9f26: Update README documentation and usage examples for Uppy v6.
+
 ## 4.0.2
 
 ### Patch Changes
