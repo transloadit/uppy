@@ -1569,16 +1569,10 @@ export class Uppy<
   }
 
   /**
-   * Reports a retry whose pre- or postprocessing or upload step threw: marks
-   * the files still in it failed, so a later completion of another upload does
-   * not count them as done, and emits `error` like `upload()`, so listeners
-   * waiting for the retry hear it ended.
+   * Reports a retry whose pre- or postprocessing or upload step threw: emits
+   * `error` like `upload()`, so listeners waiting for the retry hear it ended.
    */
-  #retryFailed = (fileIDs: string[], err: unknown): void => {
-    const error = toError(err)
-    this.patchFilesState(
-      Object.fromEntries(fileIDs.map((id) => [id, { error: error.message }])),
-    )
+  #retryFailed = (error: Error): void => {
     this.#informAndEmit([error])
   }
 
@@ -2369,11 +2363,12 @@ export class Uppy<
    * Remove an upload, eg. if it has been canceled or completed.
    *
    */
-  #removeUpload(uploadID: string): void {
+  #removeUpload(uploadID: string, patch?: Partial<State<M, B>>): void {
     const { [uploadID]: _deleted, ...currentUploads } =
       this.getState().currentUploads
 
     this.setState({
+      ...patch,
       currentUploads,
     })
   }
@@ -2384,13 +2379,14 @@ export class Uppy<
    * @param onDone - Runs right after the upload leaves `currentUploads`, before
    * any other upload can finish, so `complete` listeners see what is still running.
    * @param onFail - Runs when a step throws while this upload is still running,
-   * not when it was cancelled or superseded by a retry before. Gets the files
-   * still in the upload: removed or separately retried ones have left it.
+   * not when it was cancelled or superseded by a retry before. The files still
+   * in the upload (removed or separately retried ones have left it) are marked
+   * failed, so a later completion of another upload does not count them as done.
    */
   async #runUpload(
     uploadID: string,
     onDone?: (result: UploadResult<M, B>) => void,
-    onFail?: (fileIDs: string[], err: unknown) => void,
+    onFail?: (error: Error) => void,
   ): Promise<UploadResult<M, B> | undefined> {
     const getCurrentUpload = (): CurrentUpload<M, B> => {
       const { currentUploads } = this.getState()
@@ -2435,8 +2431,18 @@ export class Uppy<
       }
     } catch (err) {
       const failed = getCurrentUpload()
-      this.#removeUpload(uploadID)
-      if (failed) onFail?.(failed.fileIDs, err)
+      if (failed && onFail) {
+        const error = toError(err)
+        const files = { ...this.getState().files }
+        for (const id of failed.fileIDs) {
+          if (files[id]) files[id] = { ...files[id], error: error.message }
+        }
+        // In one update: listeners may remove, replace or retry these files.
+        this.#removeUpload(uploadID, { files })
+        onFail(error)
+      } else {
+        this.#removeUpload(uploadID)
+      }
       throw err
     }
 
