@@ -6617,17 +6617,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@react-router/dev@npm:^8.5.4":
-  version: 8.5.4
-  resolution: "@react-router/dev@npm:8.5.4"
+"@react-router/dev@npm:^8.5.5":
+  version: 8.5.5
+  resolution: "@react-router/dev@npm:8.5.5"
   dependencies:
     "@babel/core": "npm:^7.29.7"
     "@babel/generator": "npm:^7.29.7"
     "@babel/parser": "npm:^7.29.7"
     "@babel/traverse": "npm:^7.29.7"
     "@babel/types": "npm:^7.29.7"
-    "@react-router/node": "npm:8.5.4"
-    "@remix-run/node-fetch-server": "npm:^0.14.1"
+    "@react-router/node": "npm:8.5.5"
+    "@remix-run/node-fetch-server": "npm:^1.1.0"
     babel-dead-code-elimination: "npm:^1.0.12"
     chokidar: "npm:^5.0.0"
     dedent: "npm:^1.7.2"
@@ -6646,9 +6646,9 @@ __metadata:
     tinyglobby: "npm:^0.2.16"
     valibot: "npm:^1.4.1"
   peerDependencies:
-    "@react-router/serve": ^8.5.4
+    "@react-router/serve": ^8.5.5
     "@vitejs/plugin-rsc": ~0.5.38
-    react-router: ^8.5.4
+    react-router: ^8.5.5
     react-server-dom-webpack: ^19.2.7
     typescript: ^5.1.0 || ^6.0.0 || ^7.0.0
     vite: ^7.0.0 || ^8.0.0
@@ -6666,38 +6666,38 @@ __metadata:
       optional: true
   bin:
     react-router: bin.cjs
-  checksum: 10/11b6b4845073fa38c81c14fe2cec189e6d6380cc8b26d1a4e2f3072a9d516e1dc92dae5bfaa646b741013f768e5f8a3e9b558a5b20fed1390c3a5042444e73ac
+  checksum: 10/aeb2d41f9536eba5573a60435b1686f08fd97a0b9927ecb40b8c1ef6bb5447d8f1e1106f2c89fe1e1810a193a59b7bd59ccd17180c842780e6a87b9ecdf448e6
   languageName: node
   linkType: hard
 
-"@react-router/express@npm:^8.5.4":
-  version: 8.5.4
-  resolution: "@react-router/express@npm:8.5.4"
+"@react-router/express@npm:^8.5.5":
+  version: 8.5.5
+  resolution: "@react-router/express@npm:8.5.5"
   dependencies:
-    "@react-router/node": "npm:8.5.4"
+    "@react-router/node": "npm:8.5.5"
   peerDependencies:
     express: ^4.22.2 || ^5
-    react-router: 8.5.4
+    react-router: 8.5.5
     typescript: ^5.1.0 || ^6.0.0 || ^7.0.0
   peerDependenciesMeta:
     typescript:
       optional: true
-  checksum: 10/ceccd52e7003accc7cec2160f1c8ed102c1731b2c9957e23df3928bbed8a6b9d5af374548559bdcc6cdb0e0ef4562f6e151f22e62f250248ea540972bcd49280
+  checksum: 10/a064a1892a0df246bcda99b38f9cbaefeab1d30f9e7d4febfd607bd6774305cdbe0c7b809d6422bfde9bd5fe460fd039c1d557ee25588a2400d17164f03240ca
   languageName: node
   linkType: hard
 
-"@react-router/node@npm:8.5.4, @react-router/node@npm:^8.5.1":
-  version: 8.5.4
-  resolution: "@react-router/node@npm:8.5.4"
+"@react-router/node@npm:8.5.5, @react-router/node@npm:^8.5.1":
+  version: 8.5.5
+  resolution: "@react-router/node@npm:8.5.5"
   dependencies:
-    "@remix-run/node-fetch-server": "npm:^0.14.1"
+    "@remix-run/node-fetch-server": "npm:^1.1.0"
   peerDependencies:
-    react-router: 8.5.4
+    react-router: 8.5.5
     typescript: ^5.1.0 || ^6.0.0 || ^7.0.0
   peerDependenciesMeta:
     typescript:
       optional: true
-  checksum: 10/8a7b20c682772ba40ca6727dce6ae866afe1b4e9ccd09d85e1a71b24cd13fe20b99bc6fc83e0e19c941419b8b3dfdccaae3a72bb480b117f77e622437a29aa4e
+  checksum: 10/6ea77761021b75752b1ffc142d2e91f95efcb4b072ed1c0345eadc597ae3328c07293dd4935231521f8050b0f3ddf3c0e6e24c781127709f90f9ee50afdf8553
   languageName: node
   linkType: hard
 
@@ -6718,10 +6718,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@remix-run/node-fetch-server@npm:^0.14.1":
-  version: 0.14.1
-  resolution: "@remix-run/node-fetch-server@npm:0.14.1"
-  checksum: 10/d2a3704e47e720adef42dfc0b7c95cd63dd537947d23f45001c25c37638d8dda19fb080b77b3e6af629608959c82cb2c8427e4fe6baba1eb0a7fbaa7faf07b4e
+"@remix-run/node-fetch-server@npm:^1.1.0":
+  version: 1.2.0
+  resolution: "@remix-run/node-fetch-server@npm:1.2.0"
+  checksum: 10/d8e582dc6050b64f5157746d52b9456293b988e021f9e32995e6dc096b0c349ce04f4abc692a6fc55c5e52cb8c12a309da19ffbd70ae48ec490e491bff11a1fe
   languageName: node
   linkType: hard
 
@@ -13538,8 +13538,8 @@ __metadata:
   dependencies:
     "@mjackson/file-storage": "npm:^0.7.0"
     "@mjackson/form-data-parser": "npm:^0.9.1"
-    "@react-router/dev": "npm:^8.5.4"
-    "@react-router/express": "npm:^8.5.4"
+    "@react-router/dev": "npm:^8.5.5"
+    "@react-router/express": "npm:^8.5.5"
     "@react-router/node": "npm:^8.5.1"
     "@tus/file-store": "npm:^2.1.1"
     "@tus/server": "npm:^2.4.5"
@@ -13556,7 +13556,7 @@ __metadata:
     isbot: "npm:^5.1.40"
     react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
-    react-router: "npm:^8.5.4"
+    react-router: "npm:^8.5.5"
     typescript: "npm:^7.0.2"
     vite: "npm:^8.3.5"
   languageName: unknown
@@ -21238,9 +21238,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-router@npm:^8.5.4":
-  version: 8.5.4
-  resolution: "react-router@npm:8.5.4"
+"react-router@npm:^8.5.5":
+  version: 8.5.5
+  resolution: "react-router@npm:8.5.5"
   dependencies:
     "@remix-run/route-pattern": "npm:^0.22.1"
     cookie-es: "npm:^3.1.1"
@@ -21256,7 +21256,7 @@ __metadata:
       optional: true
     react-dom:
       optional: true
-  checksum: 10/6d23d141b6d90ca5ba6e191fc19dc112dbac8c2defa420cc0029b1e64ae51f1bf61b883c09b099b6634be627729c5c8e3e50d52b7391c71b8faa4e6d623c0f32
+  checksum: 10/1ad711d2da4c80676fb066063c271f09c451f020be52d7318d9057af331faa43a6d9181a7fa5af1f727ac3b6d11ccca9918e1449f29b312e3e771804faa216f7
   languageName: node
   linkType: hard
 
