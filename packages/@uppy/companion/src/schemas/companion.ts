@@ -142,7 +142,10 @@ export interface S3ProviderOptions
  * in minor releases.
  */
 export interface TransloaditStorageProviderOptions
-  extends Omit<S3ProviderOptions, 'bucket' | 'prefix' | 'key' | 'secret'> {
+  extends Omit<
+    S3ProviderOptions,
+    'bucket' | 'prefix' | 'key' | 'secret' | 'sessionToken'
+  > {
   /** Transloadit API endpoint, e.g. `https://api2.transloadit.com`. */
   apiEndpoint: string
   /** Static credentials per Workspace; mutually exclusive with credentialsSecret. */

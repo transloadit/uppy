@@ -23,11 +23,14 @@ async function fixture(
     status?: number
     body?: unknown
     apiEndpoint?: string
+    staticMode?: boolean
+    uploadSessionToken?: string
   } = {},
 ) {
   const lookups: string[] = []
   const s3Keys: string[] = []
   const moves: URLSearchParams[] = []
+  const s3Tokens: (string | string[] | undefined)[] = []
   const server = createServer(async (request, response) => {
     if (request.url === '/internal/file-library/credentials') {
       let body = ''
@@ -63,10 +66,16 @@ async function fixture(
       moves.push(form)
       const { destination } = JSON.parse(form.get('params') ?? '{}')
       response.writeHead(200, { 'content-type': 'application/json' })
-      response.end(JSON.stringify({ ok: 'DAM_ENTRY_MOVED', path: destination }))
+      response.end(
+        JSON.stringify({
+          ok: 'DAM_ENTRY_MOVED',
+          path: destination.normalize('NFC'),
+        }),
+      )
       return
     }
     s3Keys.push(request.headers.authorization ?? '')
+    s3Tokens.push(request.headers['x-amz-security-token'])
     response.writeHead(200, { 'content-type': 'application/xml' })
     response.end(
       '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IsTruncated>false</IsTruncated><KeyCount>0</KeyCount></ListBucketResult>',
@@ -81,7 +90,13 @@ async function fixture(
     // Shared provider map also describes OAuth providers; the native provider ignores this.
     key: undefined,
     grantSecret: secret,
-    credentialsSecret: secret,
+    ...(options.staticMode
+      ? {
+          workspaces: {
+            [workspace]: { key: 'static', secret: 'static-secret' },
+          },
+        }
+      : { credentialsSecret: secret }),
     apiEndpoint: options.apiEndpoint ?? endpoint,
     endpoint,
     region: 'auto',
@@ -99,6 +114,7 @@ async function fixture(
       ...defaultOptions,
       secret,
       filePath: '/tmp',
+      s3: { ...defaultOptions.s3, sessionToken: options.uploadSessionToken },
       server: { ...defaultOptions.server, host: 'localhost' },
       providerOptions: { 'transloadit-storage': storageOptions },
     },
@@ -119,7 +135,7 @@ async function fixture(
         },
       },
     })
-  return { companion, lookups, s3Keys, moves, provider, grantSession }
+  return { companion, lookups, s3Keys, moves, s3Tokens, provider, grantSession }
 }
 
 test('new Workspaces need no credential map or restart and get separate S3 signing keys', async () => {
@@ -222,11 +238,109 @@ test('signs native moves with the cached Workspace key pair', async () => {
   const params = moves[0]?.get('params') ?? ''
   expect(JSON.parse(params)).toMatchObject({
     auth: { key: `key-${workspace}` },
+    file_library: true,
   })
   expect(moves[0]?.get('signature')).toBe(
     `sha256:${createHmac('sha256', 'local-workspace-secret').update(params).digest('hex')}`,
   ) // The move reuses the S3 client's credentials: one resolver call in total.
   expect(lookups).toEqual([workspace])
+})
+
+test('normalizes native move paths before signing and comparing the catalog response', async () => {
+  const { provider, companion, moves, grantSession } = await fixture()
+  const session = await grantSession({ scopes: ['read', 'write'] })
+  const moved = await provider.moveItem({
+    companion,
+    providerUserSession: session,
+    id: 'tenant-1/cafe\u0301.jpg',
+    destination: 'tenant-1/renamed-cafe\u0301.jpg',
+  })
+  expect(JSON.parse(moves[0]?.get('params') ?? '{}')).toMatchObject({
+    source: 'tenant-1/café.jpg',
+    destination: 'tenant-1/renamed-café.jpg',
+    file_library: true,
+  })
+  expect(moved).toEqual({
+    id: 'tenant-1/renamed-café.jpg',
+    requestPath: encodeURIComponent('tenant-1/renamed-café.jpg'),
+  })
+})
+
+test('refuses a native folder move into itself across Unicode representations', async () => {
+  const { provider, companion, moves, grantSession } = await fixture()
+  const session = await grantSession({ scopes: ['read', 'write'] })
+  await expect(
+    provider.moveItem({
+      companion,
+      providerUserSession: session,
+      id: 'tenant-1/café/',
+      destination: 'tenant-1/cafe\u0301/sub/',
+    }),
+  ).rejects.toEqual(userError('S3_FOLDER_INTO_ITSELF'))
+  expect(moves).toEqual([])
+})
+
+test('treats equivalent native move paths as a no-op', async () => {
+  const { provider, companion, moves, grantSession } = await fixture()
+  const session = await grantSession({ scopes: ['read', 'write'] })
+  expect(
+    await provider.moveItem({
+      companion,
+      providerUserSession: session,
+      id: 'tenant-1/café/',
+      destination: 'tenant-1/cafe\u0301/',
+    }),
+  ).toEqual({
+    id: 'tenant-1/café/',
+    requestPath: encodeURIComponent('tenant-1/café/'),
+  })
+  expect(moves).toEqual([])
+})
+
+test.each([
+  ['tenant-1/caf\u00e9/', 'tenant-1/cafe\u0301/'],
+  ['tenant-1/cafe\u0301/', 'tenant-1/caf\u00e9/'],
+  ['tenant-1/cafe\u0301/', 'tenant-1/cafe\u0301/'],
+])(
+  'confines native moves to the granted folder in any Unicode form (%j, %j)',
+  async (prefix, folder) => {
+    const { provider, companion, moves, grantSession } = await fixture()
+    const session = await grantSession({ scopes: ['read', 'write'], prefix })
+    expect(session.prefix).toBe('tenant-1/caf\u00e9/')
+    const move = (destination: string) =>
+      provider.moveItem({
+        companion,
+        providerUserSession: session,
+        id: `${folder}a.jpg`,
+        destination,
+      })
+    await expect(move('tenant-1/cafe/b.jpg')).rejects.toEqual(
+      userError('S3_OUTSIDE_ALLOWED_FOLDER'),
+    )
+    expect(moves).toEqual([])
+    await move(`${folder}b.jpg`)
+    expect(JSON.parse(moves[0]?.get('params') ?? '{}')).toMatchObject({
+      source: 'tenant-1/caf\u00e9/a.jpg',
+      destination: 'tenant-1/caf\u00e9/b.jpg',
+    })
+  },
+)
+
+test('static Workspace credentials discard inherited upload STS tokens in S3 and moves', async () => {
+  const { provider, companion, grantSession, moves, s3Tokens } = await fixture({
+    staticMode: true,
+    uploadSessionToken: 'operator-upload-sts-token',
+  })
+  const session = await grantSession({ scopes: ['read', 'write'] })
+  await provider.list({ companion, providerUserSession: session })
+  await provider.moveItem({
+    companion,
+    providerUserSession: session,
+    id: 'tenant-1/a.jpg',
+    destination: 'tenant-1/b.jpg',
+  })
+  expect(s3Tokens).toEqual([undefined])
+  expect(moves[0]?.get('params')).not.toContain('operator-upload-sts-token')
 })
 
 test.each([
