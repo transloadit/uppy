@@ -208,8 +208,8 @@ export default class XHRUpload<
     this.uploaderEvents = Object.create(null)
     /**
      * xhr-upload wrapper for `fetcher` to handle user options
-     * `validateStatus`, `getResponseError`, `getResponseData`
-     * and to emit `upload-progress`, `upload-error`, and `upload-success` events.
+     * `onBeforeRequest`, `shouldRetry`, `onAfterResponse`, `getResponseData`
+     * and to emit `upload-stalled`, `upload-progress`, `upload-error`, and `upload-success` events.
      */
     this.#getFetcher = (files: UppyFile<M, B>[]) => {
       return async (
