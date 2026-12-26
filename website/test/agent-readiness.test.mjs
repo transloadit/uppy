@@ -5,6 +5,7 @@ import path from 'node:path'
 import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import agentReadiness from '../src/plugins/agent-readiness.js'
 import worker, {
   jsonError,
   markdownError,
@@ -14,6 +15,8 @@ import worker, {
   parseAccept,
   prefersJson,
 } from '../worker/index.js'
+
+const { absolutizeSiteLinks } = agentReadiness
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const buildDir = path.join(root, 'build')
@@ -123,6 +126,71 @@ describe('error responses', () => {
     assert.equal(res.status, 404)
     assert.match(res.headers.get('content-type'), /text\/markdown/)
     assert.match(await res.text(), /llms\.txt/)
+  })
+})
+
+describe('absolutizeSiteLinks', () => {
+  const site = 'https://uppy.io'
+
+  test('rewrites inline, reference, multiline, and bare-root links outside code', () => {
+    const input = [
+      'See [Quick start](/docs/quick-start) and [Home](/).',
+      'Skip [external](https://example.com), [proto](//cdn.example.com/a), and [hash](#top).',
+      '',
+      '[`@uppy/tus`]: /docs/tus',
+      '[wrapped]:\n  /docs/aws-s3',
+      '[root]: /',
+    ].join('\n')
+    const output = absolutizeSiteLinks(input, site)
+    assert.ok(
+      output.includes('[Quick start](https://uppy.io/docs/quick-start)'),
+    )
+    assert.ok(output.includes('[Home](https://uppy.io/)'))
+    assert.ok(output.includes('[external](https://example.com)'))
+    assert.ok(output.includes('[proto](//cdn.example.com/a)'))
+    assert.ok(output.includes('[hash](#top)'))
+    assert.ok(output.includes('[`@uppy/tus`]: https://uppy.io/docs/tus'))
+    assert.ok(output.includes('[wrapped]:\n  https://uppy.io/docs/aws-s3'))
+    assert.ok(output.includes('[root]: https://uppy.io/'))
+  })
+
+  test('preserves tilde, 4-backtick, list-contained, indented, and inline code', () => {
+    const input = [
+      '~~~md',
+      '[inside tilde](/docs/tilde)',
+      '~~~',
+      '````md',
+      '```js',
+      '[inside nested](/docs/nested)',
+      '```',
+      '````',
+      '- ```md',
+      '  [inside list fence](/docs/list-fence)',
+      '  ```',
+      '',
+      'Paragraph before indented code block.',
+      '',
+      '    [indented code](/docs/indented)',
+      '',
+      'Use `` `[inline](/docs/code)` `` and then [outside](/docs/real).',
+      'Also `multiline\n[ref]: /docs/multi\nend` stays intact.',
+      'And [![logo](/img/logo.svg)](/docs/quick-start) rewrites both.',
+      '| [table link](/docs/tus) |',
+    ].join('\n')
+    const output = absolutizeSiteLinks(input, site)
+    assert.ok(output.includes('[inside tilde](/docs/tilde)'))
+    assert.ok(output.includes('[inside nested](/docs/nested)'))
+    assert.ok(output.includes('[inside list fence](/docs/list-fence)'))
+    assert.ok(output.includes('    [indented code](/docs/indented)'))
+    assert.ok(output.includes('`` `[inline](/docs/code)` ``'))
+    assert.ok(output.includes('[outside](https://uppy.io/docs/real)'))
+    assert.ok(output.includes('`multiline\n[ref]: /docs/multi\nend`'))
+    assert.ok(
+      output.includes(
+        '[![logo](https://uppy.io/img/logo.svg)](https://uppy.io/docs/quick-start)',
+      ),
+    )
+    assert.ok(output.includes('| [table link](https://uppy.io/docs/tus) |'))
   })
 })
 
@@ -426,10 +494,25 @@ describe('build output', {
       tus,
       /releases\.transloadit\.com\/uppy\/v\d+\.\d+\.\d+\/uppy\.min\.css/,
     )
+    const quickStart = read('docs/quick-start.md')
     assert.match(
-      read('docs/quick-start.md'),
-      /- \[I want a full featured, extendable UI\]\(\/docs\/dashboard\)/,
+      quickStart,
+      /- \[I want a full featured, extendable UI\]\(https:\/\/uppy\.io\/docs\/dashboard\)/,
     )
+    for (const expected of [
+      '- [Next.js](https://uppy.io/docs/nextjs) — For App Router or Pages Router',
+      '- [React Router](https://uppy.io/docs/reactrouter) — Formerly known as Remix',
+      '- [SvelteKit](https://uppy.io/docs/sveltekit) — The Svelte meta framework',
+      '- [React](https://uppy.io/docs/react) — For Single Page Apps',
+      '- [Vue](https://uppy.io/docs/vue)',
+      '- [Svelte](https://uppy.io/docs/svelte)',
+      '- [Angular](https://uppy.io/docs/angular)',
+    ]) {
+      assert.ok(
+        quickStart.includes(expected),
+        `quick-start.md is missing framework link: ${expected}`,
+      )
+    }
     const react = read('docs/react.md')
     assert.match(react, /A rendered component is omitted from the Markdown/)
     assert.ok(react.includes('`<Dashboard />`'), 'inline code span mangled')
@@ -439,8 +522,57 @@ describe('build output', {
     )
     assert.match(
       read('docs/google-drive-picker.md'),
-      /\[Google Photos Picker\]\(\/docs\/google-photos-picker\.md\)/,
+      /\[Google Photos Picker\]\(https:\/\/uppy\.io\/docs\/google-photos-picker\.md\)/,
     )
+  })
+
+  test('every twin opens with an llms.txt directive and uses absolute links', () => {
+    const allTwins = [
+      'docs.md',
+      'examples.md',
+      ...twins().map((twin) => path.join('docs', twin)),
+    ]
+    for (const twin of allTwins) {
+      const body = read(twin)
+      assert.match(
+        body,
+        /^# [^\n]+\n\n> For the complete documentation index, see \[llms\.txt\]\(https:\/\/uppy\.io\/llms\.txt\)\.\n/,
+        `${twin} must open with an H1 followed by the llms.txt directive`,
+      )
+      assert.equal(
+        absolutizeSiteLinks(body, 'https://uppy.io'),
+        body,
+        `${twin} still contains a relative Markdown link`,
+      )
+    }
+    const full = read('llms-full.txt')
+    assert.equal(
+      absolutizeSiteLinks(full, 'https://uppy.io'),
+      full,
+      'llms-full.txt still contains a relative Markdown link',
+    )
+  })
+
+  test('HTML pages expose a visually-hidden llms.txt directive before #__docusaurus', () => {
+    for (const page of ['index.html', 'docs/quick-start/index.html']) {
+      const html = read(page)
+      const bodyStart = html.indexOf('<body')
+      const bodyContent = html.slice(html.indexOf('>', bodyStart) + 1)
+      const rootIdx = bodyContent.indexOf('id="__docusaurus"')
+      assert.ok(rootIdx !== -1, `${page} has no #__docusaurus root`)
+      const match =
+        /<div\b[^>]*aria-hidden="true"[^>]*data-nosnippet=""[^>]*inert=""[^>]*>[\s\S]*?<a\s[^>]*href="https:\/\/uppy\.io\/llms\.txt"[^>]*tabindex="-1"[^>]*>/.exec(
+          bodyContent,
+        )
+      assert.ok(
+        match,
+        `${page} is missing the visually-hidden inert llms.txt directive`,
+      )
+      assert.ok(
+        match.index < rootIdx,
+        `${page} llms.txt directive must precede #__docusaurus`,
+      )
+    }
   })
 
   test('openapi.json is valid, complete, and matches the build', () => {

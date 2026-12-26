@@ -1,8 +1,10 @@
+const { fromMarkdown } = require('mdast-util-from-markdown')
 const { simplematter } = require('simplematter')
 const crypto = require('node:crypto')
 const fs = require('node:fs/promises')
 const path = require('node:path')
 const examples = require('../examples.json')
+const frameworks = require('../frameworks.json')
 
 const DOCS_DIR = 'docs'
 const ROUTE_BASE = '/docs'
@@ -218,6 +220,114 @@ function rewriteLocalDocLinks(body, file, routeByFile) {
   )
 }
 
+// Rewrites root-relative Markdown links, images, and reference definitions
+// (`/docs/...`, `/img/...`) to absolute `${site}/...` URLs using a CommonMark
+// AST (`mdast-util-from-markdown`), so code blocks (fenced, tilde, nested,
+// list-contained, indented) and inline code spans are preserved untouched.
+function findDestinationOffset(source, node) {
+  const start = node.position?.start?.offset
+  const end = node.position?.end?.offset
+  if (typeof start !== 'number' || typeof end !== 'number') return -1
+
+  if (node.type === 'definition') {
+    // `[label]: destination` — advance past the label closing `]:`.
+    let i = start
+    while (i < end && source[i] !== '[') i += 1
+    i += 1
+    while (i < end) {
+      if (source[i] === '\\' && i + 1 < end) {
+        i += 2
+        continue
+      }
+      if (source[i] === ']' && source[i + 1] === ':') {
+        i += 2
+        break
+      }
+      i += 1
+    }
+    while (
+      i < end &&
+      (source[i] === ' ' || source[i] === '\t' || source[i] === '\n')
+    ) {
+      i += 1
+    }
+    if (source[i] === '<') i += 1
+    return source[i] === '/' && source[i + 1] !== '/' ? i : -1
+  }
+
+  // `link` or `image`: advance past the closing `]` of `[text]` / `![alt]`
+  // into `(destination ...)`.
+  let i
+  if (node.type === 'link' && node.children?.length) {
+    const lastEnd = node.children.at(-1)?.position?.end?.offset
+    i = typeof lastEnd === 'number' ? lastEnd : start + 1
+    while (i < end && !(source[i] === ']' && source[i + 1] === '(')) i += 1
+    if (i >= end) return -1
+    i += 2
+  } else {
+    i = node.type === 'image' ? start + 2 : start + 1
+    let depth = 1
+    while (i < end && depth > 0) {
+      if (source[i] === '\\' && i + 1 < end) {
+        i += 2
+        continue
+      }
+      if (source[i] === '[') depth += 1
+      else if (source[i] === ']') depth -= 1
+      i += 1
+    }
+    if (source[i] !== '(') return -1
+    i += 1
+  }
+  while (
+    i < end &&
+    (source[i] === ' ' || source[i] === '\t' || source[i] === '\n')
+  ) {
+    i += 1
+  }
+  if (source[i] === '<') i += 1
+  return source[i] === '/' && source[i + 1] !== '/' ? i : -1
+}
+
+function absolutizeSiteLinks(body, site) {
+  const source = body.replace(/\r\n/g, '\n')
+  const tree = fromMarkdown(source)
+  const offsets = []
+
+  const visit = (node) => {
+    if (
+      (node.type === 'link' ||
+        node.type === 'image' ||
+        node.type === 'definition') &&
+      typeof node.url === 'string' &&
+      /^\/(?!\/)/.test(node.url)
+    ) {
+      const offset = findDestinationOffset(source, node)
+      if (offset !== -1) offsets.push(offset)
+    }
+    if (Array.isArray(node.children)) {
+      for (const child of node.children) visit(child)
+    }
+  }
+  visit(tree)
+
+  if (!offsets.length) return source
+  offsets.sort((a, b) => b - a)
+  let out = source
+  for (const offset of offsets) {
+    out = `${out.slice(0, offset)}${site}${out.slice(offset)}`
+  }
+  return out
+}
+
+const FRAMEWORK_LINKS = frameworks
+  .map(({ name, description, link }) =>
+    description
+      ? `- [${name}](${link}) — ${description}`
+      : `- [${name}](${link})`,
+  )
+  .join('\n')
+
 function firstParagraph(body) {
   for (const block of body.split(/\r?\n\r?\n/)) {
     const text = block.trim()
@@ -278,7 +388,7 @@ function renderCdnExample(_match, props, inner) {
 // pointer to the rendered page where it is not (live demos, TSX-only
 // content). Leaving raw JSX would silently omit content; a visible pointer
 // is honest about what the Markdown version lacks.
-function demoteJsxChunk(text, pageUrl) {
+function demoteJsxChunk(text, pageUrl, frameworkLinks) {
   let out = text
 
   // <Tabs>/<TabItem> are layout: keep the content, turn labels into bold.
@@ -310,6 +420,10 @@ function demoteJsxChunk(text, pageUrl) {
       .join('\n')
   })
 
+  if (frameworkLinks) {
+    out = out.replace(/<Frameworks\s*\/>/g, () => frameworkLinks)
+  }
+
   // Anything left is a live demo or TSX-only content: say so, and say where
   // the rendered version lives, instead of dropping it silently.
   out = out.replace(
@@ -323,7 +437,7 @@ function demoteJsxChunk(text, pageUrl) {
   return out
 }
 
-function demoteJsx(body, pageUrl) {
+function demoteJsx(body, pageUrl, frameworkLinks) {
   // Render this wrapper before protecting Markdown code spans: its JavaScript
   // template can itself contain escaped backticks, which are not Markdown code.
   const renderedCdnExamples = body.replace(
@@ -335,7 +449,9 @@ function demoteJsx(body, pageUrl) {
   // survive untouched.
   return renderedCdnExamples
     .split(/(```[\s\S]*?```|`[^`\n]*`)/)
-    .map((chunk, i) => (i % 2 ? chunk : demoteJsxChunk(chunk, pageUrl)))
+    .map((chunk, i) =>
+      i % 2 ? chunk : demoteJsxChunk(chunk, pageUrl, frameworkLinks),
+    )
     .join('')
     .replace(/\n{3,}/g, '\n\n')
 }
@@ -597,6 +713,24 @@ module.exports = function agentReadiness(context) {
   return {
     name: 'agent-readiness',
 
+    injectHtmlTags() {
+      return {
+        preBodyTags: [
+          {
+            tagName: 'div',
+            attributes: {
+              'aria-hidden': 'true',
+              'data-nosnippet': '',
+              inert: '',
+              style:
+                'position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0;user-select:none',
+            },
+            innerHTML: `For AI agents: see <a href="${site}/llms.txt" tabindex="-1">${site}/llms.txt</a> for the complete documentation index, or replace a documentation page’s trailing slash with <code>.md</code> for Markdown.`,
+          },
+        ],
+      }
+    },
+
     async postBuild({ outDir }) {
       const docsRoot = path.join(siteDir, DOCS_DIR)
       const files = (await walk(docsRoot)).sort()
@@ -665,13 +799,17 @@ module.exports = function agentReadiness(context) {
           route: page.route,
           title: page.title,
           description: page.description,
-          body: demoteJsx(
-            rewriteLocalDocLinks(
-              inlinePartials(page.body, path.dirname(page.file), loadPartial),
-              page.file,
-              routeByFile,
+          body: absolutizeSiteLinks(
+            demoteJsx(
+              rewriteLocalDocLinks(
+                inlinePartials(page.body, path.dirname(page.file), loadPartial),
+                page.file,
+                routeByFile,
+              ),
+              `${site}${page.route}`,
+              FRAMEWORK_LINKS,
             ),
-            `${site}${page.route}`,
+            site,
           ),
         })
       }
@@ -702,17 +840,27 @@ module.exports = function agentReadiness(context) {
 
       // `.md` twin next to each built page, so an agent can fetch the Markdown
       // source by URL even where the host cannot content-negotiate.
+      const mdDirective = `> For the complete documentation index, see [llms.txt](${site}/llms.txt).`
       for (const page of pages) {
         const target = path.join(outDir, `${page.route.replace(/^\//, '')}.md`)
         await fs.mkdir(path.dirname(target), { recursive: true })
-        await fs.writeFile(
-          target,
-          // Docs that already open with an H1 keep theirs; the rest get one
-          // so every twin has a title.
-          page.body.startsWith('# ')
-            ? `${page.body}\n\nSource: ${site}${page.route}\n`
-            : `# ${page.title}\n\nSource: ${site}${page.route}\n\n${page.body}\n`,
-        )
+        const normalized = page.body.replace(/\r\n/g, '\n')
+        let content
+        if (normalized.startsWith('# ')) {
+          const newline = normalized.indexOf('\n')
+          const heading =
+            newline === -1 ? normalized : normalized.slice(0, newline)
+          const rest =
+            newline === -1
+              ? ''
+              : normalized.slice(newline + 1).replace(/^\n+/, '')
+          content = rest
+            ? `${heading}\n\n${mdDirective}\n\n${rest}\n\nSource: ${site}${page.route}\n`
+            : `${heading}\n\n${mdDirective}\n\nSource: ${site}${page.route}\n`
+        } else {
+          content = `# ${page.title}\n\n${mdDirective}\n\nSource: ${site}${page.route}\n\n${normalized}\n`
+        }
+        await fs.writeFile(target, content)
       }
 
       const skills = await emitAgentSkills(siteDir, outDir, site)
@@ -821,3 +969,5 @@ module.exports = function agentReadiness(context) {
     },
   }
 }
+
+module.exports.absolutizeSiteLinks = absolutizeSiteLinks

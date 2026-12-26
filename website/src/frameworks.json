@@ -1,0 +1,41 @@
+[
+  {
+    "id": "nextjs",
+    "name": "Next.js",
+    "description": "For App Router or Pages Router",
+    "link": "/docs/nextjs"
+  },
+  {
+    "id": "reactrouter",
+    "name": "React Router",
+    "description": "Formerly known as Remix",
+    "link": "/docs/reactrouter"
+  },
+  {
+    "id": "sveltekit",
+    "name": "SvelteKit",
+    "description": "The Svelte meta framework",
+    "link": "/docs/sveltekit"
+  },
+  {
+    "id": "react",
+    "name": "React",
+    "description": "For Single Page Apps",
+    "link": "/docs/react"
+  },
+  {
+    "id": "vue",
+    "name": "Vue",
+    "link": "/docs/vue"
+  },
+  {
+    "id": "svelte",
+    "name": "Svelte",
+    "link": "/docs/svelte"
+  },
+  {
+    "id": "angular",
+    "name": "Angular",
+    "link": "/docs/angular"
+  }
+]
