@@ -16977,7 +16977,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"mdast-util-from-markdown@npm:^2.0.0":
+"mdast-util-from-markdown@npm:^2.0.0, mdast-util-from-markdown@npm:^2.1.0":
   version: 2.1.0
   resolution: "mdast-util-from-markdown@npm:2.1.0"
   dependencies:
@@ -24815,6 +24815,7 @@ __metadata:
     clsx: "npm:^2.1.1"
     dedent: "npm:^1.7.2"
     lucide-react: "npm:^1.89.0"
+    mdast-util-from-markdown: "npm:^2.1.0"
     prism-react-renderer: "npm:^2.1.0"
     react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
