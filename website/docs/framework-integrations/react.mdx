@@ -173,6 +173,20 @@ You can see all the values you can access on the
 type. If you are accessing plugin state, you would have to look at the types of
 the plugin.
 
+:::tip Selector stability
+
+`useUppyState` wraps `useSyncExternalStoreWithSelector` with `Object.is`
+comparison. Return existing state slices directly (such as `state.files`) rather
+than creating a new array or object inside the selector (such as
+`Object.values(state.files)`), and derive arrays during render or with
+`useMemo`.
+
+:::
+
+For a complete custom queue with per-file progress, pause/resume, cancel, and
+accessibility attributes, see
+[Example: custom headless file list with `useUppyState`](#example-custom-headless-file-list-with-useuppystate).
+
 #### `useUppyEvent(uppy, event, callback)`
 
 Listen to Uppy events in a React component.
@@ -629,5 +643,366 @@ If you pass `storage`, create it outside the component (or memoize it). A new
 object on every render makes the hook set itself up again on every render.
 
 :::
+
+### Example: custom headless file list with `useUppyState`
+
+Build your own upload queue without the Dashboard by subscribing to
+`state.files`, `state.capabilities`, and `state.currentUploads` with
+[`useUppyState`](#useuppystateuppy-selector). Using a resumable uploader such as
+[`@uppy/tus`](/docs/tus) or [`@uppy/aws-s3`](/docs/aws-s3) (for local uploads;
+remote Companion uploads temporarily disable it) sets
+`capabilities.resumableUploads` to `true`, which enables
+`uppy.pauseResume(file.id)`.
+
+```tsx
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Uppy from '@uppy/core'
+import {
+  UppyContextProvider,
+  useFileInput,
+  useUppyEvent,
+  useUppyState,
+} from '@uppy/react'
+import Tus from '@uppy/tus'
+
+function UploadControls({ uppy }: { uppy: Uppy }) {
+  const { getInputProps, getButtonProps } = useFileInput()
+  const files = useUppyState(uppy, (state) => state.files)
+  const currentUploads = useUppyState(uppy, (state) => state.currentUploads)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const uploadRunRef = useRef(0)
+
+  const fileList = useMemo(() => Object.values(files), [files])
+  const hasFiles = fileList.length > 0
+  const isUploading = Object.keys(currentUploads).length > 0
+  const hasUploadableFiles = fileList.some(
+    (file) =>
+      (!file.error &&
+        !file.progress.uploadComplete &&
+        file.progress.uploadStarted == null) ||
+      (Boolean(file.error) && !file.missingRequiredMetaFields?.length),
+  )
+
+  const handleUpload = useCallback(() => {
+    setUploadError(null)
+  }, [])
+  const handleCancelAll = useCallback(() => {
+    uploadRunRef.current += 1
+    setUploadError(null)
+  }, [])
+
+  useUppyEvent(uppy, 'upload', handleUpload)
+  useUppyEvent(uppy, 'cancel-all', handleCancelAll)
+
+  useEffect(() => {
+    if (!hasFiles) {
+      uploadRunRef.current += 1
+      setUploadError(null)
+    }
+  }, [hasFiles])
+
+  return (
+    <div>
+      <input {...getInputProps()} hidden />
+      <button {...getButtonProps()}>Select files</button>
+      <button
+        type="button"
+        disabled={isUploading || !hasUploadableFiles}
+        onClick={() => {
+          const run = ++uploadRunRef.current
+          setUploadError(null)
+          void uppy.upload().catch((err: unknown) => {
+            if (uploadRunRef.current !== run || uppy.getFiles().length === 0) {
+              return
+            }
+            setUploadError(
+              err instanceof Error ? err.message : 'Upload could not start.',
+            )
+          })
+        }}
+      >
+        Upload
+      </button>
+      <button
+        type="button"
+        disabled={!hasFiles}
+        onClick={() => {
+          uploadRunRef.current += 1
+          setUploadError(null)
+          uppy.cancelAll()
+        }}
+      >
+        {isUploading ? 'Cancel all' : 'Clear all'}
+      </button>
+      {uploadError && <p role="alert">{uploadError}</p>}
+    </div>
+  )
+}
+
+function CustomFileList({ uppy }: { uppy: Uppy }) {
+  const filesMap = useUppyState(uppy, (state) => state.files)
+  const capabilities = useUppyState(uppy, (state) => state.capabilities)
+  const currentUploads = useUppyState(uppy, (state) => state.currentUploads)
+  const files = useMemo(() => Object.values(filesMap), [filesMap])
+  const activeFileIds = useMemo(
+    () =>
+      new Set(
+        Object.values(currentUploads).flatMap((upload) => upload.fileIDs),
+      ),
+    [currentUploads],
+  )
+
+  if (files.length === 0) {
+    return <p>No files selected.</p>
+  }
+
+  return (
+    <ul aria-label="Upload queue">
+      {files.map((file) => {
+        const inActiveUpload = activeFileIds.has(file.id)
+        const hasIncompletePostprocess =
+          !inActiveUpload &&
+          Boolean(file.progress.postprocess) &&
+          !file.progress.complete
+        const isFailed = Boolean(file.error) || hasIncompletePostprocess
+        const processing =
+          inActiveUpload && !isFailed
+            ? (file.progress.preprocess ?? file.progress.postprocess)
+            : undefined
+        const isProcessing = Boolean(processing)
+        const isComplete =
+          Boolean(file.progress.uploadComplete) && !isProcessing && !isFailed
+        const isTransferring =
+          inActiveUpload &&
+          !isProcessing &&
+          file.progress.uploadStarted != null &&
+          !file.progress.uploadComplete &&
+          !isFailed
+        const isPreparing =
+          inActiveUpload &&
+          !isComplete &&
+          !isFailed &&
+          !isTransferring &&
+          !isProcessing
+        const isFileActive = inActiveUpload && !isComplete && !isFailed
+        const isPaused = isTransferring && Boolean(file.isPaused)
+
+        const hasKnownTransferProgress =
+          file.progress.uploadStarted != null &&
+          file.progress.bytesTotal != null &&
+          file.progress.percentage != null
+        const isIndeterminate =
+          !isFailed &&
+          (isProcessing
+            ? processing?.mode !== 'determinate'
+            : isPreparing ||
+              (isTransferring && !isPaused && !hasKnownTransferProgress))
+
+        const knownPercentage = isProcessing
+          ? processing?.mode === 'determinate'
+            ? Math.min(100, Math.max(0, Math.round(processing.value * 100)))
+            : null
+          : isComplete
+            ? 100
+            : hasIncompletePostprocess
+              ? file.progress.postprocess?.mode === 'determinate'
+                ? Math.min(
+                    100,
+                    Math.max(
+                      0,
+                      Math.round(file.progress.postprocess.value * 100),
+                    ),
+                  )
+                : null
+              : hasKnownTransferProgress
+                ? Math.min(100, Math.max(0, file.progress.percentage ?? 0))
+                : null
+
+        const progressValue = isIndeterminate
+          ? undefined
+          : (knownPercentage ?? 0)
+
+        const processingLabel = processing?.message || 'Processing'
+        const statusText = isFailed
+          ? knownPercentage != null
+            ? `Failed at ${knownPercentage}%`
+            : 'Failed'
+          : isProcessing
+            ? knownPercentage != null
+              ? `${processingLabel} ${knownPercentage}%`
+              : processingLabel
+            : isComplete
+              ? 'Uploaded'
+              : isPaused
+                ? knownPercentage != null
+                  ? `Paused at ${knownPercentage}%`
+                  : 'Paused'
+                : isTransferring
+                  ? knownPercentage != null
+                    ? `Uploading ${knownPercentage}%`
+                    : 'Uploading'
+                  : isPreparing
+                    ? 'Preparing'
+                    : 'Ready'
+
+        // Omit aria-valuetext for determinate active transfers so assistive
+        // technology exposes the native numeric percentage without redundancy.
+        const ariaValueText =
+          isTransferring && !isPaused && !isIndeterminate
+            ? undefined
+            : statusText
+
+        const canPauseResume = capabilities.resumableUploads && isTransferring
+        const canRetry =
+          isFailed &&
+          (!inActiveUpload || capabilities.individualCancellation) &&
+          !file.missingRequiredMetaFields?.length
+        const canCancelOrRemove =
+          !inActiveUpload || capabilities.individualCancellation
+
+        return (
+          <li key={file.id}>
+            <div>
+              <span>{file.name}</span> <span>{statusText}</span>
+            </div>
+
+            <progress
+              aria-label={`Upload progress for ${file.name}`}
+              aria-valuetext={ariaValueText}
+              max={100}
+              value={progressValue}
+            />
+
+            <div>
+              {canPauseResume && (
+                <button
+                  type="button"
+                  aria-label={`${isPaused ? 'Resume' : 'Pause'} upload for ${file.name}`}
+                  onClick={() => uppy.pauseResume(file.id)}
+                >
+                  {isPaused ? 'Resume' : 'Pause'}
+                </button>
+              )}
+
+              {canRetry && (
+                <button
+                  type="button"
+                  aria-label={`Retry upload for ${file.name}`}
+                  onClick={() => {
+                    // Uppy records failures on file.error and emits `error`
+                    // (or `upload-error` for resolved upload failures).
+                    void uppy.retryUpload(file.id).catch(() => {})
+                  }}
+                >
+                  Retry
+                </button>
+              )}
+
+              {canCancelOrRemove && (
+                <button
+                  type="button"
+                  aria-label={`${isFileActive ? 'Cancel upload for' : 'Remove'} ${file.name}`}
+                  onClick={() => uppy.removeFile(file.id)}
+                >
+                  {isFileActive ? 'Cancel' : 'Remove'}
+                </button>
+              )}
+            </div>
+
+            {file.error && <p role="alert">{file.error}</p>}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+export function HeadlessUploader() {
+  const [uppy, setUppy] = useState<Uppy | null>(null)
+
+  useEffect(() => {
+    const instance = new Uppy().use(Tus, {
+      // Public demo server — replace with your own Tus endpoint in production.
+      endpoint: 'https://tusd.tusdemo.net/files/',
+    })
+    setUppy(instance)
+    return () => instance.destroy()
+  }, [])
+
+  if (!uppy) return null
+
+  return (
+    <UppyContextProvider uppy={uppy}>
+      <UploadControls uppy={uppy} />
+      <CustomFileList uppy={uppy} />
+    </UppyContextProvider>
+  )
+}
+```
+
+If you render multiple `HeadlessUploader` instances on the same page, pass a
+unique `id` to `new Uppy({ id })` so `useFileInput()` generates distinct input
+IDs for each instance. Note that `uppy.cancelAll()` cancels active transfers and
+clears all items from Uppy’s local queue (it does not delete files that already
+finished uploading on the server).
+
+#### Accessibility and state guidelines for custom file lists
+
+- **List structure, labels, and focus:** Render queued files inside a labeled
+  `<ul>` (`aria-label="Upload queue"`) with one `<li>` per file. Include the
+  file name in each button’s `aria-label` (for example,
+  `Pause upload for report.pdf`, `Cancel upload for report.pdf`) so screen
+  reader users navigating between controls can tell which file an action
+  targets. Do not combine a changing button label (`Pause` / `Resume`) with
+  `aria-pressed`. Because removing or retrying a file unmounts its button, move
+  focus to a sensible fallback (such as the next list item or the file-picker
+  button) in production UIs so keyboard focus does not drop to `<body>`.
+- **Progress bars:** Prefer the native `<progress>` element with `max={100}` and
+  `aria-label`. Omit `value` during active transfers or processing when progress
+  is unknown (`bytesTotal` or `percentage` is `null`/`undefined`, or a processor
+  reports `mode: 'indeterminate'`) so the element exposes an indeterminate state
+  rather than `0%`, while keeping a static `value` when ready, paused, or
+  failed. Use `aria-valuetext` selectively for non-numeric or qualified states
+  (such as `Paused at 50%`, `Encoding... 43%`, or `Failed`), and omit it for
+  determinate active uploads so the native numeric percentage is not duplicated.
+  If you style a custom element instead of `<progress>`, set
+  `role="progressbar"`, `aria-label` (or `aria-labelledby`), `aria-valuemin={0}`,
+  `aria-valuemax={100}`, and `aria-valuenow={percentage}` when determinate (omit
+  `aria-valuenow` while indeterminate).
+- **Errors, rejections, and live announcements:** Mark per-file and queue-level
+  errors with `role="alert"` so failures are announced right away. Files
+  rejected by add-time restrictions (such as `maxFileSize`, `allowedFileTypes`,
+  `maxNumberOfFiles`, or duplicate checks) never enter `state.files`; listen to
+  `restriction-failed` via [`useUppyEvent`](#useuppyeventuppy-event-callback) to
+  display them (note that `restriction-failed` also fires on upload-time checks
+  such as `minNumberOfFiles`, where `file` is `undefined`, and
+  `requiredMetaFields`, which keeps the file in `state.files`). Avoid placing
+  `aria-live` on the percentage readout itself; frequent progress ticks flood
+  screen readers. For completion announcements, update a separate
+  `aria-live="polite"` status region on discrete events (`upload-success`,
+  `complete` — ignoring empty results fired after `cancel-all` — or
+  `cancel-all`) via `useUppyEvent`.
+- **Capabilities and validation guards:** Guard pause/resume controls behind
+  `state.capabilities.resumableUploads` (`uppy.pauseResume()` is a no-op for
+  non-resumable uploaders such as `@uppy/xhr-upload`) and guard per-file removal
+  for files in `state.currentUploads` behind
+  `state.capabilities.individualCancellation` (which is `false` for
+  `@uppy/transloadit` and for `@uppy/xhr-upload` with `bundle: true`; fall back
+  to `uppy.cancelAll()` in those modes). Guard per-file retry behind
+  `!file.missingRequiredMetaFields?.length` so users fix missing metadata before
+  retrying instead of bypassing validation via `retryUpload()`. Because
+  `uppy.setFileMeta()` does not automatically clear `file.error` or
+  `file.missingRequiredMetaFields` (or re-validate if a required field is
+  cleared later), validate required fields in your headless metadata form and
+  clear the stale validation state once resolved so the file can be uploaded (or
+  retried if it had already started) again:
+
+  ```ts
+  uppy.setFileMeta(file.id, { caption })
+  uppy.setFileState(file.id, {
+    missingRequiredMetaFields: [],
+    ...(file.progress.uploadStarted == null && { error: null }),
+  })
+  ```
 
 [react]: https://facebook.github.io/react
