@@ -27,6 +27,7 @@ import {
   hasStoreAssemblyOptions,
   openFolderKey,
 } from './storeAssemblyOptions.js'
+import waitForEncoding from './waitForEncoding.js'
 
 /**
  * @experimental `@uppy/transloadit-storage` is experimental: its options,
@@ -55,9 +56,9 @@ export type TransloaditStorageOptions<
    * added (see `uploadFolderKey`), through an
    * `@uppy/transloadit` plugin installed on the same Uppy instance. You sign
    * the Assembly params (server-side, ideally); see `createStoreAssemblyOptions`
-   * to wire it yourself instead.
+   * to wire it yourself instead. Configured at installation only.
    */
-  storeUploads?: StoreUploadsOptions | false
+  storeUploads?: StoreUploadsOptions
   /**
    * After an upload without failures: clear the files, reopen this panel and
    * refresh the folder so the new files show up. Default: false.
@@ -76,7 +77,6 @@ export type TransloaditStorageOptions<
 function getStoreUploader<M extends Meta, B extends Body>(
   uppy: Uppy<M, B>,
   { transloaditPluginId = 'Transloadit' }: StoreUploadsOptions,
-  currentAssemblyOptions?: ReturnType<typeof assemblyOptionsForStorage>,
 ) {
   const uploader = uppy.getPlugin(transloaditPluginId)
   if (!uploader) {
@@ -84,10 +84,7 @@ function getStoreUploader<M extends Meta, B extends Body>(
       `Install @uppy/transloadit with id "${transloaditPluginId}" before using storeUploads`,
     )
   }
-  if (
-    uploader.opts.assemblyOptions != null &&
-    uploader.opts.assemblyOptions !== currentAssemblyOptions
-  ) {
+  if (uploader.opts.assemblyOptions != null) {
     throw new Error(
       'storeUploads cannot replace existing assemblyOptions; compose your upload pipeline with createStoreAssemblyOptions instead',
     )
@@ -191,7 +188,7 @@ export default class TransloaditStorage<
 
   get #storesUploads(): boolean {
     return (
-      Boolean(this.opts.storeUploads) ||
+      this.#disconnectUploader != null ||
       hasStoreAssemblyOptions(this.uppy, this.id)
     )
   }
@@ -419,9 +416,10 @@ export default class TransloaditStorage<
 
   override builtInToolbarActions(): ProviderToolbarAction<M, B>[] {
     const actions = super.builtInToolbarActions()
-    const { storeUploads, onUploadRequest } = this.opts
+    const { onUploadRequest } = this.opts
     // Uploads land in the open folder: only a session that may write.
-    if ((!storeUploads && !onUploadRequest) || !this.canWrite) return actions
+    if ((!this.#disconnectUploader && !onUploadRequest) || !this.canWrite)
+      return actions
     return [
       {
         id: 'transloadit:uploadFiles',
@@ -463,25 +461,30 @@ export default class TransloaditStorage<
     input.click()
   }
 
-  #uploadBinding?: {
-    assemblyOptions: ReturnType<typeof assemblyOptionsForStorage>
-    disconnect: () => void
+  #disconnectUploader?: () => void
+
+  #refreshProgress(previous: unknown, message: unknown): void {
+    if (
+      typeof previous !== 'string' ||
+      typeof message !== 'string' ||
+      previous === message
+    )
+      return
+    const updates: Record<string, Partial<UppyFile<M, B>>> = {}
+    for (const { id, progress } of this.uppy.getFiles()) {
+      const { postprocess } = progress
+      if (postprocess?.message !== previous) continue
+      updates[id] = {
+        progress: { ...progress, postprocess: { ...postprocess, message } },
+      }
+    }
+    if (Object.keys(updates).length) this.uppy.patchFilesState(updates)
   }
 
-  #configureUploads(
-    storeUploads: TransloaditStorageOptions['storeUploads'],
-  ): void {
-    const uploader =
-      storeUploads &&
-      getStoreUploader(
-        this.uppy,
-        storeUploads,
-        this.#uploadBinding?.assemblyOptions,
-      )
-    this.#uploadBinding?.disconnect()
-    if (!storeUploads || !uploader) return
-
-    const { waitForEncoding, assemblyOptions: previousOptions } = uploader.opts
+  #configureUploads(storeUploads: StoreUploadsOptions): void {
+    const uploader = getStoreUploader(this.uppy, storeUploads)
+    const previousOptions = uploader.opts.assemblyOptions
+    const release = waitForEncoding(uploader)
     const assemblyOptions = assemblyOptionsForStorage(
       this.uppy,
       this.id,
@@ -493,11 +496,19 @@ export default class TransloaditStorage<
     // Both plugins' setOptions() trigger a state update. Only the exact locale
     // we installed is ours, even if the app supplies the same text later.
     const refreshLocale = () => {
-      if (this.#uploadBinding?.assemblyOptions !== assemblyOptions) return
+      if (this.#disconnectUploader !== disconnect) return
+      if (uploader.opts.assemblyOptions !== assemblyOptions) {
+        detach()
+        return
+      }
       const current: PluginOpts['locale'] = uploader.opts.locale
+      const previous = generatedLocale?.strings.encoding
       if (!generatedLocale || current !== generatedLocale) {
         generatedLocale = undefined
-        if (current?.strings?.encoding != null) return
+        if (current?.strings?.encoding != null) {
+          this.#refreshProgress(previous, current.strings.encoding)
+          return
+        }
         originalLocale = current
         // An explicitly undefined key would mask the uploader's fallback
         // when we restore its locale.
@@ -518,49 +529,50 @@ export default class TransloaditStorage<
         strings: { ...originalLocale?.strings, encoding },
       }
       uploader.setOptions({ locale: generatedLocale })
+      this.#refreshProgress(previous, encoding)
     }
 
     const onRemove = (plugin: UnknownPlugin<M, B>) => {
-      if (plugin.id === uploader.id) disconnect()
+      if (plugin.id === uploader.id) detach()
+    }
+    const detach = () => {
+      disconnect()
+      // Storage is still mounted. Rebuild the toolbar without the upload action.
+      if (this.view) super.setOptions({})
     }
     const disconnect = () => {
       this.uppy.off('state-update', refreshLocale)
       this.uppy.off('plugin-remove', onRemove)
-      this.#uploadBinding = undefined
+      this.#disconnectUploader = undefined
+      release?.()
       const restoreAssembly = uploader.opts.assemblyOptions === assemblyOptions
       const restoreLocale =
         generatedLocale && uploader.opts.locale === generatedLocale
       if (restoreAssembly || restoreLocale) {
         uploader.setOptions({
           ...(restoreAssembly && { assemblyOptions: previousOptions }),
-          ...(restoreAssembly &&
-            uploader.opts.waitForEncoding && { waitForEncoding }),
           ...(restoreLocale && { locale: originalLocale }),
         })
       }
     }
 
-    this.#uploadBinding = { assemblyOptions, disconnect }
+    this.#disconnectUploader = disconnect
     this.uppy.on('state-update', refreshLocale)
     this.uppy.on('plugin-remove', onRemove)
-    uploader.setOptions({ waitForEncoding: true, assemblyOptions })
+    uploader.setOptions({ assemblyOptions })
   }
 
-  override setOptions(newOpts: Partial<TransloaditStorageOptions<M, B>>): void {
-    if (
-      'storeUploads' in newOpts &&
-      (!this.#uploadBinding ||
-        newOpts.storeUploads !== this.opts.storeUploads) &&
-      this.uppy.getPlugin(this.id) === this
-    ) {
-      this.#configureUploads(newOpts.storeUploads)
-    }
-    super.setOptions(newOpts)
+  override setOptions(
+    newOpts: Partial<Omit<TransloaditStorageOptions<M, B>, 'storeUploads'>>,
+  ): void {
+    // The uploader registers its processors at install time.
+    const options = { ...newOpts, storeUploads: this.opts.storeUploads }
+    super.setOptions(options)
   }
 
   override install(): void {
     const { storeUploads, reopenAfterUpload } = this.opts
-    this.#configureUploads(storeUploads)
+    if (storeUploads) this.#configureUploads(storeUploads)
     super.install()
     // Done adds the picked files, like the toolbar and drops: in the open folder.
     const { donePicking } = this.view
@@ -574,7 +586,7 @@ export default class TransloaditStorage<
   }
 
   override uninstall(): void {
-    this.#uploadBinding?.disconnect()
+    this.#disconnectUploader?.()
     this.uppy.off('complete', this.#reopenAfterUpload)
     this.uppy.off('files-added', this.#onFilesAdded)
     super.uninstall()
