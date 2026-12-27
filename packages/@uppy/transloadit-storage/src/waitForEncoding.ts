@@ -8,7 +8,7 @@ const pending = new WeakMap<
 
 export default function waitForEncoding<M extends Meta, B extends Body>(
   uploader: UnknownPlugin<M, B>,
-): (() => void) | undefined {
+): ((removingUploader?: boolean) => void) | undefined {
   const deferred = pending.get(uploader)
   const previous = deferred ? deferred.previous : uploader.opts.waitForEncoding
   deferred?.cancel()
@@ -40,21 +40,36 @@ export default function waitForEncoding<M extends Meta, B extends Body>(
   }
 
   function onRemove(plugin: UnknownPlugin<M, B>) {
-    if (plugin.id === uploader.id) cancel()
+    if (plugin.id !== uploader.id) return
+    cancel()
+    if (uploader.opts.waitForEncoding === true) {
+      uploader.opts = { ...uploader.opts, waitForEncoding: previous }
+    }
   }
 
   function restoreIfIdle() {
     if (!owned || Object.keys(uppy.getState().currentUploads).length) return
     cancel()
     if (uploader.opts.waitForEncoding === true) {
-      uploader.setOptions({ waitForEncoding: previous })
+      if (uppy.getPlugin(uploader.id) === uploader) {
+        uploader.setOptions({ waitForEncoding: previous })
+      } else {
+        uploader.opts = { ...uploader.opts, waitForEncoding: previous }
+      }
     }
   }
 
   uploader.setOptions = observeOptions
   if (!deferred) setOptions.call(uploader, { waitForEncoding: true })
 
-  return () => {
+  return (removingUploader = false) => {
+    if (removingUploader || uppy.getPlugin(uploader.id) !== uploader) {
+      cancel()
+      if (uploader.opts.waitForEncoding === true) {
+        uploader.opts = { ...uploader.opts, waitForEncoding: previous }
+      }
+      return
+    }
     restoreIfIdle()
     if (!owned) return
     // Transloadit reads waitForEncoding again after the transfer. Cancellation

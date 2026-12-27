@@ -409,8 +409,61 @@ describe('storeUploads progress messages', () => {
     expect(progress()?.message).toBe('Saving here')
     uploader.setOptions({ locale: { strings: { encoding: 'Custom label' } } })
     expect(progress()?.message).toBe('Custom label')
+    uploader.setOptions({ locale: { strings: { encoding: 'Second label' } } })
+    expect(progress()?.message).toBe('Second label')
+    uploader.setOptions({ locale: undefined })
+    expect(progress()?.message).toBe('Saving here')
     expect(uppy.getFile(other).progress.postprocess).toEqual(custom)
     uppy.emit('transloadit:complete', assembly.status)
     await upload
+  })
+
+  it('snapshots storeUploads options at installation time', async () => {
+    using _connect = mockAssembly()
+    using uppy = new Uppy()
+    const firstSigner = vi.fn(storeUploads.signAssembly)
+    const secondSigner = vi.fn(storeUploads.signAssembly)
+    const mutable = { ...storeUploads, signAssembly: firstSigner }
+    uppy.use(Transloadit)
+    uppy.use(TransloaditStorage, { ...options, storeUploads: mutable })
+    mutable.signAssembly = secondSigner
+
+    const { upload, assembly } = await startUpload(uppy)
+    expect(firstSigner).toHaveBeenCalledTimes(1)
+    expect(secondSigner).not.toHaveBeenCalled()
+    uppy.emit('transloadit:complete', assembly.status)
+    await upload
+  })
+
+  it('restores waitForEncoding without recreating plugin state when removing an active uploader', async () => {
+    using _connect = mockAssembly()
+    using uppy = new Uppy()
+    const { uploader } = install(uppy)
+    const { upload } = await startUpload(uppy)
+    void upload.catch(() => {})
+
+    uppy.removePlugin(uploader)
+    expect(uploader.opts.waitForEncoding).toBe(false)
+    expect(uppy.getState().plugins[uploader.id]).toBeUndefined()
+
+    uppy.cancelAll()
+    expect(uppy.getState().plugins[uploader.id]).toBeUndefined()
+  })
+
+  it('restores waitForEncoding when removing uploader after removing active Storage', async () => {
+    using _connect = mockAssembly()
+    using uppy = new Uppy()
+    const { uploader, storage } = install(uppy)
+    const { upload } = await startUpload(uppy)
+    void upload.catch(() => {})
+
+    uppy.removePlugin(storage)
+    expect(uploader.opts.waitForEncoding).toBe(true)
+    uppy.removePlugin(uploader)
+    expect(uploader.opts.waitForEncoding).toBe(false)
+    expect(uppy.getState().plugins[uploader.id]).toBeUndefined()
+
+    uppy.cancelAll()
+    expect(uppy.getState().plugins[uploader.id]).toBeUndefined()
   })
 })

@@ -471,27 +471,43 @@ export default class TransloaditStorage<
     )
       return
     const updates: Record<string, Partial<UppyFile<M, B>>> = {}
-    for (const { id, progress } of this.uppy.getFiles()) {
+    for (const file of this.uppy.getFiles()) {
+      const { id, progress } = file
       const { postprocess } = progress
       if (postprocess?.message !== previous) continue
+      if (
+        !(file as { transloadit?: { assembly?: string } }).transloadit?.assembly
+      )
+        continue
       updates[id] = {
         progress: { ...progress, postprocess: { ...postprocess, message } },
       }
     }
-    if (Object.keys(updates).length) this.uppy.patchFilesState(updates)
+    if (Object.keys(updates).length) {
+      this.uppy.patchFilesState(updates)
+      // Nested setState inside a state-update listener renders before Core's
+      // outer updateAll(nextState); flush once so debounced UI sees the latest.
+      queueMicrotask(() => {
+        if (this.uppy.getPlugin(this.id) === this) {
+          this.uppy.setState(undefined)
+        }
+      })
+    }
   }
 
   #configureUploads(storeUploads: StoreUploadsOptions): void {
-    const uploader = getStoreUploader(this.uppy, storeUploads)
+    const storeUploadsSnapshot = { ...storeUploads }
+    const uploader = getStoreUploader(this.uppy, storeUploadsSnapshot)
     const previousOptions = uploader.opts.assemblyOptions
     const release = waitForEncoding(uploader)
     const assemblyOptions = assemblyOptionsForStorage(
       this.uppy,
       this.id,
-      storeUploads,
+      storeUploadsSnapshot,
     )
     let originalLocale: PluginOpts['locale']
     let generatedLocale: PluginOpts['locale']
+    let lastEncoding: unknown = uploader.opts.locale?.strings?.encoding
 
     // Both plugins' setOptions() trigger a state update. Only the exact locale
     // we installed is ours, even if the app supplies the same text later.
@@ -502,11 +518,12 @@ export default class TransloaditStorage<
         return
       }
       const current: PluginOpts['locale'] = uploader.opts.locale
-      const previous = generatedLocale?.strings.encoding
       if (!generatedLocale || current !== generatedLocale) {
         generatedLocale = undefined
         if (current?.strings?.encoding != null) {
-          this.#refreshProgress(previous, current.strings.encoding)
+          const nextEncoding = current.strings.encoding
+          this.#refreshProgress(lastEncoding, nextEncoding)
+          lastEncoding = nextEncoding
           return
         }
         originalLocale = current
@@ -523,36 +540,46 @@ export default class TransloaditStorage<
         globalStrings?.storing ??
         globalStrings?.encoding ??
         locale.strings.storing
-      if (current?.strings?.encoding === encoding) return
+      if (current?.strings?.encoding === encoding) {
+        this.#refreshProgress(lastEncoding, encoding)
+        lastEncoding = encoding
+        return
+      }
       generatedLocale = {
         ...originalLocale,
         strings: { ...originalLocale?.strings, encoding },
       }
       uploader.setOptions({ locale: generatedLocale })
-      this.#refreshProgress(previous, encoding)
+      this.#refreshProgress(lastEncoding, encoding)
+      lastEncoding = encoding
     }
 
     const onRemove = (plugin: UnknownPlugin<M, B>) => {
-      if (plugin.id === uploader.id) detach()
+      if (plugin.id === uploader.id) detach(true)
     }
-    const detach = () => {
-      disconnect()
+    const detach = (removingUploader = false) => {
+      disconnect(removingUploader)
       // Storage is still mounted. Rebuild the toolbar without the upload action.
       if (this.view) super.setOptions({})
     }
-    const disconnect = () => {
+    const disconnect = (removingUploader = false) => {
       this.uppy.off('state-update', refreshLocale)
       this.uppy.off('plugin-remove', onRemove)
       this.#disconnectUploader = undefined
-      release?.()
+      release?.(removingUploader)
       const restoreAssembly = uploader.opts.assemblyOptions === assemblyOptions
       const restoreLocale =
         generatedLocale && uploader.opts.locale === generatedLocale
       if (restoreAssembly || restoreLocale) {
-        uploader.setOptions({
+        const patch = {
           ...(restoreAssembly && { assemblyOptions: previousOptions }),
           ...(restoreLocale && { locale: originalLocale }),
-        })
+        }
+        if (removingUploader || this.uppy.getPlugin(uploader.id) !== uploader) {
+          uploader.opts = { ...uploader.opts, ...patch }
+        } else {
+          uploader.setOptions(patch)
+        }
       }
     }
 
