@@ -574,6 +574,19 @@ export class Uppy<
 
     this.#storeUnsubscribe = this.store.subscribe(
       (prevState, nextState, patch) => {
+        if (
+          (patch && 'error' in patch) ||
+          prevState.error !== nextState.error
+        ) {
+          if (this.#settingAttributedError) {
+            this.#settingAttributedError = false
+          } else {
+            this.#errorFileID = undefined
+            if (nextState.error == null) {
+              this.#fileIDByError = new WeakMap()
+            }
+          }
+        }
         this.emit('state-update', prevState, nextState, patch)
         this.updateAll(nextState)
       },
@@ -634,13 +647,6 @@ export class Uppy<
    * Updates state with a patch
    */
   setState(patch?: Partial<State<M, B>>): void {
-    if (patch && 'error' in patch) {
-      if (this.#settingAttributedError) {
-        this.#settingAttributedError = false
-      } else {
-        this.#errorFileID = undefined
-      }
-    }
     this.store.setState(patch)
   }
 
@@ -1879,7 +1885,18 @@ export class Uppy<
         const mappedFile = this.getState().files[mappedFileID]
         if (!mappedFile?.error) {
           // The file behind this re-emitted error was already removed or
-          // cleared; do not restore an obsolete global error.
+          // cleared; restore any remaining failure if idle without reinstating
+          // the obsolete error.
+          const { currentUploads, error: currentError, files } = this.getState()
+          if (!currentError && Object.keys(currentUploads).length === 0) {
+            const restored = this.#restoreUploadError(files)
+            if (restored.error) {
+              this.#setAttributedErrorState(
+                { error: restored.error },
+                restored.fileID,
+              )
+            }
+          }
           return
         }
       }
@@ -1900,6 +1917,7 @@ export class Uppy<
     this.on('error', errorHandler)
 
     this.on('upload-error', (file, error, response) => {
+      const fileExists = file != null && file.id in this.getState().files
       errorHandler(error, file, response)
 
       if (typeof error === 'object' && error.message) {
@@ -1912,7 +1930,7 @@ export class Uppy<
         if (error.details) {
           newError.details += ` ${error.details}`
         }
-        if (file != null && file.id in this.getState().files) {
+        if (fileExists) {
           this.#fileIDByError.set(newError, file.id)
         }
         this.#informAndEmit([newError])
@@ -2518,12 +2536,13 @@ export class Uppy<
       const failed = getCurrentUpload()
       if (failed && onFail) {
         const error = toError(err)
+        const errorMessage = this.#userFacingMessage(error) || 'Unknown error'
         const files = { ...this.getState().files }
         let firstFailedID: string | undefined
         for (const id of failed.fileIDs) {
           if (files[id]) {
             firstFailedID ??= id
-            files[id] = { ...files[id], error: error.message }
+            files[id] = { ...files[id], error: errorMessage }
           }
         }
         // In one update: listeners may remove, replace or retry these files.
@@ -2536,17 +2555,6 @@ export class Uppy<
         onFail(error)
       } else {
         this.#removeUpload(uploadID)
-        if (
-          failed &&
-          err != null &&
-          typeof err === 'object' &&
-          !this.#fileIDByError.has(err)
-        ) {
-          const failedFileID = failed.fileIDs.find(
-            (id) => this.getState().files[id]?.error,
-          )
-          if (failedFileID) this.#fileIDByError.set(err, failedFileID)
-        }
       }
       throw err
     }
