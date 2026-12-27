@@ -574,14 +574,15 @@ export class Uppy<
 
     this.#storeUnsubscribe = this.store.subscribe(
       (prevState, nextState, patch) => {
-        if (
-          (patch && 'error' in patch) ||
-          prevState.error !== nextState.error
-        ) {
+        const errorChanged = prevState.error !== nextState.error
+        const errorPatched = Boolean(patch && 'error' in patch)
+        if (errorChanged || errorPatched) {
           if (this.#settingAttributedError) {
             this.#settingAttributedError = false
           } else {
-            this.#errorFileID = undefined
+            if (errorChanged) {
+              this.#errorFileID = undefined
+            }
             if (nextState.error == null) {
               this.#fileIDByError = new WeakMap()
             }
@@ -1449,11 +1450,17 @@ export class Uppy<
     // and clear recoveredState
     let attributedErrorFileID: string | undefined
     let hasAttributedError = false
+    const removingErrorFile = Boolean(
+      error && this.#errorFileID && removedFiles[this.#errorFileID],
+    )
     if (Object.keys(updatedFiles).length === 0) {
       stateUpdate.allowNewUpload = true
       stateUpdate.error = null
       stateUpdate.recoveredState = null
-    } else if (error && this.#errorFileID && removedFiles[this.#errorFileID]) {
+      // Preserve #fileIDByError when removing the error's file during an
+      // upload-error listener so a follow-up re-emitted error doesn't resurrect it.
+      hasAttributedError = removingErrorFile
+    } else if (removingErrorFile) {
       const restored = this.#restoreUploadError(updatedFiles)
       stateUpdate.error = restored.error
       attributedErrorFileID = restored.fileID
@@ -1551,8 +1558,21 @@ export class Uppy<
 
   // Both the user-facing wrapper and the original error (e.g. from a
   // Transloadit assembly or bundled XHR NetworkError) can be emitted again
-  // without the file.
+  // without the file. Scoped to the active error cycle and reset when
+  // state.error is cleared outside attributed updates (e.g. next upload/clear).
   #fileIDByError = new WeakMap<object, string>()
+
+  #formatError(error: {
+    message: string
+    details?: string
+    isNetworkError?: boolean
+  }): string {
+    let errorMsg = this.#userFacingMessage(error) || 'Unknown error'
+    if (error.details) {
+      errorMsg += ` ${error.details}`
+    }
+    return errorMsg
+  }
 
   #setAttributedErrorState(
     patch: Partial<State<M, B>>,
@@ -1859,10 +1879,7 @@ export class Uppy<
       file,
       response,
     ) => {
-      let errorMsg = this.#userFacingMessage(error) || 'Unknown error'
-      if (error.details) {
-        errorMsg += ` ${error.details}`
-      }
+      const errorMsg = this.#formatError(error)
 
       const isErrorObject = error != null && typeof error === 'object'
       const fileExists = file != null && file.id in this.getState().files
@@ -2536,7 +2553,7 @@ export class Uppy<
       const failed = getCurrentUpload()
       if (failed && onFail) {
         const error = toError(err)
-        const errorMessage = this.#userFacingMessage(error) || 'Unknown error'
+        const errorMessage = this.#formatError(error)
         const files = { ...this.getState().files }
         let firstFailedID: string | undefined
         for (const id of failed.fileIDs) {

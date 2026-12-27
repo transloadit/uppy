@@ -2651,6 +2651,56 @@ describe('src/Core', () => {
         expect(core.getState().error).toBe('Processing failed')
       })
 
+      it('does not resurrect the error when removing the only file during upload-error', () => {
+        using core = new Core()
+        const a = core.addFile(new File(['a'], 'a.txt'))
+        core.on('upload-error', (file) => {
+          if (file) core.removeFile(file.id)
+        })
+        const error = new Error('Assembly failed')
+        core.emit('upload-error', core.getFile(a), error)
+        core.emit('error', error)
+
+        expect(core.getFiles()).toEqual([])
+        expect(core.getState().error).toBeNull()
+      })
+
+      it('preserves file error attribution across no-op setState calls', async () => {
+        using core = new Core()
+        const { add } = setup(core)
+        add('a.txt', 0)
+        const b = add('b.txt', 1)
+        await core.upload()
+        core.setState({ ...core.getState() })
+
+        core.removeFile(b)
+
+        expect(core.getState().error).toBeNull()
+      })
+
+      it('preserves error.details when removing the first failed file of a rejected retry', async () => {
+        using core = new Core()
+        const { add } = setup(core)
+        const a = add('a.txt', 1)
+        const b = add('b.txt', 1)
+        await core.upload()
+
+        core.addPreProcessor(() => {
+          const err = new Error('Retry failed') as Error & { details?: string }
+          err.details = 'Assembly 123'
+          throw err
+        })
+
+        await expect(core.retryAll()).rejects.toThrow('Retry failed')
+        core.removeFile(a)
+
+        expect(core.getState().error).toBe(
+          'Failed to upload b.txt Retry failed Assembly 123',
+        )
+        core.removeFile(b)
+        expect(core.getState().error).toBeNull()
+      })
+
       it('clears the file error even if the locale has changed', async () => {
         using core = new Core()
         const { add } = setup(core)
