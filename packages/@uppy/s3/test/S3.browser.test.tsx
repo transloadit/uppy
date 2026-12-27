@@ -1364,5 +1364,30 @@ describe('S3 provider in the browser', () => {
       expect(plugin.builtInToolbarActions()).toEqual([])
       expect(plugin.builtInBulkActions()).toEqual([])
     })
+
+    it('restores cached action labels when clearing the global locale', async () => {
+      const { plugin } = await setupHeadless({
+        getGrant: async () =>
+          mockGrant({ bucket: 'my-bucket', scopes: ['read', 'write'] }),
+      })
+      plugin.uppy.setOptions({
+        locale: {
+          strings: {
+            pluginNameS3: 'Cloud',
+            deleteItem: 'Remove',
+          },
+        },
+      })
+      expect(plugin.title).toBe('Cloud')
+      expect(
+        plugin.view.opts.actions?.find((a) => a.id === 's3:delete')?.label,
+      ).toBe('Remove')
+
+      plugin.uppy.setOptions({ locale: undefined })
+      expect(plugin.title).toBe('S3')
+      expect(
+        plugin.view.opts.actions?.find((a) => a.id === 's3:delete')?.label,
+      ).toBe('Delete')
+    })
   })
 })

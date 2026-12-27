@@ -708,6 +708,8 @@ export class Uppy<
     if (newOpts.locale) {
       this.iteratePlugins((plugin) => {
         // Refresh translations and cached labels without replacing plugin options.
+        // Intentionally keeps RemoteSources reinstall behavior from #7135 so
+        // cached restriction messages refresh too.
         plugin.setOptions({})
       })
     } else if ('locale' in newOpts) {

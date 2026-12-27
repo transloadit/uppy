@@ -1016,6 +1016,11 @@ export default class S3<M extends Meta, B extends Body>
     return { mode: this.opts.mode }
   }
 
+  protected override initTranslator(): void {
+    super.initTranslator()
+    if (this.view) this.#applyActions()
+  }
+
   /** Applies changed options to the view and its actions right away. */
   override setOptions(
     newOpts: Partial<Pick<this['opts'], keyof S3Options<M, B>>>,

@@ -86,7 +86,6 @@ export default class BasePlugin<
 
   setOptions(newOpts: Partial<Opts>): void {
     this.opts = { ...this.opts, ...newOpts }
-    this.setPluginState(undefined) // so that UI re-renders with new options
     this.i18nInit()
   }
 

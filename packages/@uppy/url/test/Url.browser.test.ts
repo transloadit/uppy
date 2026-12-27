@@ -35,16 +35,22 @@ test('refreshes the standalone title when global and plugin locales change', () 
   expect(url.title).toBe('Link')
 })
 
-test('publishes the refreshed title together with the translator', () => {
+test('publishes the refreshed title on the first state update', () => {
   using uppy = new Uppy().use(Url, { companionUrl: 'https://example.test' })
   const url = uppy.getPlugin('Url')!
   const titles: string[] = []
   uppy.on('state-update', () => {
-    if (url.i18n('pluginNameUrl') === 'Address') titles.push(url.title)
+    titles.push(url.title)
   })
   url.setOptions({ locale: { strings: { pluginNameUrl: 'Address' } } })
-  expect(titles).toContain('Address')
-  expect(titles).not.toContain('Link')
+  expect(titles).toEqual(['Address'])
+})
+
+test('refreshes the title when called through a Proxy (e.g. Vue shallowReactive)', () => {
+  using uppy = new Uppy().use(Url, { companionUrl: 'https://example.test' })
+  const proxiedUrl = new Proxy(uppy.getPlugin('Url')!, {})
+  proxiedUrl.setOptions({ locale: { strings: { pluginNameUrl: 'Address' } } })
+  expect(proxiedUrl.title).toBe('Address')
 })
 
 test('keeps a manually assigned title across locale changes', () => {
