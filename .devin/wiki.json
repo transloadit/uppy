@@ -1,0 +1,140 @@
+{
+  "repo_notes": [
+    {
+      "content": "This monorepo contains the Uppy v6 ecosystem (packages/@uppy/* with independent package semver versions, umbrella packages/uppy v6, and @uppy/core v6) plus Companion v7 (packages/@uppy/companion). Always document current APIs from source and website/docs/ rather than legacy v3-v5 APIs."
+    },
+    {
+      "content": "Current Uppy v6 API rules to enforce across all pages: (1) @uppy/utils, @uppy/store-default, @uppy/companion-client, and @uppy/provider-views were merged into @uppy/core under subpath exports (@uppy/core/utils, @uppy/core/store-default, @uppy/core/companion-client, @uppy/core/provider-views). (2) @uppy/aws-s3-multipart (merged in v4) and @uppy/instagram (removed in v6) no longer exist; @uppy/aws-s3 handles both single-part and multipart uploads (>100 MiB by default via shouldUseMultipart) using one signing mode: signRequest, getCredentials + s3Endpoint, or companionEndpoint (supplying multiple modes logs a warning and uses precedence companionEndpoint -> getCredentials -> signRequest; legacy getUploadParameters, createMultipartUpload, signPart, listParts, completeMultipartUpload, abortMultipartUpload, companionUrl, endpoint, headers, and cookiesRule were removed from @uppy/aws-s3). (3) @uppy/s3 (S3 buckets) and @uppy/transloadit-storage (Transloadit Workspace Storage) are experimental browser/manager plugins, not the S3 uploader; use @uppy/aws-s3 for direct uploads to S3 or S3-compatible storage (Cloudflare R2, MinIO, Spaces). (4) @uppy/xhr-upload uses onAfterResponse and getResponseData; pre-v4 validateStatus and getResponseError options do not exist."
+    },
+    {
+      "content": "CSS and framework import rules: For modular @uppy/* packages, import CSS only via package exports maps (e.g. @uppy/core/css/style.min.css, @uppy/core/provider-views/css/style.min.css, @uppy/dashboard/css/style.min.css; headless packages @uppy/components, @uppy/react, @uppy/vue, @uppy/svelte export ./css/style.css and ./css/image-editor.css without .min.css). Never use legacy /dist/ CSS paths on @uppy/* packages (the umbrella uppy bundle package still publishes dist/uppy.min.css for bundle/CDN usage). For React, Vue, and Svelte, UI wrappers are default exports on subpaths (/dashboard, /dashboard-modal, /status-bar); @uppy/angular exports DashboardComponent, DashboardModalComponent, and StatusBarComponent from its package root and exports no CSS. Skip documenting generated dist/lib artifacts, lockfiles, and historical blog posts."
+    }
+  ],
+  "pages": [
+    {
+      "title": "Overview and Architecture",
+      "purpose": "Explain Uppy v6's monorepo structure (packages/@uppy/*, packages/uppy, examples/, website/, skills/, private/, scripts/), modular plugin architecture (acquirer, modifier, uploader, orchestrator, progressindicator, editor, preset, debugger), custom plugin and store authoring, and Yarn workspaces / Turbo / Vitest / Biome / Changesets workflows.",
+      "parent": null
+    },
+    {
+      "title": "Core Engine (@uppy/core)",
+      "purpose": "Document packages/@uppy/core: the Uppy class, BasePlugin and UIPlugin lifecycle, plugin registration (use, getPlugin, removePlugin), preprocessor/uploader/postprocessor pipelines, Restricter file validation, and the unified packages/uppy bundle.",
+      "parent": null
+    },
+    {
+      "title": "State, Events, and Lifecycle",
+      "purpose": "Document Uppy Core state (State, UppyFile, FileProgress, currentUploads, capabilities), file addition (addFile, addFiles, onBeforeFileAdded), upload control (upload, pauseResume, pauseAll, resumeAll, retryUpload, retryAll, removeFile, removeFiles, cancelAll, clear), progress throttling (500 ms total vs per-file upload-progress, getSpeed, getETA), MIME detection (getFileType), and synchronous destroy() / Symbol.dispose teardown.",
+      "parent": "Core Engine (@uppy/core)"
+    },
+    {
+      "title": "Client Utilities and Provider Views",
+      "purpose": "Document the subpaths merged into @uppy/core in v6: @uppy/core/store-default, @uppy/core/utils (including shared @uppy/core/utils/preact runtime), @uppy/core/companion-client (RequestClient, Provider, SearchProvider, defaultStorage replacing deprecated tokenStorage, isAuthError type guard for internal AuthError, Google Picker helpers, and native WebSocket communication for OAuth and remote uploads), and @uppy/core/provider-views (ProviderViews, SearchProviderViews).",
+      "parent": "Core Engine (@uppy/core)"
+    },
+    {
+      "title": "Golden Retriever (@uppy/golden-retriever)",
+      "purpose": "Document packages/@uppy/golden-retriever for persisting and restoring local files and upload state across page refreshes using IndexedDB (recovery metadata snapshots plus local file blobs with 10 MiB per-file and 300 MiB total defaults), localStorage fallback for metadata and upload state only when IndexedDB is unavailable, and optional service worker storage (serviceWorker: true).",
+      "parent": "Core Engine (@uppy/core)"
+    },
+    {
+      "title": "Uploaders",
+      "purpose": "Compare Uppy's four uploader plugins (@uppy/aws-s3, @uppy/tus, @uppy/xhr-upload, @uppy/transloadit), explain capability flags (resumableUploads, individualCancellation), and show how custom uploaders integrate via addUploader.",
+      "parent": null
+    },
+    {
+      "title": "AWS S3 (@uppy/aws-s3)",
+      "purpose": "Document packages/@uppy/aws-s3 in Uppy v6: single-part and automatic multipart uploads (>100 MiB via shouldUseMultipart), the three signing modes (signRequest, getCredentials + s3Endpoint, companionEndpoint), shared request concurrency pool (limit default 6 across uploads, parts, create, and list; complete and abort bypass the queue), built-in retries (150/300/600 ms backoff for network/429/5xx, signRequest errors not retried), ListParts pagination, automatic stale upload ID recovery on ListParts NoSuchUpload, and S3-compatible targets like Cloudflare R2 and MinIO.",
+      "parent": "Uploaders"
+    },
+    {
+      "title": "Tus (@uppy/tus)",
+      "purpose": "Document packages/@uppy/tus: resumable uploads built on tus-js-client, per-file options via file.tus, headers, chunkSize, retryDelays, onBeforeRequest/onAfterResponse, pause/resume, abort/DELETE termination, and Companion remote Tus uploads.",
+      "parent": "Uploaders"
+    },
+    {
+      "title": "XHR Upload (@uppy/xhr-upload)",
+      "purpose": "Document packages/@uppy/xhr-upload: standard HTTP POST/PUT uploads, formData vs raw body, bundle mode (setting individualCancellation to false), headers, withCredentials, responseType, onBeforeRequest, onAfterResponse, getResponseData, shouldRetry, and the internal fetcher wrapper.",
+      "parent": "Uploaders"
+    },
+    {
+      "title": "Transloadit (@uppy/transloadit)",
+      "purpose": "Document packages/@uppy/transloadit: Assembly orchestration over Tus, server-side signature authentication via assemblyOptions, waitForEncoding and waitForMetadata, transloadit:result / transloadit:complete events, and remote Companion integration.",
+      "parent": "Uploaders"
+    },
+    {
+      "title": "User Interfaces and Media Plugins",
+      "purpose": "Overview of Uppy's pre-built UI plugins, CSS exports map conventions, theming, and internationalization via packages/@uppy/locales.",
+      "parent": null
+    },
+    {
+      "title": "Dashboard (@uppy/dashboard)",
+      "purpose": "Document packages/@uppy/dashboard: inline and modal modes (inline, target, trigger, openModal, closeModal, isModalOpen), folder drag-and-drop (webkitGetAsEntry), keyboard accessibility (Escape handling, FOCUSABLE_ELEMENTS, Tab focus containment, focus restoration), metadata editing, and hosting acquirer, progressindicator, and editor plugins via addTarget().",
+      "parent": "User Interfaces and Media Plugins"
+    },
+    {
+      "title": "Status Bar, Drag and Drop, and Form Plugins",
+      "purpose": "Document packages/@uppy/status-bar, packages/@uppy/drag-drop, packages/@uppy/drop-target, and packages/@uppy/form.",
+      "parent": "User Interfaces and Media Plugins"
+    },
+    {
+      "title": "Camera, Audio, Screen Capture, and AI Image Generation",
+      "purpose": "Document local media capture plugins (packages/@uppy/webcam including mobileNativeCamera, packages/@uppy/audio, packages/@uppy/screen-capture) and server-side AI image generation via Transloadit Assemblies (packages/@uppy/image-generator with assemblyOptions).",
+      "parent": "User Interfaces and Media Plugins"
+    },
+    {
+      "title": "Image Processing and Thumbnails",
+      "purpose": "Document client-side file modification and preview plugins: packages/@uppy/compressor, packages/@uppy/image-editor (in Dashboard or standalone via useImageEditor), and packages/@uppy/thumbnail-generator.",
+      "parent": "User Interfaces and Media Plugins"
+    },
+    {
+      "title": "Remote Sources and Storage Browsers",
+      "purpose": "Explain how Uppy imports files from external cloud providers through Companion (companionUrl) and how experimental storage browsers differ from uploaders.",
+      "parent": null
+    },
+    {
+      "title": "Provider Plugins",
+      "purpose": "Document packages/@uppy/remote-sources (preset bundling eight Companion providers: box, dropbox, facebook, google-drive, onedrive, unsplash, url, zoom) and standalone provider plugins installed separately (google-drive-picker, google-photos-picker, webdav).",
+      "parent": "Remote Sources and Storage Browsers"
+    },
+    {
+      "title": "Storage Browser and Manager (@uppy/s3 and @uppy/transloadit-storage)",
+      "purpose": "Document the experimental packages/@uppy/s3 (S3 buckets) and packages/@uppy/transloadit-storage (Transloadit Workspace Storage, including storeUploads/onUploadRequest) plugins for browsing, importing, and managing remote files (picker mode vs manager mode) with Companion JWT storage grants (getGrant, grantSecret, grantPublicKey), clarifying they are distinct from the @uppy/aws-s3 uploader.",
+      "parent": "Remote Sources and Storage Browsers"
+    },
+    {
+      "title": "Headless Components and Framework Integrations",
+      "purpose": "Overview of Uppy's headless UI architecture, framework adapter generation, Tailwind CSS / shadcn registry integration, and React/Next.js/Vue/Svelte/Angular lifecycle rules.",
+      "parent": null
+    },
+    {
+      "title": "Headless Components and Hooks (@uppy/components)",
+      "purpose": "Document packages/@uppy/components: createUppyEventAdapter, UppyContext types, Preact headless components (Dropzone, FilesList, FilesGrid, UploadButton, Thumbnail, ProviderIcon) with uppy: Tailwind prefix, shared hook/controller factories (dropzone, file-input, webcam, screencapture, image-editor, remote-source, googlePicker, s3-manager), and the yarn migrate:components codegen workflow.",
+      "parent": "Headless Components and Framework Integrations"
+    },
+    {
+      "title": "React, Vue, Svelte, and Angular Integrations",
+      "purpose": "Document packages/@uppy/react (React 18 and 19, UppyContextProvider, useUppyState, useUppyEvent, useUppyContext, useS3Manager, StrictMode cleanup), packages/@uppy/vue, and packages/@uppy/svelte (including UppyContextProvider, subpath wrapper imports /dashboard, /dashboard-modal, /status-bar, and ./css/style.css / ./css/image-editor.css exports), plus packages/@uppy/angular (root DashboardComponent, DashboardModalComponent, and StatusBarComponent exports with no package CSS exports).",
+      "parent": "Headless Components and Framework Integrations"
+    },
+    {
+      "title": "Companion Server (@uppy/companion)",
+      "purpose": "Document packages/@uppy/companion (v7): standalone server and Express middleware architecture, configuration options, routing, and how Companion bridges Uppy clients with remote providers and upload targets.",
+      "parent": null
+    },
+    {
+      "title": "Companion Providers, OAuth, and Security",
+      "purpose": "Document Companion's built-in providers and customProviders extension API, OAuth flow via Grant and WebSocket token delivery, storage provider grant authorization (providerOptions.s3 / providerOptions['transloadit-storage'] with grantSecret and grantPublicKey), token encryption, SSRF protections, CORS, server.validHosts, and allowLocalUrls.",
+      "parent": "Companion Server (@uppy/companion)"
+    },
+    {
+      "title": "Companion Uploader, S3, and Redis Scaling",
+      "purpose": "Document Companion's server-side Uploader (Tus, multipart, S3), Companion S3 signing endpoints (including 404 NoSuchUpload handling), Redis session (standalone server) and upload state persistence (redisUrl, redisOptions, Uploader.saveState()), WebSocket progress/reconnect propagation, and multi-instance scaling.",
+      "parent": "Companion Server (@uppy/companion)"
+    },
+    {
+      "title": "Documentation Website, Registry, and Development",
+      "purpose": "Document website/ (Docusaurus uppy.io site, agent-readiness plugin generating llms.txt, .md twins, and openapi.json, committed website/worker/ Cloudflare Worker for Accept: text/markdown negotiation, website/registry/ shadcn components), examples/, skills/uppy/, internal private/ dev and testing workspaces (dev, msw-setup, s3-mock-companion, tsconfig), and release/CI workflows (Changesets, CDN publishing, scripts/check-companion-compat.ts, minCompanionVersion).",
+      "parent": null
+    }
+  ]
+}
