@@ -71,7 +71,7 @@ const AuthForm = ({
 }
 
 export type WebdavOptions = CompanionPluginOptions & {
-  locale?: LocaleStrings<typeof locale>
+  locale?: LocaleStrings<typeof locale> | undefined
 }
 
 export default class Webdav<M extends Meta, B extends Body>
@@ -100,8 +100,8 @@ export default class Webdav<M extends Meta, B extends Body>
     this.storage = this.opts.storage || defaultStorage
 
     this.defaultLocale = locale
+    this.titleLocaleKey = 'pluginNameWebdav'
     this.i18nInit()
-    this.title = this.i18n('pluginNameWebdav')
     this.icon = () => (
       <svg
         className="uppy-DashboardTab-iconWebdav"

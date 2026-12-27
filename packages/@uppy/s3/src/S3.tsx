@@ -292,7 +292,7 @@ export type S3Options<M extends Meta = Meta, B extends Body = Body> = Omit<
   'locale'
 > & {
   // Replaces the base option's, which accepts any key.
-  locale?: LocaleStrings<typeof locale>
+  locale?: LocaleStrings<typeof locale> | undefined
   /**
    * Manager mode: offer the built-in file changes (rename/move, delete, new
    * folder, bulk move/delete) when the session may write. Picker mode never
@@ -406,8 +406,8 @@ export default class S3<M extends Meta, B extends Body>
     this.storage = this.opts.storage || defaultStorage
 
     this.defaultLocale = locale
+    this.titleLocaleKey = 'pluginNameS3'
     this.i18nInit()
-    this.title = this.i18n('pluginNameS3')
     this.icon = () => <StorageIcon className="uppy-DashboardTab-iconS3" />
 
     this.provider = new S3SimpleAuthProvider(uppy, {
@@ -1017,7 +1017,9 @@ export default class S3<M extends Meta, B extends Body>
   }
 
   /** Applies changed options to the view and its actions right away. */
-  override setOptions(newOpts: Partial<S3Options<M, B>>): void {
+  override setOptions(
+    newOpts: Partial<Pick<this['opts'], keyof S3Options<M, B>>>,
+  ): void {
     const previousMode = this.opts.mode ?? 'picker'
     super.setOptions(newOpts)
     // Not installed yet: `install` reads the options.

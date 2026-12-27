@@ -88,7 +88,9 @@ function PickerPanelContent<M extends Meta, B extends Body>({
           role="heading"
           aria-level={1}
         >
-          {i18n('importFrom', { name: activePickerPanel.name })}
+          {i18n('importFrom', {
+            name: activePlugin?.title || activePickerPanel.name,
+          })}
         </div>
         <button
           className="uppy-DashboardContent-back"

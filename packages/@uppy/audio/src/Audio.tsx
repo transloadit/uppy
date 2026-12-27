@@ -28,7 +28,7 @@ declare module '@uppy/core' {
 
 export interface AudioOptions extends UIPluginOptions {
   showAudioSourceDropdown?: boolean
-  locale?: LocaleStrings<typeof locale>
+  locale?: LocaleStrings<typeof locale> | undefined
 }
 interface AudioState {
   audioReady: boolean
@@ -99,8 +99,8 @@ export default class Audio<M extends Meta, B extends Body> extends UIPlugin<
 
     this.opts = { ...opts }
 
+    this.titleLocaleKey = 'pluginNameAudio'
     this.i18nInit()
-    this.title = this.i18n('pluginNameAudio')
 
     this.setPluginState({
       hasAudio: false,

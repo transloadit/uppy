@@ -30,7 +30,7 @@ declare module '@uppy/core' {
 }
 
 export type DropboxOptions = CompanionPluginOptions & {
-  locale?: LocaleStrings<typeof locale>
+  locale?: LocaleStrings<typeof locale> | undefined
 }
 
 export default class Dropbox<M extends Meta, B extends Body>
@@ -90,8 +90,8 @@ export default class Dropbox<M extends Meta, B extends Body>
 
     this.defaultLocale = locale
 
+    this.titleLocaleKey = 'pluginNameDropbox'
     this.i18nInit()
-    this.title = this.i18n('pluginNameDropbox')
 
     this.render = this.render.bind(this)
   }

@@ -25,7 +25,7 @@ import locale from './locale.js'
 
 export type UnsplashOptions = {
   utmSource?: string
-  locale?: LocaleStrings<typeof locale>
+  locale?: LocaleStrings<typeof locale> | undefined
 } & CompanionPluginOptions
 
 export default class Unsplash<M extends Meta, B extends Body>
@@ -54,8 +54,8 @@ export default class Unsplash<M extends Meta, B extends Body>
     this.id = this.opts.id || 'Unsplash'
 
     this.defaultLocale = locale
+    this.titleLocaleKey = 'pluginNameUnsplash'
     this.i18nInit()
-    this.title = this.i18n('pluginNameUnsplash')
 
     this.icon = () => (
       <svg

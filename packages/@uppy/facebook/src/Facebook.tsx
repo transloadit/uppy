@@ -30,7 +30,7 @@ declare module '@uppy/core' {
 }
 
 export type FacebookOptions = CompanionPluginOptions & {
-  locale?: LocaleStrings<typeof locale>
+  locale?: LocaleStrings<typeof locale> | undefined
 }
 
 export default class Facebook<M extends Meta, B extends Body>
@@ -94,8 +94,8 @@ export default class Facebook<M extends Meta, B extends Body>
 
     this.defaultLocale = locale
 
+    this.titleLocaleKey = 'pluginNameFacebook'
     this.i18nInit()
-    this.title = this.i18n('pluginNameFacebook')
 
     this.render = this.render.bind(this)
   }

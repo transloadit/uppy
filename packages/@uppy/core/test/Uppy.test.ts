@@ -2527,16 +2527,19 @@ describe('src/Core', () => {
       expect(core.i18n('logOut')).toBe('Exit')
     })
 
-    it('refreshes inherited plugin strings when the global strings are reset', () => {
-      using core = new Core().use(AcquirerPlugin1)
-      const plugin = core.getPlugin('TestSelector1')!
+    it.each([undefined, { strings: {} }])(
+      'refreshes inherited plugin strings when the global locale is reset to %j',
+      (locale) => {
+        using core = new Core().use(AcquirerPlugin1)
+        const plugin = core.getPlugin('TestSelector1')!
 
-      core.setOptions({ locale: { strings: { cancel: 'Stop' } } })
-      expect(plugin.i18n('cancel')).toBe('Stop')
+        core.setOptions({ locale: { strings: { cancel: 'Stop' } } })
+        expect(plugin.i18n('cancel')).toBe('Stop')
 
-      core.setOptions({ locale: { strings: {} } })
-      expect(plugin.i18n('cancel')).toBe('Cancel')
-    })
+        core.setOptions({ locale })
+        expect(plugin.i18n('cancel')).toBe('Cancel')
+      },
+    )
 
     it('should change meta on the fly', () => {
       using core = new Core<{ foo: string; beep: string }, any>({

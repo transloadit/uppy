@@ -13,6 +13,50 @@ function render(html: string) {
   return root
 }
 
+test('refreshes the standalone title when global and plugin locales change', () => {
+  using uppy = new Uppy().use(Url, { companionUrl: 'https://example.test' })
+  const url = uppy.getPlugin('Url')!
+  expect(url.title).toBe('Link')
+
+  uppy.setOptions({ locale: { strings: { pluginNameUrl: 'Web link' } } })
+  expect(url.i18n('pluginNameUrl')).toBe('Web link')
+  expect(url.title).toBe('Web link')
+  url.setOptions({ locale: { strings: { pluginNameUrl: 'Address' } } })
+  expect(url.title).toBe('Address')
+  uppy.setOptions({ locale: { strings: { pluginNameUrl: 'URL' } } })
+  expect(url.title).toBe('Address')
+  url.setOptions({ locale: undefined })
+  expect(url.title).toBe('URL')
+  uppy.setOptions({ locale: undefined })
+  expect(url.title).toBe('Link')
+
+  url.setOptions({ locale: { strings: { pluginNameUrl: 'Website' } } })
+  url.setOptions({ locale: { strings: {} } })
+  expect(url.title).toBe('Link')
+})
+
+test('publishes the refreshed title together with the translator', () => {
+  using uppy = new Uppy().use(Url, { companionUrl: 'https://example.test' })
+  const url = uppy.getPlugin('Url')!
+  const titles: string[] = []
+  uppy.on('state-update', () => {
+    if (url.i18n('pluginNameUrl') === 'Address') titles.push(url.title)
+  })
+  url.setOptions({ locale: { strings: { pluginNameUrl: 'Address' } } })
+  expect(titles).toContain('Address')
+  expect(titles).not.toContain('Link')
+})
+
+test('keeps a manually assigned title across locale changes', () => {
+  using uppy = new Uppy().use(Url, { companionUrl: 'https://example.test' })
+  const url = uppy.getPlugin('Url')!
+  url.title = 'My label'
+  uppy.setOptions({ locale: { strings: { pluginNameUrl: 'My label' } } })
+  url.setOptions({ locale: { strings: { pluginNameUrl: 'Address' } } })
+  expect(url.title).toBe('My label')
+  expect(url.i18n('pluginNameUrl')).toBe('Address')
+})
+
 test('should return correct file name with URL plugin from remote image with Content-Disposition', async () => {
   render('<div id="uppy"></div>')
   using uppy = new Uppy().use(Url, {

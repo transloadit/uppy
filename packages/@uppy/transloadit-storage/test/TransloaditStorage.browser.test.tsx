@@ -11,6 +11,7 @@ import type { TransloaditStorageOptions } from '../lib/TransloaditStorage.js'
 import { network } from 'virtual:msw'
 import Uppy, { BasePlugin } from '@uppy/core'
 import Dashboard from '@uppy/dashboard'
+import S3 from '@uppy/s3'
 import {
   createMockS3Companion,
   mockGrant,
@@ -104,6 +105,33 @@ afterEach(() => {
 })
 
 describe('Transloadit Storage in the browser', () => {
+  it('keeps the Storage and S3 titles independent on locale changes', () => {
+    const options = { companionUrl: COMPANION, autoConnect: false }
+    using app = new Uppy().use(S3, options).use(TransloaditStorage, options)
+    const s3 = app.getPlugin('S3')!
+    const storage = app.getPlugin('TransloaditStorage')!
+    app.setOptions({
+      locale: {
+        strings: {
+          pluginNameS3: 'Bucket',
+          pluginNameTransloaditStorage: 'Files',
+        },
+      },
+    })
+    expect(s3.title).toBe('Bucket')
+    expect(storage.title).toBe('Files')
+    storage.setOptions({
+      locale: { strings: { pluginNameTransloaditStorage: 'My files' } },
+    })
+    expect(storage.title).toBe('My files')
+    storage.setOptions({ locale: undefined })
+    expect(storage.title).toBe('Files')
+    app.setOptions({ locale: { strings: { pluginNameS3: 'Other' } } })
+    expect(storage.title).toBe('Transloadit Storage')
+    app.setOptions({ locale: undefined })
+    expect(s3.title).toBe('S3')
+  })
+
   it('offers the custom upload action in picker mode, and hands it the open folder', async () => {
     const onUploadRequest = vi.fn()
     setup({ onUploadRequest })

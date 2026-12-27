@@ -30,10 +30,12 @@ export type TransloaditStorageOptions<
   B extends Body = Body,
 > = Omit<S3Options<M, B>, 'locale'> & {
   /** This plugin's strings and the S3 plugin's it shows too. */
-  locale?: {
-    strings: LocaleStrings<typeof locale>['strings'] &
-      NonNullable<S3Options['locale']>['strings']
-  }
+  locale?:
+    | {
+        strings: LocaleStrings<typeof locale>['strings'] &
+          NonNullable<S3Options['locale']>['strings']
+      }
+    | undefined
   /**
    * Returns a Smart CDN URL for a stored file (its key). Sign it on your
    * server — no credentials live in the browser. The "Copy Smart CDN URL"
@@ -138,8 +140,8 @@ export default class TransloaditStorage<
     this.defaultLocale = {
       strings: { ...this.defaultLocale?.strings, ...locale.strings },
     }
+    this.titleLocaleKey = 'pluginNameTransloaditStorage'
     this.i18nInit()
-    this.title = this.i18n('pluginNameTransloaditStorage')
     this.icon = () => <StorageIcon color="#0d8ceb" />
   }
 

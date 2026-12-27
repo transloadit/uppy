@@ -53,6 +53,19 @@ class UIPlugin<
 
   title!: string
 
+  protected titleLocaleKey?: string
+
+  #translatedTitle?: string
+
+  protected override initTranslator(): void {
+    super.initTranslator()
+    // Keep an application-assigned title when refreshing translations.
+    if (this.titleLocaleKey && this.title === this.#translatedTitle) {
+      this.title = this.i18n(this.titleLocaleKey)
+      this.#translatedTitle = this.title
+    }
+  }
+
   getTargetPlugin<Me extends Meta, Bo extends Body>(
     target: PluginTarget<Me, Bo>,
   ): UIPlugin<any, Me, Bo> | undefined {

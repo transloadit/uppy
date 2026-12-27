@@ -91,7 +91,7 @@ export interface WebcamOptions<M extends Meta, B extends Body>
   preferredImageMimeType?: string | null
   preferredVideoMimeType?: string | null
   mobileNativeCamera?: boolean
-  locale?: LocaleStrings<typeof locale>
+  locale?: LocaleStrings<typeof locale> | undefined
 }
 
 export interface WebcamState {
@@ -182,8 +182,8 @@ export default class Webcam<M extends Meta, B extends Body> extends UIPlugin<
 
     this.defaultLocale = locale
 
+    this.titleLocaleKey = 'pluginNameCamera'
     this.i18nInit()
-    this.title = this.i18n('pluginNameCamera')
 
     this.#enableMirror = this.opts.mirror
 

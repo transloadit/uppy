@@ -80,7 +80,7 @@ type MetaResponse = {
 }
 
 export type UrlOptions = CompanionPluginOptions & {
-  locale?: LocaleStrings<typeof locale>
+  locale?: LocaleStrings<typeof locale> | undefined
 }
 
 export default class Url<M extends Meta, B extends Body> extends UIPlugin<
@@ -109,8 +109,8 @@ export default class Url<M extends Meta, B extends Body> extends UIPlugin<
     // Set default options and locale
     this.defaultLocale = locale
 
+    this.titleLocaleKey = 'pluginNameUrl'
     this.i18nInit()
-    this.title = this.i18n('pluginNameUrl')
 
     this.hostname = this.opts.companionUrl
 

@@ -26,7 +26,7 @@ declare module '@uppy/core' {
 
 export type GooglePhotosPickerOptions = CompanionPluginOptions & {
   clientId: string
-  locale?: LocaleStrings<typeof locale>
+  locale?: LocaleStrings<typeof locale> | undefined
 }
 
 export default class GooglePhotosPicker<M extends Meta, B extends Body>
@@ -53,8 +53,8 @@ export default class GooglePhotosPicker<M extends Meta, B extends Body>
     this.storage = this.opts.storage || defaultStorage
 
     this.defaultLocale = locale
+    this.titleLocaleKey = 'pluginNameGooglePhotosPicker'
     this.i18nInit()
-    this.title = this.i18n('pluginNameGooglePhotosPicker')
 
     this.setPluginState({
       loading: false,

@@ -24,7 +24,7 @@ import packageJson from '../package.json' with { type: 'json' }
 import locale from './locale.js'
 
 export type OneDriveOptions = CompanionPluginOptions & {
-  locale?: LocaleStrings<typeof locale>
+  locale?: LocaleStrings<typeof locale> | undefined
 }
 
 export default class OneDrive<M extends Meta, B extends Body>
@@ -96,8 +96,8 @@ export default class OneDrive<M extends Meta, B extends Body>
 
     this.defaultLocale = locale
 
+    this.titleLocaleKey = 'pluginNameOneDrive'
     this.i18nInit()
-    this.title = this.i18n('pluginNameOneDrive')
 
     this.render = this.render.bind(this)
   }

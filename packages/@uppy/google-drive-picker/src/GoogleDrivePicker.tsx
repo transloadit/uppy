@@ -28,7 +28,7 @@ export type GoogleDrivePickerOptions = CompanionPluginOptions & {
   clientId: string
   apiKey: string
   appId: string
-  locale?: LocaleStrings<typeof locale>
+  locale?: LocaleStrings<typeof locale> | undefined
 }
 
 export default class GoogleDrivePicker<M extends Meta, B extends Body>
@@ -55,8 +55,8 @@ export default class GoogleDrivePicker<M extends Meta, B extends Body>
     this.storage = this.opts.storage || defaultStorage
 
     this.defaultLocale = locale
+    this.titleLocaleKey = 'pluginNameGoogleDrivePicker'
     this.i18nInit()
-    this.title = this.i18n('pluginNameGoogleDrivePicker')
 
     this.setPluginState({
       loading: false,

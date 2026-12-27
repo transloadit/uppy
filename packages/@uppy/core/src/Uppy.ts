@@ -710,6 +710,9 @@ export class Uppy<
         // Refresh translations and cached labels without replacing plugin options.
         plugin.setOptions({})
       })
+    } else if ('locale' in newOpts) {
+      // Clearing the locale should not reinstall presets and lose their selections.
+      this.iteratePlugins((plugin) => plugin.i18nInit())
     }
 
     // Note: this is not the preact `setState`, it's an internal function that has the same name.
