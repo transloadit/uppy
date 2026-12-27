@@ -534,12 +534,13 @@ export default class TransloaditStorage<
           originalLocale = { ...current, strings }
         }
       }
+      const storingKey = 'storing' as const
       const globalStrings = this.uppy.opts.locale?.strings
       const encoding =
-        this.opts.locale?.strings?.storing ??
-        globalStrings?.storing ??
+        this.opts.locale?.strings?.[storingKey] ??
+        globalStrings?.[storingKey] ??
         globalStrings?.encoding ??
-        locale.strings.storing
+        locale.strings[storingKey]
       if (current?.strings?.encoding === encoding) {
         this.#refreshProgress(lastEncoding, encoding)
         lastEncoding = encoding
