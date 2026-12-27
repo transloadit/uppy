@@ -2447,6 +2447,102 @@ describe('src/Core', () => {
         expect(core.getState().error).toBe('network')
       })
 
+      it('preserves a global error set directly via setState after a file failure', async () => {
+        using core = new Core()
+        const { add } = setup(core)
+        add('a.txt', 0)
+        const b = add('b.txt', 1)
+        await core.upload()
+        core.setState({ error: 'Processing failed' })
+
+        core.removeFile(b)
+
+        expect(core.getState().error).toBe('Processing failed')
+      })
+
+      it('clears a bundled NetworkError failure when the uploader rethrows the original error', async () => {
+        using core = new Core()
+        const a = core.addFile(new File(['a'], 'a.txt'))
+        core.emit('upload-start', [core.getFile(a)])
+        core.emit('upload-success', core.getFile(a), { status: 200 })
+
+        const b = core.addFile(new File(['b'], 'b.txt'))
+        core.addUploader((fileIDs) => {
+          const original = new Error('Socket closed')
+          for (const id of fileIDs) {
+            core.emit(
+              'upload-error',
+              core.getFile(id),
+              new NetworkError(original),
+            )
+          }
+          return Promise.reject(original)
+        })
+
+        await expect(core.upload()).rejects.toThrow('Socket closed')
+        expect(core.getState().error).toBe('Socket closed')
+
+        core.removeFile(b)
+
+        expect(core.getState().error).toBeNull()
+      })
+
+      it('does not restore a removed file failure when a plugin re-emits the same error', () => {
+        using core = new Core()
+        core.addFile(new File(['a'], 'a.txt'))
+        const b = core.addFile(new File(['b'], 'b.txt'))
+        core.emit('upload-start', core.getFiles())
+        for (const file of core.getFiles()) {
+          core.emit('upload-success', file, { status: 200 })
+        }
+        core.on('upload-error', (file) => {
+          if (file) core.removeFile(file.id)
+        })
+        const error = new Error('Assembly failed')
+        core.emit('upload-error', core.getFile(b), error)
+        core.emit('error', error)
+
+        expect(core.getState().error).toBeNull()
+      })
+
+      it('clears the file error when removing a failed file after resumeAll()', () => {
+        using core = new Core()
+        const a = core.addFile(new File(['a'], 'a.txt'))
+        const b = core.addFile(new File(['b'], 'b.txt'))
+        core.emit('upload-start', core.getFiles())
+        core.emit('upload-success', core.getFile(a), { status: 200 })
+        core.emit('upload-error', core.getFile(b), new Error('network'))
+        core.resumeAll()
+
+        expect(core.getFile(b).error).toBeNull()
+        core.removeFile(b)
+
+        expect(core.getState().error).toBeNull()
+      })
+
+      it('does not leave a stale global error when a listener removes a file as its retry fails', async () => {
+        using core = new Core()
+        const a = core.addFile(new File(['a'], 'a.txt'))
+        const b = core.addFile(new File(['b'], 'b.txt'))
+        core.emit('upload-start', core.getFiles())
+        core.emit('upload-success', core.getFile(a), { status: 200 })
+        core.emit('upload-error', core.getFile(b), new Error('initial'))
+
+        core.addUploader(() => Promise.reject(new Error('retry step failed')))
+        const onError = vi.fn()
+        core.on('error', onError)
+        core.on('state-update', (prev, next) => {
+          const ended =
+            Object.keys(prev.currentUploads).length > 0 &&
+            Object.keys(next.currentUploads).length === 0
+          if (ended && next.files[b]) core.removeFile(b)
+        })
+
+        await expect(core.retryUpload(b)).rejects.toThrow('retry step failed')
+        expect(onError).toHaveBeenCalledTimes(1)
+        expect(core.getState().error).toBeNull()
+      })
+
       it('clears the file error even if the locale has changed', async () => {
         using core = new Core()
         const { add } = setup(core)
