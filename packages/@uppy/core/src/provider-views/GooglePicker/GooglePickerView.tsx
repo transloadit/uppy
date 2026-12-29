@@ -133,7 +133,7 @@ export default function GooglePickerView({
     googlePicker.show()
   }, [googlePicker.show, googlePicker.accessToken])
 
-  if (googlePicker.loading) {
+  if (googlePicker.loading && googlePicker.accessToken == null) {
     return <div>{i18n('pleaseWait')}...</div>
   }
 
@@ -158,20 +158,37 @@ export default function GooglePickerView({
       <button
         type="button"
         className="uppy-u-reset uppy-c-btn uppy-c-btn-primary"
-        style={{ display: 'block', marginBottom: '1em' }}
+        style={{ marginBottom: '1em' }}
         disabled={googlePicker.loading}
         onClick={googlePicker.show}
       >
         {pickerType === 'drive' ? i18n('pickFiles') : i18n('pickPhotos')}
       </button>
-      <button
-        type="button"
-        className="uppy-u-reset uppy-c-btn"
-        disabled={googlePicker.loading}
-        onClick={googlePicker.logout}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          gap: '0.5em',
+        }}
       >
-        {i18n('logOut')}
-      </button>
+        <button
+          type="button"
+          className="uppy-u-reset uppy-c-btn"
+          disabled={googlePicker.loading}
+          onClick={googlePicker.switchAccount}
+        >
+          {i18n('switchAccount')}
+        </button>
+        <button
+          type="button"
+          className="uppy-u-reset uppy-c-btn"
+          disabled={googlePicker.loading}
+          onClick={googlePicker.logout}
+        >
+          {i18n('logOut')}
+        </button>
+      </div>
     </div>
   )
 }

@@ -17,6 +17,7 @@ type GooglePickerSnapshot = {
 
 type GooglePickerController = {
   show: () => Promise<void>
+  switchAccount: () => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -32,13 +33,14 @@ export function useGooglePicker({
 
   const { subscribe, getSnapshot } = store
 
-  const { reset, init, show, logout } = createGooglePickerController({
-    uppy: ctx.uppy,
-    pickerType,
-    store,
-    storage,
-    ...opts,
-  })
+  const { reset, init, show, switchAccount, logout } =
+    createGooglePickerController({
+      uppy: ctx.uppy,
+      pickerType,
+      store,
+      storage,
+      ...opts,
+    })
 
   const state = useExternalStore<GooglePickerSnapshot>(getSnapshot, subscribe)
 
@@ -54,6 +56,7 @@ export function useGooglePicker({
   return computed(() => ({
     ...state.value,
     show,
+    switchAccount,
     logout,
   })) as ShallowRef<GooglePickerSnapshot & GooglePickerController>
 }

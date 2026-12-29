@@ -245,9 +245,12 @@ const drive = useGooglePicker({ pickerType: 'drive' })
   <button type="button" :disabled="drive.loading" @click="drive.show()">
     Import from Google Drive
   </button>
-  <button v-if="drive.accessToken" type="button" @click="drive.logout()">
-    Sign out of Google
-  </button>
+  <template v-if="drive.accessToken">
+    <button type="button" :disabled="drive.loading" @click="drive.switchAccount()">
+      Switch account
+    </button>
+    <button type="button" @click="drive.logout()">Sign out of Google</button>
+  </template>
 </template>
 ```
 

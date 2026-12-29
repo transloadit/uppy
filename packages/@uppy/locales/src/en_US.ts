@@ -301,6 +301,7 @@ en_US.strings = {
   streamActive: 'Stream active',
   streamPassive: 'Stream passive',
   submitRecordedFile: 'Submit recorded file',
+  switchAccount: 'Switch account',
   takePicture: 'Take a picture',
   takePictureBtn: 'Take Picture',
   takeScreenshot: 'Take Screenshot',

@@ -1,10 +1,13 @@
 import type { GooglePickerState } from '../lib/companion-client/googlePicker.js'
 import type { AsyncStore } from '../lib/index.js'
 
+import { h, render } from 'preact'
 import { expect, it, onTestFinished, vi } from 'vitest'
+import { page } from 'vitest/browser'
 
 import * as googlePicker from '../lib/companion-client/googlePicker.js'
 import Core from '../lib/index.js'
+import GooglePickerView from '../lib/provider-views/GooglePicker/GooglePickerView.js'
 
 function setup(
   uppy: Core,
@@ -13,6 +16,7 @@ function setup(
   picker = googlePicker,
 ) {
   let state: GooglePickerState = { accessToken: undefined, loading: false }
+  const storage = { getItem, setItem: vi.fn(), removeItem: vi.fn() }
   const controller = picker.createGooglePickerController({
     uppy,
     pickerType,
@@ -28,10 +32,10 @@ function setup(
         state = { ...state, ...patch }
       },
     }),
-    storage: { getItem, setItem: async () => {}, removeItem: async () => {} },
+    storage,
   })
   onTestFinished(() => controller.reset())
-  return { controller, getState: () => state }
+  return { controller, storage, getState: () => state }
 }
 
 it('shares an in-flight show() across overlapping calls and resets', async () => {
@@ -121,36 +125,359 @@ it('a show reset while scripts load leaves the next flow alone', async () => {
   expect(getState()).toEqual({ accessToken: 'token', loading: true })
 })
 
-it.each([
-  ['drive', 'drive.file'],
-  ['photos', 'photospicker.mediaitems.readonly'],
-] as const)('requests only the %s picker scope', async (pickerType, scope) => {
-  using uppy = new Core()
-  using _scripts = vi
-    .spyOn(document.head, 'appendChild')
-    .mockImplementation((node) => {
-      node.dispatchEvent(new Event('load'))
-      return node
-    })
+function mockGoogle() {
+  vi.spyOn(document.head, 'appendChild').mockImplementation((node) => {
+    node.dispatchEvent(new Event('load'))
+    return node
+  })
   onTestFinished(() => {
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
   vi.stubGlobal('gapi', {
     load: (_name: string, ready: () => void) => ready(),
     client: { load: async () => {} },
   })
-  const initTokenClient = vi.fn(({ callback }) => ({
-    requestAccessToken: () => callback({ error: 'access_denied' }),
-  }))
-  vi.stubGlobal('google', { accounts: { oauth2: { initTokenClient } } })
+  const requestAccessToken = vi.fn()
+  const initTokenClient = vi.fn(
+    (_options: {
+      callback: (response: { access_token: string } | { error: string }) => void
+      error_callback: (error: { type: string }) => void
+    }) => ({ requestAccessToken }),
+  )
+  const revoke = vi.fn((_token: string, done: () => void) => done())
+  vi.stubGlobal('google', { accounts: { oauth2: { initTokenClient, revoke } } })
 
+  const open = vi.spyOn(window, 'open').mockReturnValue(null)
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation((_url, init) => {
+      const id = new Headers(init?.headers).get('authorization')?.split(' ')[1]
+      return Promise.resolve(
+        Response.json({
+          id,
+          pickerUri: `https://picker.example.com/${id}`,
+          pollingConfig: { pollInterval: '60s', timeoutIn: '120s' },
+        }),
+      )
+    })
+
+  async function chooser(index = 0) {
+    await vi.waitFor(() =>
+      expect(requestAccessToken).toHaveBeenCalledTimes(index + 1),
+    )
+    return initTokenClient.mock.calls[index][0]
+  }
+  return { initTokenClient, requestAccessToken, revoke, chooser, open, fetch }
+}
+
+it.each([
+  ['drive', 'drive.file'],
+  ['photos', 'photospicker.mediaitems.readonly'],
+] as const)('requests only the %s picker scope', async (pickerType, scope) => {
+  using uppy = new Core()
+  const { initTokenClient, requestAccessToken, chooser } = mockGoogle()
   const { controller } = setup(uppy, async () => null, pickerType)
-  await controller.show()
+  const showing = controller.show()
+  const account = await chooser()
+  account.callback({ error: 'access_denied' })
+  await showing
 
+  expect(requestAccessToken).toHaveBeenCalledWith({ prompt: '' })
   expect(initTokenClient).toHaveBeenCalledWith(
     expect.objectContaining({
       scope: `https://www.googleapis.com/auth/${scope}`,
       include_granted_scopes: false,
     }),
   )
+})
+
+it('switches accounts without revoking access and starts a fresh Photos session', async () => {
+  using uppy = new Core()
+  const { chooser, initTokenClient, requestAccessToken, revoke, open, fetch } =
+    mockGoogle()
+  const { controller, getState, storage } = setup(uppy, () => 'old', 'photos')
+  const showing = controller.show()
+  expect(controller.switchAccount()).toBe(showing)
+  await showing
+  expect(open).toHaveBeenCalledWith('https://picker.example.com/old')
+
+  const switching = controller.switchAccount()
+  expect(controller.switchAccount()).toBe(switching)
+  expect(controller.show()).toBe(switching)
+  const account = await chooser()
+  expect(initTokenClient).toHaveBeenCalledWith(
+    expect.objectContaining({
+      include_granted_scopes: false,
+      scope: 'https://www.googleapis.com/auth/photospicker.mediaitems.readonly',
+    }),
+  )
+  expect(requestAccessToken).toHaveBeenCalledWith({ prompt: 'select_account' })
+  expect(getState()).toEqual({ accessToken: 'old', loading: true })
+  account.callback({ access_token: 'new' })
+  await switching
+
+  expect(revoke).not.toHaveBeenCalled()
+  expect(getState()).toEqual({ accessToken: 'new', loading: false })
+  expect(storage.setItem).toHaveBeenLastCalledWith(
+    'uppy:google-photos-picker:accessToken',
+    'new',
+  )
+  expect(open).toHaveBeenLastCalledWith('https://picker.example.com/new')
+  await controller.show()
+  expect(open).toHaveBeenLastCalledWith('https://picker.example.com/new')
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+it.each(['popup_closed', 'popup_failed_to_open', 'access_denied'])(
+  'keeps the previous token and Photos session on %s',
+  async (error) => {
+    using uppy = new Core()
+    const { chooser, open, fetch } = mockGoogle()
+    const { controller, getState, storage } = setup(uppy, () => 'old', 'photos')
+    await controller.show()
+    const switching = controller.switchAccount()
+    const account = await chooser()
+    if (error === 'access_denied') account.callback({ error })
+    else account.error_callback({ type: error })
+    await switching
+
+    expect(getState()).toEqual({ accessToken: 'old', loading: false })
+    expect(storage.removeItem).not.toHaveBeenCalled()
+    expect(open).toHaveBeenCalledTimes(1)
+    await controller.show()
+    expect(open).toHaveBeenLastCalledWith('https://picker.example.com/old')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  },
+)
+
+it('ignores a late poll from the previous Photos account', async () => {
+  using uppy = new Core()
+  const { chooser, fetch, open } = mockGoogle()
+  vi.useFakeTimers()
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const { controller } = setup(uppy, () => 'old', 'photos')
+  await controller.show()
+  const oldPoll = Promise.withResolvers<Response>()
+  fetch.mockReturnValueOnce(oldPoll.promise)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(fetch).toHaveBeenLastCalledWith(
+    'https://photospicker.googleapis.com/v1/sessions/old',
+    expect.anything(),
+  )
+
+  const switching = controller.switchAccount()
+  const account = await chooser()
+  account.callback({ access_token: 'new' })
+  await switching
+  oldPoll.resolve(Response.json({ mediaItemsSet: true }))
+  await vi.advanceTimersByTimeAsync(0)
+  await controller.show()
+  expect(open).toHaveBeenLastCalledWith('https://picker.example.com/new')
+  // Only the two session creations and the original poll.
+  expect(fetch).toHaveBeenCalledTimes(3)
+})
+
+it('only prompts for an account on an explicit switch, even with an expired Drive token', async () => {
+  using uppy = new Core()
+  const { chooser, fetch, requestAccessToken } = mockGoogle()
+  const { controller, getState } = setup(uppy, () => 'expired')
+  fetch.mockResolvedValue(new Response(null, { status: 401 }))
+  const switching = controller.switchAccount()
+  const account = await chooser()
+  expect(fetch).not.toHaveBeenCalled()
+  expect(requestAccessToken).toHaveBeenCalledWith({ prompt: 'select_account' })
+  account.error_callback({ type: 'popup_closed' })
+  await switching
+
+  const showing = controller.show()
+  const reauth = await chooser(1)
+  expect(requestAccessToken).toHaveBeenLastCalledWith({ prompt: '' })
+  reauth.callback({ error: 'access_denied' })
+  await showing
+  expect(getState()).toEqual({ accessToken: null, loading: false })
+})
+
+it.each([401, 503])(
+  'handles a Photos session failure (%i) after switching',
+  async (status) => {
+    using uppy = new Core()
+    const { chooser, fetch, open, requestAccessToken } = mockGoogle()
+    const { controller, getState } = setup(uppy, () => 'old', 'photos')
+    await controller.show()
+    fetch.mockResolvedValueOnce(
+      Response.json({ error: { status: 'UNAUTHENTICATED' } }, { status }),
+    )
+    const switching = controller.switchAccount()
+    const account = await chooser()
+    account.callback({ access_token: 'new' })
+    await switching
+
+    expect(getState()).toEqual({
+      accessToken: status === 401 ? null : 'new',
+      loading: false,
+    })
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(requestAccessToken).toHaveBeenCalledTimes(1)
+  },
+)
+
+it('ignores a late account choice after reset without releasing the new guard', async () => {
+  using uppy = new Core()
+  const { chooser, open } = mockGoogle()
+  const { controller, getState } = setup(uppy, () => 'old', 'photos')
+  const first = controller.switchAccount()
+  const previous = await chooser()
+  controller.reset()
+  const second = controller.switchAccount()
+  const current = await chooser(1)
+  previous.callback({ access_token: 'stale' })
+  await first
+  expect(open).not.toHaveBeenCalled()
+  expect(getState()).toEqual({ accessToken: 'old', loading: true })
+  expect(controller.show()).toBe(second)
+  current.callback({ access_token: 'new' })
+  await second
+  expect(open).toHaveBeenCalledWith('https://picker.example.com/new')
+})
+
+it('can log out a stored account before the Google scripts have loaded', async () => {
+  using uppy = new Core()
+  const coldPicker = await vi.importActual<typeof googlePicker>(
+    '../lib/companion-client/googlePicker.js?logout',
+  )
+  const revoke = vi.fn((_token: string, done: () => void) => done())
+  vi.stubGlobal('google', undefined)
+  using _scripts = vi
+    .spyOn(document.head, 'appendChild')
+    .mockImplementation((node) => {
+      vi.stubGlobal('google', { accounts: { oauth2: { revoke } } })
+      node.dispatchEvent(new Event('load'))
+      return node
+    })
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  const { controller, getState } = setup(
+    uppy,
+    () => 'old',
+    'photos',
+    coldPicker,
+  )
+  await controller.init()
+  await controller.logout()
+  expect(revoke).toHaveBeenCalledWith('old', expect.any(Function))
+  expect(getState()).toEqual({ accessToken: null, loading: false })
+})
+
+it('does not restore a signed-out account when an asynchronous token write finishes late', async () => {
+  using uppy = new Core()
+  const { chooser } = mockGoogle()
+  let saved: string | null = 'old'
+  const { controller, storage } = setup(uppy, () => saved, 'photos')
+  const write = Promise.withResolvers<void>()
+  storage.setItem.mockImplementation(async (_key, value) => {
+    await write.promise
+    saved = value
+  })
+  storage.removeItem.mockImplementation(() => {
+    saved = null
+  })
+
+  const switching = controller.switchAccount()
+  const account = await chooser()
+  account.callback({ access_token: 'new' })
+  await vi.waitFor(() => expect(storage.setItem).toHaveBeenCalled())
+  const logout = controller.logout()
+  write.resolve()
+  await Promise.all([switching, logout])
+  expect(saved).toBeNull()
+})
+
+it('ignores an account chosen after logout', async () => {
+  using uppy = new Core()
+  const { chooser, fetch, revoke } = mockGoogle()
+  const { controller, getState, storage } = setup(uppy, () => 'old')
+  const switching = controller.switchAccount()
+  const account = await chooser()
+  await controller.logout()
+  account.callback({ access_token: 'late' })
+  await switching
+
+  expect(getState()).toEqual({ accessToken: null, loading: false })
+  expect(revoke).toHaveBeenCalledWith('old', expect.any(Function))
+  expect(storage.setItem).not.toHaveBeenCalled()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it.each(['show', 'switchAccount'] as const)(
+  'logout stops an in-flight %s',
+  async (method) => {
+    using uppy = new Core()
+    const { chooser, open, fetch, revoke } = mockGoogle()
+    const { controller, getState, storage } = setup(uppy, () => 'old', 'photos')
+    const response = Promise.withResolvers<Response>()
+    fetch.mockReturnValueOnce(response.promise)
+    const showing = controller[method]()
+    if (method === 'switchAccount') {
+      const account = await chooser()
+      account.callback({ access_token: 'new' })
+    }
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    await controller.logout()
+    response.resolve(
+      Response.json({ pickerUri: 'https://picker.example.com/late' }),
+    )
+    await showing
+
+    expect(open).not.toHaveBeenCalled()
+    expect(getState()).toEqual({ accessToken: null, loading: false })
+    expect(storage.removeItem).toHaveBeenCalledTimes(1)
+    expect(revoke).toHaveBeenCalledWith(
+      method === 'show' ? 'old' : 'new',
+      expect.any(Function),
+    )
+  },
+)
+
+it('offers Switch account alongside Log out and disables it while choosing', async () => {
+  using uppy = new Core()
+  const { chooser, requestAccessToken } = mockGoogle()
+  const root = document.body.appendChild(document.createElement('div'))
+  onTestFinished(() => {
+    render(null, root)
+    root.remove()
+  })
+  let state: GooglePickerState = { accessToken: undefined, loading: false }
+  render(
+    h(GooglePickerView, {
+      uppy,
+      i18n: uppy.i18n,
+      pickerType: 'photos',
+      requestClientId: 'GooglePhotosPicker',
+      clientId: 'client-id',
+      companionUrl: 'https://companion.example.com',
+      storage: { getItem: () => 'old', setItem: vi.fn(), removeItem: vi.fn() },
+      getPluginState: () => state,
+      setPluginState: (patch) => {
+        state = { ...state, ...patch }
+        uppy.setState({ plugins: { GooglePhotosPicker: state } })
+      },
+    }),
+    root,
+  )
+
+  const button = page.getByRole('button', { name: 'Switch account' })
+  await expect
+    .element(page.getByRole('button', { name: 'Log out' }))
+    .toBeVisible()
+  await expect.element(button).toBeEnabled()
+  await button.click()
+  const account = await chooser()
+  expect(requestAccessToken).toHaveBeenCalledWith({ prompt: 'select_account' })
+  await expect.element(button).toBeDisabled()
+  account.error_callback({ type: 'popup_closed' })
+  await expect.element(button).toBeEnabled()
 })

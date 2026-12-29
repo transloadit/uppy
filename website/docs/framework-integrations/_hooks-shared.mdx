@@ -224,6 +224,7 @@ files are added to Uppy as remote files, which Companion downloads.
   loading: boolean
   accessToken: string | null | undefined
   show: () => Promise<void>
+  switchAccount: () => Promise<void>
   logout: () => Promise<void>
 }
 ```
@@ -231,6 +232,10 @@ files are added to Uppy as remote files, which Companion downloads.
 - `show()` asks the user to sign in to Google if needed, then opens the picker.
   Call it from a click handler, otherwise the browser may block the sign-in
   popup.
+- `switchAccount()` opens Google’s account chooser, then opens the picker for
+  the selected account. Call it from a click handler. Switching keeps the
+  previous account’s grant intact. Canceling the chooser keeps the current
+  account and any open Google Photos session.
 - `loading` is `true` while the picker opens and, for Google Drive, while picked
   folders are listed.
 - `accessToken` is set while the user is signed in to Google.

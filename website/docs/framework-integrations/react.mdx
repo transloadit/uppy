@@ -611,9 +611,18 @@ function GoogleDriveButton() {
         Import from Google Drive
       </button>
       {drive.accessToken && (
-        <button type="button" onClick={() => drive.logout()}>
-          Sign out of Google
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={() => drive.switchAccount()}
+            disabled={drive.loading}
+          >
+            Switch account
+          </button>
+          <button type="button" onClick={() => drive.logout()}>
+            Sign out of Google
+          </button>
+        </>
       )}
     </>
   )
