@@ -157,9 +157,64 @@ function mockGoogle() {
     }) => ({ requestAccessToken }),
   )
   const revoke = vi.fn((_token: string, done: () => void) => done())
-  vi.stubGlobal('google', { accounts: { oauth2: { initTokenClient, revoke } } })
+  const drivePickers: DrivePicker[] = []
+  const chain = vi.fn().mockReturnThis()
+  class DrivePicker {
+    token = ''
+    callback!: (event: {
+      action: string
+      docs: { id: string; name: string; mimeType?: string }[]
+    }) => void
+    enableFeature = chain
+    setDeveloperKey = chain
+    setAppId = chain
+    addView = chain
+    build = chain
+    dispose = vi.fn()
+    setOAuthToken(token: string) {
+      this.token = token
+      return this
+    }
+    setCallback(callback: DrivePicker['callback']) {
+      this.callback = callback
+      return this
+    }
+    setVisible() {
+      drivePickers.push(this)
+    }
+    pickFolder() {
+      this.callback({
+        action: 'picked',
+        docs: [
+          {
+            id: 'folder',
+            name: 'Folder',
+            mimeType: 'application/vnd.google-apps.folder',
+          },
+        ],
+      })
+    }
+  }
+  vi.stubGlobal('google', {
+    accounts: { oauth2: { initTokenClient, revoke } },
+    picker: {
+      Action: { PICKED: 'picked', ERROR: 'error' },
+      Feature: {},
+      ViewId: {},
+      DocsViewMode: {},
+      PickerBuilder: DrivePicker,
+      DocsView: class {
+        setIncludeFolders = chain
+        setSelectFolderEnabled = chain
+        setMode = chain
+      },
+    },
+  })
 
-  const open = vi.spyOn(window, 'open').mockReturnValue(null)
+  const open = vi.fn<() => Pick<Window, 'close'> | null>(() => ({
+    close: vi.fn(),
+  }))
+  vi.stubGlobal('open', open)
   const fetch = vi
     .spyOn(globalThis, 'fetch')
     .mockImplementation((_url, init) => {
@@ -188,6 +243,7 @@ function mockGoogle() {
     await switching
   }
   return {
+    drivePickers,
     initTokenClient,
     requestAccessToken,
     revoke,
@@ -645,6 +701,210 @@ it.each(['show', 'switchAccount'] as const)(
     )
   },
 )
+
+it('does not open a Drive picker still validating the previous account after a sibling switch', async () => {
+  using uppy = new Core()
+  const { drivePickers, fetch, switchAccount } = mockGoogle()
+  const { controller, createController } = setup(uppy, () => 'old')
+  const validation = Promise.withResolvers<Response>()
+  fetch.mockReturnValueOnce(validation.promise)
+  const showing = controller.show()
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
+  await switchAccount(createController())
+  validation.resolve(Response.json({}))
+  await showing
+
+  expect(drivePickers.map(({ token }) => token)).toEqual(['new'])
+  expect(uppy.getFiles()).toHaveLength(0)
+  await controller.show()
+  expect(drivePickers.map(({ token }) => token)).toEqual(['new', 'new'])
+})
+
+it('ignores callbacks from an open Drive picker after a sibling switches accounts', async () => {
+  using uppy = new Core()
+  const { drivePickers, switchAccount } = mockGoogle()
+  const { controller, createController } = setup(uppy, () => 'old')
+  await controller.show()
+  const old = drivePickers[0]
+  await switchAccount(createController())
+  old.callback({ action: 'picked', docs: [{ id: 'old', name: 'old.jpg' }] })
+  await Promise.resolve()
+  expect(uppy.getFiles()).toHaveLength(0)
+  expect(old.dispose).toHaveBeenCalledOnce()
+})
+
+it('ignores sign-in after a sibling logs out while the token is still null', async () => {
+  using uppy = new Core()
+  const { chooser, open } = mockGoogle()
+  const { controller, createController, getState, storage } = setup(
+    uppy,
+    () => null,
+    'photos',
+  )
+  const sibling = createController()
+  await sibling.init()
+  const showing = controller.show()
+  const account = await chooser()
+  await sibling.logout()
+  expect(getState()).toEqual({ accessToken: null, loading: false })
+  account.callback({ access_token: 'late' })
+  await showing
+  expect(getState()).toEqual({ accessToken: null, loading: false })
+  expect(storage.setItem).not.toHaveBeenCalled()
+  expect(open).not.toHaveBeenCalled()
+})
+
+it('keeps an active sign-in when a sibling unmounts', async () => {
+  using uppy = new Core()
+  const { chooser, open } = mockGoogle()
+  const { controller, createController, getState, storage } = setup(
+    uppy,
+    () => null,
+    'photos',
+  )
+  const sibling = createController()
+  await sibling.init()
+  const showing = controller.show()
+  const account = await chooser()
+  sibling.reset()
+  expect(getState().loading).toBe(true)
+  account.callback({ access_token: 'new' })
+  await showing
+  expect(getState()).toEqual({ accessToken: 'new', loading: false })
+  expect(storage.setItem).toHaveBeenCalledWith(
+    'uppy:google-photos-picker:accessToken',
+    'new',
+  )
+  expect(open).toHaveBeenCalledWith('https://picker.example.com/new')
+  controller.reset()
+  expect(getState()).toEqual({ accessToken: undefined, loading: false })
+})
+
+it('does not let a second hook hydrate over an active sign-in or leave it loading', async () => {
+  using uppy = new Core()
+  const { chooser } = mockGoogle()
+  const read = Promise.withResolvers<string | null>()
+  const getItem = vi
+    .fn<AsyncStore['getItem']>()
+    .mockReturnValueOnce(null)
+    .mockReturnValue(read.promise)
+  const { controller, createController, getState } = setup(
+    uppy,
+    getItem,
+    'photos',
+  )
+  const showing = controller.show()
+  const account = await chooser()
+  const initializing = createController().init()
+  read.resolve('stale')
+  await initializing
+  account.callback({ access_token: 'new' })
+  await showing
+  expect(getState()).toEqual({ accessToken: 'new', loading: false })
+})
+
+it('stays loading while another controller is still authorizing', async () => {
+  using uppy = new Core()
+  const { chooser } = mockGoogle()
+  const { controller, createController, getState } = setup(
+    uppy,
+    () => null,
+    'photos',
+  )
+  const showing = controller.show()
+  const first = await chooser()
+  const other = createController().show()
+  const second = await chooser(1)
+  first.error_callback({ type: 'popup_closed' })
+  await showing
+  expect(getState().loading).toBe(true)
+  second.error_callback({ type: 'popup_closed' })
+  await other
+  expect(getState().loading).toBe(false)
+})
+
+it('releases a pending Drive folder when switching accounts in the same controller', async () => {
+  using uppy = new Core()
+  const { drivePickers, fetch, switchAccount } = mockGoogle()
+  const { controller, getState } = setup(uppy, () => 'old')
+  await controller.show()
+  const folder = Promise.withResolvers<Response>()
+  fetch.mockReturnValueOnce(folder.promise)
+  drivePickers[0].pickFolder()
+  expect(getState().loading).toBe(true)
+  await switchAccount(controller)
+  expect(getState()).toEqual({ accessToken: 'new', loading: false })
+  folder.resolve(Response.json({ files: [{ id: 'old', name: 'old.jpg' }] }))
+  expect(fetch.mock.calls[1][1]?.signal?.aborted).toBe(true)
+})
+
+it('keeps Drive loading until the picked folder finishes after token persistence', async () => {
+  using uppy = new Core()
+  const { drivePickers, fetch, switchAccount } = mockGoogle()
+  const { controller, getState, storage } = setup(uppy, () => 'old')
+  const write = Promise.withResolvers<void>()
+  storage.setItem.mockReturnValueOnce(write.promise)
+  const switching = switchAccount(controller)
+  await vi.waitFor(() => expect(drivePickers).toHaveLength(1))
+  const folder = Promise.withResolvers<Response>()
+  fetch.mockReturnValueOnce(folder.promise)
+  drivePickers[0].pickFolder()
+  write.resolve()
+  await switching
+  expect(getState().loading).toBe(true)
+  folder.resolve(Response.json({ files: [{ id: 'photo', name: 'photo.jpg' }] }))
+  await vi.waitFor(() => expect(getState().loading).toBe(false))
+  expect(uppy.getFiles()[0].name).toBe('photo.jpg')
+})
+
+it('retries a blocked Photos popup synchronously and polls only after it opens', async () => {
+  using uppy = new Core()
+  const { switchAccount, open, fetch } = mockGoogle()
+  const log = vi.spyOn(uppy, 'log')
+  vi.useFakeTimers()
+  const { controller, getState, storage } = setup(uppy, () => 'old', 'photos')
+  open.mockReturnValueOnce(null)
+  await switchAccount(controller)
+  expect(getState()).toEqual({ accessToken: 'new', loading: false })
+  expect(storage.setItem).toHaveBeenCalledWith(
+    'uppy:google-photos-picker:accessToken',
+    'new',
+  )
+  await vi.advanceTimersByTimeAsync(1500)
+  expect(fetch).toHaveBeenCalledOnce()
+  expect(log).toHaveBeenCalledWith(
+    'Google Photos Picker popup was blocked by the browser',
+    'warning',
+  )
+
+  open.mockClear()
+  const retry = controller.show()
+  expect(controller.show()).toBe(retry)
+  expect(open).toHaveBeenCalledWith('https://picker.example.com/new')
+  await retry
+  expect(fetch).toHaveBeenCalledOnce()
+  fetch
+    .mockResolvedValueOnce(Response.json({ mediaItemsSet: true }))
+    .mockResolvedValueOnce(
+      Response.json({
+        mediaItems: [
+          {
+            id: 'photo',
+            type: 'PHOTO',
+            mediaFile: {
+              filename: 'photo.jpg',
+              mimeType: 'image/jpeg',
+              baseUrl: 'https://picker.example.com/photo',
+              mediaFileMetadata: { width: 1, height: 1 },
+            },
+          },
+        ],
+      }),
+    )
+  await vi.advanceTimersByTimeAsync(1000)
+  await vi.waitFor(() => expect(uppy.getFiles()).toHaveLength(1))
+  expect(uppy.getFiles()[0].name).toBe('photo.jpg')
+})
 
 it('offers Switch account alongside Log out and disables it while choosing', async () => {
   using uppy = new Core()
