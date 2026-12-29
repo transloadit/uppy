@@ -133,11 +133,12 @@ export default function GooglePickerView({
     googlePicker.show()
   }, [googlePicker.show, googlePicker.accessToken])
 
-  if (googlePicker.loading && googlePicker.accessToken == null) {
-    return <div>{i18n('pleaseWait')}...</div>
-  }
+  const progress = googlePicker.loading && (
+    <div role="status">{i18n('pleaseWait')}...</div>
+  )
 
   if (googlePicker.accessToken == null) {
+    if (progress) return progress
     return (
       <AuthView
         pluginName={
@@ -189,6 +190,7 @@ export default function GooglePickerView({
           {i18n('logOut')}
         </button>
       </div>
+      {progress}
     </div>
   )
 }
