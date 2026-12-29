@@ -711,6 +711,9 @@ export function createGooglePickerController({
   uppy: Uppy
 } & GooglePickerOptions) {
   const storageKey = `uppy:google-${pickerType}-picker:accessToken`
+  // Scope coordination to this plugin instance so separate plugins on the same
+  // Uppy instance do not close or lock each other.
+  const sharedKey = `${storageKey}:${requestClientId}`
 
   let abortController = new AbortController()
   let initPromise: Promise<void> | undefined
@@ -770,7 +773,7 @@ export function createGooglePickerController({
   // Opening the picker and listing a picked Drive folder can overlap.
   // Each operation releases only its own share, including on early unmount.
   function beginLoading() {
-    const shared = getPickerState(uppy, storageKey)
+    const shared = getPickerState(uppy, sharedKey)
     function endLoading() {
       if (!loadingOwners.delete(endLoading)) return
       shared.loadingCount -= 1
@@ -817,8 +820,10 @@ export function createGooglePickerController({
   function openPhotosPicker(active: ActivePickingSession) {
     const picker = window.open(active.session.pickerUri)
     if (!picker) {
-      pickingSession = undefined
-      unopenedSession = active
+      if (pickingSession !== active) {
+        pickingSession = undefined
+        unopenedSession = active
+      }
       uppy.log(
         'Google Photos Picker popup was blocked by the browser',
         'warning',
@@ -834,7 +839,7 @@ export function createGooglePickerController({
 
   async function init() {
     if (initPromise == null) {
-      getPickerState(uppy, storageKey).activeControllers.add(stop)
+      getPickerState(uppy, sharedKey).activeControllers.add(stop)
       // Each init gets its own controller, so reset() stops this flow even
       // after a newer init has replaced `abortController`.
       abortController = new AbortController()
@@ -890,7 +895,7 @@ export function createGooglePickerController({
 
     const switching = prompt === 'select_account'
     const ready = init()
-    const shared = getPickerState(uppy, storageKey)
+    const shared = getPickerState(uppy, sharedKey)
     let flowEpoch = shared.epoch
     // init() has set this flow's controller synchronously by now.
     let { signal } = abortController
@@ -901,7 +906,7 @@ export function createGooglePickerController({
     const isCurrent = () =>
       !signal.aborted &&
       shared.epoch === flowEpoch &&
-      store.getSnapshot().accessToken === accessToken
+      (switching || store.getSnapshot().accessToken === accessToken)
 
     const doShowPicker = async (token: string) => {
       if (!isCurrent()) return
@@ -1005,39 +1010,44 @@ export function createGooglePickerController({
   async function logout() {
     let { accessToken } = store.getSnapshot()
     const read = pendingRead
-    const shared = pickerStates.get(uppy)?.get(storageKey)
+    const shared = pickerStates.get(uppy)?.get(sharedKey)
     if (shared) invalidateSiblings(shared)
     stop()
-    // Sign out locally right away. If init() hadn't finished, keep its read
-    // for revocation without letting it put the token back into the store.
-    const removal = queueTokenWrite(async () => {
-      if (accessToken === undefined) {
+    const endLogoutLoading = beginLoading()
+    // Sign out locally right away. Keep loading active until storage removal
+    // and Google revocation finish so reauthentication cannot race revocation.
+    try {
+      const removal = queueTokenWrite(async () => {
+        if (accessToken === undefined) {
+          try {
+            accessToken = await (read ?? persistentStore.getItem(storageKey))
+          } catch (err) {
+            uppy.log(err)
+          }
+        }
+        await persistentStore.removeItem(storageKey)
+      })
+      store.setState((s) => ({ ...s, accessToken: null }))
+      await removal
+      if (accessToken) {
         try {
-          accessToken = await (read ?? persistentStore.getItem(storageKey))
+          await doLogout(accessToken)
         } catch (err) {
           uppy.log(err)
         }
       }
-      await persistentStore.removeItem(storageKey)
-    })
-    store.setState((s) => ({ ...s, accessToken: null }))
-    await removal
-    if (accessToken) {
-      try {
-        await doLogout(accessToken)
-      } catch (err) {
-        uppy.log(err)
-      }
+    } finally {
+      endLogoutLoading()
     }
   }
 
   function reset() {
     const states = pickerStates.get(uppy)
-    const shared = states?.get(storageKey)
+    const shared = states?.get(sharedKey)
     if (!states || !shared?.activeControllers.delete(stop)) return
     stop()
     if (shared.activeControllers.size > 0) return
-    states.delete(storageKey)
+    states.delete(sharedKey)
     if (states.size === 0) pickerStates.delete(uppy)
     store.setState((s) => ({ ...s, accessToken: undefined, loading: false }))
   }

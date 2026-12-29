@@ -952,3 +952,210 @@ it('offers Switch account alongside Log out and disables it while choosing', asy
   await expect.element(button).toBeEnabled()
   expect(root.textContent).not.toContain('Please wait...')
 })
+
+it('isolates independent picker plugins on the same Uppy instance', async () => {
+  using uppy = new Core()
+  const { open } = mockGoogle()
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json({
+      id: 'session-a',
+      pickerUri: 'https://picker.example.com/a',
+      pollingConfig: { pollInterval: '60s', timeoutIn: '600s' },
+    }),
+  )
+  let stateA: GooglePickerState = { accessToken: 'tok-a', loading: false }
+  let stateB: GooglePickerState = { accessToken: 'tok-b', loading: false }
+  const makeController = (
+    requestClientId: string,
+    getState: () => GooglePickerState,
+    setState: (s: GooglePickerState) => void,
+  ) => {
+    const controller = googlePicker.createGooglePickerController({
+      uppy,
+      pickerType: 'photos',
+      clientId: 'client-id',
+      requestClientId,
+      companionUrl: 'https://companion.example.com',
+      store: googlePicker.createGooglePickerStoreAdapter({
+        uppy,
+        getPluginState: getState,
+        setPluginState: (patch) => setState({ ...getState(), ...patch }),
+      }),
+      storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() },
+    })
+    onTestFinished(() => controller.reset())
+    return controller
+  }
+
+  const pluginA = makeController(
+    'GooglePhotosA',
+    () => stateA,
+    (s) => {
+      stateA = s
+    },
+  )
+  const pluginB = makeController(
+    'GooglePhotosB',
+    () => stateB,
+    (s) => {
+      stateB = s
+    },
+  )
+
+  await pluginA.show()
+  expect(open).toHaveBeenCalledTimes(1)
+  const popup = open.mock.results[0].value as {
+    close: ReturnType<typeof vi.fn>
+  }
+  await pluginB.logout()
+
+  expect(popup.close).not.toHaveBeenCalled()
+  expect(stateA.accessToken).toBe('tok-a')
+  expect(stateB.accessToken).toBeNull()
+})
+
+it('keeps loading true during logout until revocation settles', async () => {
+  using uppy = new Core()
+  mockGoogle()
+  let finishRevoke: (() => void) | undefined
+  vi.stubGlobal('google', {
+    ...(globalThis as any).google,
+    accounts: {
+      oauth2: {
+        ...(globalThis as any).google.accounts.oauth2,
+        revoke: (_token: string, done: () => void) => {
+          finishRevoke = done
+        },
+      },
+    },
+  })
+  const { controller, getState } = setup(uppy, () => 'old-token', 'photos')
+  await controller.init()
+
+  const loggingOut = controller.logout()
+  await vi.waitFor(() => expect(finishRevoke).toBeTypeOf('function'))
+  expect(getState().accessToken).toBeNull()
+  expect(getState().loading).toBe(true)
+
+  finishRevoke!()
+  await loggingOut
+  expect(getState().loading).toBe(false)
+})
+
+it('preserves polling for an already open Photos session when reopening is blocked', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  using uppy = new Core()
+  const { open } = mockGoogle()
+  const fetchSpy = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(
+      Response.json({
+        id: 'session-1',
+        pickerUri: 'https://picker.example.com/1',
+        pollingConfig: { pollInterval: '1s', timeoutIn: '60s' },
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        id: 'session-1',
+        pickerUri: 'https://picker.example.com/1',
+        mediaItemsSet: true,
+        pollingConfig: { pollInterval: '1s', timeoutIn: '60s' },
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        mediaItems: [
+          {
+            id: 'item-1',
+            type: 'PHOTO',
+            mediaFile: {
+              filename: 'kept.jpg',
+              mimeType: 'image/jpeg',
+              baseUrl: 'https://picker.example.com/kept',
+              mediaFileMetadata: { width: 1, height: 1 },
+            },
+          },
+        ],
+      }),
+    )
+  const { controller } = setup(uppy, () => 'tok', 'photos')
+  await controller.show()
+  expect(open).toHaveBeenCalledTimes(1)
+
+  open.mockReturnValueOnce(null)
+  await controller.show()
+
+  await vi.advanceTimersByTimeAsync(1000)
+  await vi.waitFor(() => expect(uppy.getFiles()).toHaveLength(1))
+  expect(uppy.getFiles()[0].name).toBe('kept.jpg')
+  expect(fetchSpy).toHaveBeenCalledTimes(3)
+})
+
+it('keeps an explicit switchAccount selection if a sibling clears an expired token', async () => {
+  using uppy = new Core()
+  const { chooser, open } = mockGoogle()
+  const validate = Promise.withResolvers<Response>()
+  vi.spyOn(globalThis, 'fetch')
+    .mockReturnValueOnce(validate.promise)
+    .mockResolvedValue(
+      Response.json({
+        id: 'session-new',
+        pickerUri: 'https://picker.example.com/new',
+        pollingConfig: { pollInterval: '60s', timeoutIn: '600s' },
+      }),
+    )
+
+  let sharedState: GooglePickerState = { accessToken: 'old', loading: false }
+  const storage = {
+    getItem: () => 'old',
+    setItem: vi.fn(),
+    removeItem: vi.fn(),
+  }
+  const make = () => {
+    const controller = googlePicker.createGooglePickerController({
+      uppy,
+      pickerType: 'photos',
+      clientId: 'client-id',
+      requestClientId: 'GooglePhotosPicker',
+      companionUrl: 'https://companion.example.com',
+      store: googlePicker.createGooglePickerStoreAdapter({
+        uppy,
+        getPluginState: () => sharedState,
+        setPluginState: (patch) => {
+          sharedState = { ...sharedState, ...patch }
+        },
+      }),
+      storage,
+    })
+    onTestFinished(() => controller.reset())
+    return controller
+  }
+
+  const first = make()
+  const second = make()
+  const firstShow = first.show()
+  const switching = second.switchAccount()
+  const secondChooser = await chooser()
+
+  // First controller receives 401 on the old token and clears it to null.
+  validate.resolve(
+    Response.json({ error: { status: 'UNAUTHENTICATED' } }, { status: 401 }),
+  )
+  await vi.waitFor(() => expect(sharedState.accessToken).toBeNull())
+  const firstReauth = await chooser(1)
+
+  // User finishes selecting the new account on second controller.
+  secondChooser.callback({ access_token: 'new-token' })
+  await switching
+
+  // Even if first controller's reauth settles later, it is ignored.
+  firstReauth.callback({ access_token: 'stale-reauth' })
+  await firstShow
+
+  expect(sharedState.accessToken).toBe('new-token')
+  expect(open).toHaveBeenCalledWith('https://picker.example.com/new')
+})
