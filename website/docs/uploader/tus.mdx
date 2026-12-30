@@ -454,11 +454,114 @@ more requests are needed for the flow to work.
 ### Should I use tus-js-client or Uppy?
 
 Use [`tus-js-client`][] directly when you only need the tus protocol and want to
-build file selection, progress UI, and multi-file orchestration yourself.
+build file selection, progress UI, and multi-file orchestration yourself, or
+when you are building for **Expo, React Native, Node.js, or Apache Cordova**.
 
-Use `@uppy/tus` when you also want Uppy’s UI, restrictions, previews, multi-file
-upload management, and remote sources. It runs `tus-js-client` under the hood,
-so protocol, automatic retries, and server support are the same.
+Use `@uppy/tus` when you are building a web app and also want Uppy’s UI,
+restrictions, previews, multi-file upload management, and remote sources. It
+uses `tus-js-client` under the hood and adds Uppy’s upload management and retry
+handling.
+
+### Does `@uppy/tus` support Expo or React Native?
+
+No. Uppy 6 (including `@uppy/tus`) targets web browsers only and does not
+officially support Expo or React Native (`@uppy/react-native` was removed in
+Uppy 5, and for local files `uppy.addFile()` expects a browser `File` or an Uppy
+file object with `data: File | Blob`, not React Native `{ uri }` file
+descriptors). Although `@uppy/tus` still keeps a legacy React Native and Cordova
+fallback in its internal `getFingerprint` helper that delegates to
+`tus.defaultOptions.fingerprint`, Uppy is not tested or supported in React
+Native or Expo.
+
+For Expo and React Native apps, install [`tus-js-client`][] directly (or use a
+platform-native client such as [TUSKit][] on iOS or [tus-android-client][] on
+Android, which require a native build such as an Expo development build rather
+than Expo Go):
+
+```shell
+npm install tus-js-client
+```
+
+#### Uploading local file URIs in Expo and React Native
+
+Mobile pickers such as `expo-image-picker` and `expo-document-picker` return
+local file URIs (`file://…` on iOS, or sometimes `content://…` on Android)
+rather than browser `File` objects. When `navigator.product` matches
+`'ReactNative'` (case-insensitive), `tus-js-client` accepts a `{ uri }` file
+object directly and reads it into a `Blob` via `XMLHttpRequest` (in TypeScript,
+cast the `{ uri }` object because `tus-js-client`’s `Upload` type signature
+only lists `File | Blob | Buffer | Pick<ReadableStreamDefaultReader, 'read'>`):
+
+```js
+import * as tus from 'tus-js-client'
+
+// Both pickers resolve to `{ canceled, assets }`; pass an asset after checking
+// `!result.canceled`, not the picker result itself.
+// `expo-document-picker` assets have `{ uri, name, size, mimeType }`.
+// For `expo-image-picker`, map `{ uri: asset.uri, name: asset.fileName,
+// size: asset.fileSize, mimeType: asset.mimeType }`.
+function uploadLocalUri({ uri, name, size, mimeType }) {
+  return new Promise((resolve, reject) => {
+    const upload = new tus.Upload(
+      { uri, name, size },
+      {
+        // Public demo server — replace with your own tus endpoint in production.
+        endpoint: 'https://tusd.tusdemo.net/files/',
+        metadata: {
+          filename: name ?? 'upload',
+          filetype: mimeType ?? 'application/octet-stream',
+        },
+        onProgress(bytesUploaded, bytesTotal) {
+          console.log(bytesUploaded, bytesTotal)
+        },
+        onError(error) {
+          reject(error)
+        },
+        onSuccess() {
+          resolve(upload.url)
+        },
+      },
+    )
+
+    upload.start()
+  })
+}
+```
+
+Platform-specific setup notes for Expo and React Native:
+
+- **Android `content://` URIs:** React Native’s `XMLHttpRequest` can usually
+  read Android `content://` URIs through `ContentResolver`. If a specific URI
+  still fails with ``tus: cannot fetch `file.uri` as Blob``, copy the picked
+  file to a `file://` path in your app’s cache directory first (for
+  `expo-document-picker`, keep its default `copyToCacheDirectory: true`, or copy
+  with `expo-file-system`). Avoid routing local URIs through `fetch(uri)` →
+  `response.blob()` on modern Expo SDKs, where `expo/fetch` can behave
+  differently from `XMLHttpRequest` on missing files and large blobs.
+- **Resuming across app restarts:** Stock React Native does not provide
+  `window.localStorage`, so `tus-js-client` falls back to a no-op URL store
+  (`canStoreURLs === false`). To resume uploads after an app restart, pass a
+  custom
+  [`urlStorage`](https://github.com/tus/tus-js-client/blob/main/docs/api.md#urlstorage)
+  implementation backed by persistent mobile storage (such as
+  `@react-native-async-storage/async-storage`), set
+  `removeFingerprintOnSuccess: true` so completed entries are cleaned up, and
+  call `upload.findPreviousUploads()` / `upload.resumeFromPreviousUpload()`
+  before `upload.start()`. Resuming across restarts also requires keeping the
+  source file readable (OS cache directories can be evicted) and a fingerprint
+  that is both stable across launches and unique per file (`tus-js-client`’s
+  default React Native fingerprint uses only `name`, `size`, EXIF data, and
+  `endpoint`, ignoring `uri`, so provide a custom `fingerprint` based on a
+  persisted unique file or upload ID if a picker can omit `name` or `size`, and
+  verify the matched entry belongs to the same file before resuming).
+- **Large files and background uploads:** `tus-js-client`’s React Native
+  `uriToBlob` helper loads the file into a JS `Blob`, which can hit mobile
+  memory limits on very large videos or archives, and JS execution may be
+  suspended or terminated when an app moves to the background. For very large or
+  background mobile uploads, use native tus clients (requires a native build,
+  not Expo Go): [TUSKit][] on iOS (which supports background `URLSession`
+  transfers) and [tus-android-client][] on Android (paired with WorkManager or a
+  foreground service for background execution).
 
 ### Migrating from tus-js-client
 
@@ -504,6 +607,8 @@ await uppy.upload()
 ```
 
 [`tus-js-client`]: https://github.com/tus/tus-js-client
+[TUSKit]: https://github.com/tus/TUSKit
+[tus-android-client]: https://github.com/tus/tus-android-client
 [uppy file]: /docs/uppy#working-with-uppy-files
 [tus]: https://tus.io/
 [`tusd`]: https://github.com/tus/tusd
