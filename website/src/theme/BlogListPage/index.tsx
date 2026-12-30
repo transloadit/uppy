@@ -15,15 +15,17 @@ import Heading from '@theme/Heading'
 import SearchMetadata from '@theme/SearchMetadata'
 import clsx from 'clsx'
 
+import { formatBlogListMetadata } from '../../utils/blog-list-metadata'
 import styles from './index.module.css'
 
 /**
  * Upstream's BlogListPage renders no h1 — the post titles are h2s and nothing
  * heads the page, so a screen reader landing here gets a list of articles with
  * no statement of what the list is, and heading navigation has nothing to jump
- * to. This is a copy of upstream with that one heading added; it is a copy
- * rather than a wrapper because the heading has to sit inside BlogLayout's
- * <main>, which a wrapper can't reach.
+ * to. It also reuses the exact same title and meta description across every
+ * paginated `/blog/page/N/` page. This copy adds the visually hidden h1 inside
+ * BlogLayout's `<main>` (which a wrapper cannot reach) and gives paginated
+ * listing pages distinct titles, descriptions, headings, and structured data.
  *
  * Kept visually hidden: the redesign heads this page with the post list itself,
  * and a visible title would be a design change rather than an access fix.
@@ -36,12 +38,10 @@ function BlogListPageMetadata(props: Props): ReactNode {
   const {
     siteConfig: { title: siteTitle },
   } = useDocusaurusContext()
-  const { blogDescription, blogTitle, permalink } = metadata
-  const isBlogOnlyMode = permalink === '/'
-  const title = isBlogOnlyMode ? siteTitle : blogTitle
+  const { title, description } = formatBlogListMetadata(metadata, siteTitle)
   return (
     <>
-      <PageMetadata title={title} description={blogDescription} />
+      <PageMetadata title={title} description={description} />
       <SearchMetadata tag="blog_posts_list" />
     </>
   )
@@ -49,10 +49,14 @@ function BlogListPageMetadata(props: Props): ReactNode {
 
 function BlogListPageContent(props: Props): ReactNode {
   const { metadata, items, sidebar } = props
+  const {
+    siteConfig: { title: siteTitle },
+  } = useDocusaurusContext()
+  const { heading } = formatBlogListMetadata(metadata, siteTitle)
   return (
     <BlogLayout sidebar={sidebar}>
       <Heading as="h1" className={styles.srOnly}>
-        {metadata.blogTitle}
+        {heading}
       </Heading>
       <BlogPostItems items={items} />
       <BlogListPaginator metadata={metadata} />
@@ -61,6 +65,21 @@ function BlogListPageContent(props: Props): ReactNode {
 }
 
 export default function BlogListPage(props: Props): ReactNode {
+  const {
+    siteConfig: { title: siteTitle },
+  } = useDocusaurusContext()
+  const { heading, description } = formatBlogListMetadata(
+    props.metadata,
+    siteTitle,
+  )
+  const structuredDataProps: Props = {
+    ...props,
+    metadata: {
+      ...props.metadata,
+      blogTitle: heading,
+      blogDescription: description,
+    },
+  }
   return (
     <HtmlClassNameProvider
       className={clsx(
@@ -69,7 +88,7 @@ export default function BlogListPage(props: Props): ReactNode {
       )}
     >
       <BlogListPageMetadata {...props} />
-      <BlogListPageStructuredData {...props} />
+      <BlogListPageStructuredData {...structuredDataProps} />
       <BlogListPageContent {...props} />
     </HtmlClassNameProvider>
   )
