@@ -146,6 +146,9 @@ const config = {
           editUrl: 'https://github.com/transloadit/uppy/blob/main/website/',
         },
         blog: {
+          blogTitle: 'Blog',
+          blogDescription:
+            'Release notes, engineering deep dives, and updates from the Uppy open-source file uploader team.',
           rehypePlugins: [[transloaditUtm, { section: 'blog' }]],
           showReadingTime: true,
           editUrl: 'https://github.com/transloadit/uppy/tree/main/website/',
@@ -202,6 +205,10 @@ const config = {
           {
             to: '/docs/guides/building-plugins',
             from: ['/docs/writing-plugins'],
+          },
+          {
+            to: '/docs/guides/uppy-transloadit',
+            from: ['/examples/transloadit'],
           },
         ],
       },
