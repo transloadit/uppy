@@ -11,8 +11,7 @@ import type {
   OptionsWithRestructuredFields,
 } from './index.js'
 
-import { fetchWithNetworkError } from '@uppy/core/utils'
-
+import fetchTransloadit from './fetchTransloadit.js'
 import { getAssemblyUrlSsl } from './index.js'
 
 // Without `redirect=false`, a Template with a `redirect_url` makes API2 answer
@@ -48,7 +47,7 @@ export class AssemblyError extends Error {
 export default class Client<M extends Meta, B extends Body> {
   #headers: Record<string, string> = {}
 
-  #fetchWithNetworkError: WrapPromiseFunctionType<typeof fetchWithNetworkError>
+  #fetch: WrapPromiseFunctionType<typeof fetchTransloadit>
 
   opts: Opts
 
@@ -59,14 +58,14 @@ export default class Client<M extends Meta, B extends Body> {
       this.#headers['Transloadit-Client'] = this.opts.client
     }
 
-    this.#fetchWithNetworkError =
-      this.opts.rateLimitedQueue.wrapPromiseFunction(fetchWithNetworkError)
+    this.#fetch =
+      this.opts.rateLimitedQueue.wrapPromiseFunction(fetchTransloadit)
   }
 
   async #fetchJSON(
-    ...args: Parameters<typeof fetchWithNetworkError>
+    ...args: Parameters<typeof fetchTransloadit>
   ): Promise<AssemblyResponse> {
-    const response = await this.#fetchWithNetworkError(...args)
+    const response = await this.#fetch(...args)
 
     if (response.status === 429) {
       this.opts.rateLimitedQueue.rateLimit(2_000)
@@ -186,7 +185,7 @@ export default class Client<M extends Meta, B extends Body> {
    */
   async cancelAssembly(assembly: AssemblyResponse): Promise<void> {
     const url = getAssemblyUrlSsl(assembly)
-    await this.#fetchWithNetworkError(url, {
+    await this.#fetch(url, {
       method: 'DELETE',
       headers: this.#headers,
     }).catch((err) => this.#reportError(err, { url, type: 'API_ERROR' }))

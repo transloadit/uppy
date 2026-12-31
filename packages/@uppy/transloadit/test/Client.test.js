@@ -1,6 +1,7 @@
-import { RateLimitedQueue } from '@uppy/core/utils'
+import { NetworkError, RateLimitedQueue } from '@uppy/core/utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import Assembly from '../lib/Assembly.js'
 import Client from '../lib/Client.js'
 
 const API = 'https://api2.transloadit.com'
@@ -11,9 +12,9 @@ const status = {
 }
 const assemblyOptions = { params: {}, fields: {}, expectedFiles: 1 }
 
-function createClient() {
+function createClient(service = API) {
   return new Client({
-    service: API,
+    service,
     rateLimitedQueue: new RateLimitedQueue(),
     errorReporting: false,
   })
@@ -60,5 +61,49 @@ describe('Transloadit/Client', () => {
       message: 'INVALID_SIGNATURE',
       details: 'No match Assembly ID: a',
     })
+  })
+
+  it.each([
+    ['createAssembly', (client) => client.createAssembly(assemblyOptions)],
+    [
+      'getAssemblyStatus',
+      (client) => client.getAssemblyStatus(status.assembly_ssl_url),
+    ],
+    ['cancelAssembly', (client) => client.cancelAssembly(status)],
+    ['reserveFile', (client) => client.reserveFile(status, { size: 1 })],
+    [
+      'addFile',
+      (client) =>
+        client.addFile(status, { size: 1, uploadURL: 'https://example.com/f' }),
+    ],
+    [
+      'Assembly polling',
+      () => new Assembly(status, new RateLimitedQueue()).update(),
+    ],
+  ])('does not follow redirects from Transloadit: %s', async (_, call) => {
+    await call(createClient())
+
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: 'error' })
+  })
+
+  it('reports a refused redirect as a network error', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+
+    await expect(
+      createClient().getAssemblyStatus(status.assembly_ssl_url),
+    ).rejects.toBeInstanceOf(NetworkError)
+  })
+
+  it.each([
+    'https://uploads.example.com',
+    'http://localhost:3020',
+    'https://transloadit.com.example.com',
+  ])('leaves redirects of a custom service alone: %s', async (service) => {
+    await createClient(service).createAssembly(assemblyOptions)
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe(`${service}/assemblies?redirect=false`)
+    expect(init.redirect).toBeUndefined()
   })
 })
