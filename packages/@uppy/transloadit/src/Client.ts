@@ -15,7 +15,9 @@ import { fetchWithNetworkError } from '@uppy/core/utils'
 
 import { getAssemblyUrlSsl } from './index.js'
 
-const ASSEMBLIES_ENDPOINT = '/assemblies'
+// Without `redirect=false`, a Template with a `redirect_url` makes API2 answer
+// with a redirect instead of the Assembly status.
+const ASSEMBLIES_ENDPOINT = '/assemblies?redirect=false'
 
 type Opts = {
   client?: string
