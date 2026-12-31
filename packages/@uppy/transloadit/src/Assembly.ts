@@ -5,9 +5,10 @@ import type {
 
 import type { AssemblyFile, AssemblyResponse, AssemblyResult } from './index.js'
 
-import { fetchWithNetworkError, NetworkError, toError } from '@uppy/core/utils'
+import { NetworkError, toError } from '@uppy/core/utils'
 import Emitter from 'component-emitter'
 
+import fetchTransloadit from './fetchTransloadit.js'
 import { getAssemblyUrlSsl } from './index.js'
 
 const ASSEMBLY_UPLOADING = 'ASSEMBLY_UPLOADING'
@@ -38,7 +39,7 @@ function mergeById<T extends { id?: string }>(snapshot: T[], known: T[]) {
 class TransloaditAssembly extends Emitter {
   #rateLimitedQueue: RateLimitedQueue
 
-  #fetchWithNetworkError: WrapPromiseFunctionType<typeof fetchWithNetworkError>
+  #fetch: WrapPromiseFunctionType<typeof fetchTransloadit>
 
   #previousFetchStatusStillPending = false
 
@@ -72,9 +73,7 @@ class TransloaditAssembly extends Emitter {
     this.closed = false
 
     this.#rateLimitedQueue = rateLimitedQueue
-    this.#fetchWithNetworkError = rateLimitedQueue.wrapPromiseFunction(
-      fetchWithNetworkError,
-    )
+    this.#fetch = rateLimitedQueue.wrapPromiseFunction(fetchTransloadit)
   }
 
   connect(): void {
@@ -283,7 +282,7 @@ class TransloaditAssembly extends Emitter {
       this.#previousFetchStatusStillPending = true
       const statusUrl = getAssemblyUrlSsl(this.status)
 
-      const response = await this.#fetchWithNetworkError(statusUrl)
+      const response = await this.#fetch(statusUrl)
 
       if (this.closed) return
 
