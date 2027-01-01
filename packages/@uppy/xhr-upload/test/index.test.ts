@@ -232,4 +232,38 @@ describe('XHRUpload', () => {
       expect(postCount).toBe(1)
     })
   })
+
+  it('does not upload again when only postprocessing failed', async () => {
+    let postCount = 0
+    network.use(
+      http.post('https://fake-endpoint.uppy.io', () => {
+        postCount += 1
+        return HttpResponse.json({}, { status: 200, headers: corsHeaders })
+      }),
+    )
+
+    using core = new Core()
+    core.use(XHRUpload, { endpoint: 'https://fake-endpoint.uppy.io' })
+    let postprocessCount = 0
+    core.addPostProcessor((fileIDs) => {
+      postprocessCount += 1
+      if (postprocessCount > 1) return
+      for (const file of core.getFilesByIds(fileIDs)) {
+        core.emit('upload-error', file, new Error('postprocessing failed'))
+      }
+    })
+    core.addFile({
+      source: 'test',
+      name: 'test.jpg',
+      data: new Blob([new Uint8Array(8192)]),
+    })
+
+    const first = await core.upload()
+    expect(first?.failed).toHaveLength(1)
+
+    const second = await core.retryAll()
+    expect(second?.successful).toHaveLength(1)
+    expect(postprocessCount).toBe(2)
+    expect(postCount).toBe(1)
+  })
 })

@@ -2,7 +2,11 @@ import '@uppy-dev/msw-setup'
 
 import { network } from 'virtual:msw'
 import Core from '@uppy/core'
-import { NetworkError, RateLimitedQueue } from '@uppy/core/utils'
+import {
+  filterFilesToUpload,
+  NetworkError,
+  RateLimitedQueue,
+} from '@uppy/core/utils'
 import Transloadit from '@uppy/transloadit'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
@@ -1155,5 +1159,306 @@ describe('Transloadit', () => {
       'http://tus-remote-2.example/resumable/files/',
     )
     expect(capturedCompanionArgs.uploadUrl).toBeUndefined()
+  })
+
+  describe('retrying after a failed Assembly', () => {
+    const api = 'https://api2.transloadit.com/assemblies'
+    const tusUrl = 'https://tus.example/files/'
+
+    /**
+     * Mocks Transloadit and tus. An Assembly ends once it
+     * has all the files it expects: the first one fails, later ones complete.
+     * `requests` lists what was sent, `rejectTusUpload` makes an upload fail.
+     * With `importFromUploadURLs`, a stand-in for XHR or S3 stores the files.
+     */
+    function setup({
+      importFromUploadURLs = false,
+      rejectTusUpload = () => false,
+    } = {}) {
+      const requests = []
+      const assemblies = []
+      const tusUploads = []
+      const getStatus = (id) => {
+        const { expected, files } = assemblies[id - 1]
+        const url = `${api}/${id}`
+        const status = {
+          assembly_id: id,
+          assembly_url: url,
+          assembly_ssl_url: url,
+          tus_url: tusUrl,
+          websocket_url: 'ws://localhost:8080',
+          uploads: [],
+          results: {},
+        }
+        if (files.length < expected)
+          return { ...status, ok: 'ASSEMBLY_UPLOADING' }
+        return id === '1'
+          ? { ...status, error: 'ENCODE_ERROR', message: 'encoding failed' }
+          : { ...status, ok: 'ASSEMBLY_COMPLETED' }
+      }
+      network.use(
+        http.post(api, async ({ request }) => {
+          const body = await request.formData()
+          const expected = Number(body.get('num_expected_upload_files'))
+          assemblies.push({ expected, files: [] })
+          return HttpResponse.json(getStatus(String(assemblies.length)))
+        }),
+        http.get(`${api}/:id`, ({ params }) =>
+          HttpResponse.json(getStatus(params.id)),
+        ),
+        http.post(`${api}/:id/reserve_file`, () => HttpResponse.json({})),
+        http.post(`${api}/:id/add_file`, ({ params, request }) => {
+          const { searchParams } = new URL(request.url)
+          const name = searchParams.get('filename')
+          requests.push(`import ${searchParams.get('s3Url')} to ${params.id}`)
+          assemblies[params.id - 1].files.push(name)
+          return HttpResponse.json({})
+        }),
+        http.post(tusUrl, ({ request }) => {
+          const meta = Object.fromEntries(
+            request.headers
+              .get('upload-metadata')
+              .split(',')
+              .map((entry) => entry.split(' '))
+              .map(([key, value]) => [key, atob(value ?? '')]),
+          )
+          tusUploads.push({
+            name: meta.filename,
+            assembly: meta.assembly_url.split('/').at(-1),
+          })
+          return new HttpResponse(null, {
+            status: 201,
+            headers: { Location: `${tusUrl}${tusUploads.length - 1}` },
+          })
+        }),
+        http.patch(`${tusUrl}:index`, async ({ params, request }) => {
+          const { name, assembly } = tusUploads[params.index]
+          if (await rejectTusUpload(name, assembly)) {
+            return new HttpResponse(null, { status: 400 })
+          }
+          const { byteLength } = await request.arrayBuffer()
+          requests.push(`upload ${name} to ${assembly}`)
+          assemblies[assembly - 1].files.push(name)
+          return new HttpResponse(null, {
+            status: 204,
+            headers: { 'Upload-Offset': String(byteLength) },
+          })
+        }),
+      )
+
+      // Poll the status right away instead of waiting for SSE or the interval.
+      const connect = vi
+        .spyOn(Assembly.prototype, 'connect')
+        .mockImplementation(function poll() {
+          this.pollInterval = setInterval(() => this.update(), 20)
+        })
+
+      const uppy = new Core()
+      uppy.use(Transloadit, {
+        waitForEncoding: true,
+        importFromUploadURLs,
+        retryDelays: [],
+        assemblyOptions: {
+          params: { auth: { key: 'test-key' }, template_id: 'test-template' },
+        },
+      })
+      if (importFromUploadURLs) {
+        uppy.addUploader((fileIDs) => {
+          const files = filterFilesToUpload(uppy.getFilesByIds(fileIDs))
+          uppy.emit('upload-start', files)
+          for (const file of files) {
+            requests.push(`store ${file.name}`)
+            uppy.emit('upload-success', file, {
+              status: 200,
+              uploadURL: `https://storage.example/${file.name}`,
+            })
+          }
+        })
+      }
+      return {
+        uppy,
+        requests,
+        assemblies,
+        addFile: (name) =>
+          uppy.addFile({
+            source: 'test',
+            name,
+            data: new File(['12345'], name, { type: 'text/plain' }),
+          }),
+        [Symbol.dispose]() {
+          uppy.destroy()
+          connect.mockRestore()
+        },
+      }
+    }
+
+    it.each([
+      ['retryAll() with one file', ['a'], (uppy) => uppy.retryAll()],
+      ['retryAll() with several files', ['a', 'b'], (uppy) => uppy.retryAll()],
+      ['retryUpload()', ['a'], (uppy, id) => uppy.retryUpload(id)],
+      ['upload()', ['a'], (uppy) => uppy.upload()],
+    ])('uploads to the new Assembly: %s', async (_, names, retry) => {
+      using test = setup()
+      const { uppy, requests } = test
+      const [id] = names.map(test.addFile)
+
+      const first = await uppy.upload()
+      expect(first.failed).toHaveLength(names.length)
+      expect(uppy.getFile(id).progress.uploadComplete).toBe(true)
+      requests.length = 0
+
+      const second = await retry(uppy, id)
+      expect(second.failed).toEqual([])
+      expect(second.successful).toHaveLength(names.length)
+      expect(second.transloadit[0].assembly_id).toBe('2')
+      expect(requests.sort()).toEqual(
+        names.map((name) => `upload ${name} to 2`),
+      )
+    })
+
+    it('retries one of several files without touching the others', async () => {
+      using test = setup()
+      const { uppy, requests } = test
+      const [a, b] = ['a', 'b'].map(test.addFile)
+      await uppy.upload()
+      requests.length = 0
+
+      const result = await uppy.retryUpload(a)
+      expect(result.successful.map((file) => file.id)).toEqual([a])
+      expect(requests).toEqual(['upload a to 2'])
+      expect(uppy.getFile(b).error).toBe('encoding failed')
+      expect(uppy.getFile(b).progress.uploadComplete).toBe(true)
+    })
+
+    it('uploads finished and unfinished files of the failed Assembly', async () => {
+      const assemblyFailed = Promise.withResolvers()
+      using test = setup({
+        // Upload `b` fails only after the Assembly did.
+        rejectTusUpload: async (name, assembly) => {
+          if (name !== 'b' || assembly !== '1') return false
+          await assemblyFailed.promise
+          return true
+        },
+      })
+      const { uppy, requests, assemblies } = test
+      const [a, b] = ['a', 'b'].map(test.addFile)
+      uppy.once('transloadit:assembly-created', () => {
+        // Fail as soon as `a` is there.
+        assemblies[0].expected = 1
+      })
+      uppy.once('transloadit:assembly-error', () => assemblyFailed.resolve())
+
+      const first = await uppy.upload()
+      expect(first.failed).toHaveLength(2)
+      expect(uppy.getFile(a).progress.uploadComplete).toBe(true)
+      expect(uppy.getFile(b).progress.uploadComplete).toBe(false)
+      requests.length = 0
+
+      const second = await uppy.retryAll()
+      expect(second.successful).toHaveLength(2)
+      expect(requests.sort()).toEqual(['upload a to 2', 'upload b to 2'])
+    })
+
+    it('imports stored files without uploading them again with importFromUploadURLs', async () => {
+      using test = setup({ importFromUploadURLs: true })
+      const { uppy, requests } = test
+      for (const name of ['a', 'b']) test.addFile(name)
+
+      const first = await uppy.upload()
+      expect(first.failed).toHaveLength(2)
+      requests.length = 0
+
+      const second = await uppy.retryAll()
+      expect(second.successful).toHaveLength(2)
+      expect(requests.sort()).toEqual([
+        'import https://storage.example/a to 2',
+        'import https://storage.example/b to 2',
+      ])
+    })
+
+    it('still imports the other files when one is removed while files are reserved', async () => {
+      using test = setup({ importFromUploadURLs: true })
+      const { uppy, requests } = test
+      const [a] = ['a', 'b'].map(test.addFile)
+      const { capabilities } = uppy.getState()
+      uppy.setState({
+        capabilities: { ...capabilities, individualCancellation: true },
+      })
+      await uppy.upload()
+      requests.length = 0
+
+      network.use(
+        http.post(`${api}/2/reserve_file`, () => {
+          if (uppy.getFile(a)) uppy.removeFile(a)
+          return HttpResponse.json({})
+        }),
+      )
+      // Not awaited: an Assembly keeps waiting for a removed file, on a first
+      // upload too.
+      uppy.retryAll()
+      await vi.waitFor(() =>
+        expect(requests).toEqual(['import https://storage.example/b to 2']),
+      )
+      expect(uppy.getFiles().map((file) => file.error)).toEqual([null])
+    })
+
+    it.each([
+      [false, ['upload b to 2']],
+      [true, ['store b', 'import https://storage.example/b to 2']],
+    ])(
+      'does not send finished files again when restoring an Assembly (#5930), importFromUploadURLs: %s',
+      async (importFromUploadURLs, expected) => {
+        using test = setup({ importFromUploadURLs })
+        const { uppy, requests, assemblies } = test
+        const [a, b] = ['a', 'b'].map(test.addFile)
+        // The mocked API fails Assembly 1, so restore number 2.
+        assemblies.push(
+          { expected: 0, files: [] },
+          { expected: 2, files: ['a'] },
+        )
+        const url = `${api}/2`
+        uppy.setFileState(a, {
+          isRestored: true,
+          transloadit: { assembly: '2' },
+          uploadURL: 'https://storage.example/a',
+          progress: {
+            uploadStarted: 1,
+            uploadComplete: true,
+            percentage: 100,
+            bytesUploaded: 5,
+            bytesTotal: 5,
+          },
+        })
+        uppy.setFileState(b, {
+          isRestored: true,
+          transloadit: { assembly: '2' },
+          meta: { ...uppy.getFile(b).meta, assembly_url: url, filename: 'b' },
+          tus: { endpoint: tusUrl },
+        })
+        // Also run the preprocessor, which must keep using this Assembly.
+        uppy.setState({
+          currentUploads: { saved: { fileIDs: [a, b], step: 0, result: {} } },
+        })
+        uppy.emit('restored', {
+          Transloadit: {
+            assemblyResponse: {
+              ok: 'ASSEMBLY_UPLOADING',
+              assembly_id: '2',
+              assembly_url: url,
+              assembly_ssl_url: url,
+              tus_url: tusUrl,
+              websocket_url: 'ws://localhost:8080',
+              uploads: [],
+              results: {},
+            },
+          },
+        })
+
+        const result = await uppy.restore('saved')
+        expect(result.successful).toHaveLength(2)
+        expect(requests).toEqual(expected)
+        expect(assemblies).toHaveLength(2)
+      },
+    )
   })
 })
