@@ -420,6 +420,18 @@ export default class Transloadit<
     // Only configure the Tus plugin if we are uploading straight to Transloadit (the default).
     if (!this.opts.importFromUploadURLs) {
       Object.assign(newFile, { meta, tus, remote })
+      // A file that was uploaded to a previous Assembly which then failed is not
+      // in this one. Uploaders skip completed files, so without a reset the new
+      // Assembly would wait for it forever.
+      if (file.progress.uploadComplete) {
+        newFile.progress = {
+          uploadStarted: null,
+          uploadComplete: false,
+          percentage: 0,
+          bytesUploaded: false,
+          bytesTotal: file.size,
+        }
+      }
     }
     return newFile
   }
@@ -943,9 +955,11 @@ export default class Transloadit<
       }
       validateParams(assemblyOptions.params)
 
+      // this.assembly can already be defined if we recovered files with Golden Retriever (this.#onRestored)
+      const existingAssembly = this.assembly
       const assembly =
-        // this.assembly can already be defined if we recovered files with Golden Retriever (this.#onRestored)
-        this.assembly ?? (await this.#createAssembly(fileIDs, assemblyOptions))
+        existingAssembly ??
+        (await this.#createAssembly(fileIDs, assemblyOptions))
 
       if (assembly == null)
         throw new Error('All files were canceled after assembly was created')
@@ -960,6 +974,17 @@ export default class Transloadit<
       this.#createAssemblyWatcher(ensureAssemblyId(assembly.status))
       this.assembly = assembly
       this.#connectAssembly(assembly, fileIDs)
+
+      if (this.opts.importFromUploadURLs && !existingAssembly) {
+        // Files uploaded before a previous Assembly failed are still in the
+        // user's storage. The uploader skips them, so no `upload-success` will
+        // add them to this Assembly.
+        for (const file of this.uppy.getFilesByIds(fileIDs)) {
+          // A file can be removed while files are being reserved.
+          if (file?.progress.uploadComplete)
+            this.#onFileUploadURLAvailable(file)
+        }
+      }
     } catch (err) {
       for (const fileID of fileIDs) {
         const file = this.uppy.getFile(fileID)
