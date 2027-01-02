@@ -31,6 +31,10 @@ const sensitiveKeys = new Set([
   'uppyAuthToken',
   'authCallbackToken',
   'code',
+  'oauth_token',
+  'oauth_verifier',
+  'state',
+  'uppyPreAuthToken',
 ])
 
 /**
