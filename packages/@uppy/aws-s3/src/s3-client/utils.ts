@@ -220,5 +220,38 @@ export class S3ServiceError extends S3Error {
   }
 }
 
+/** Reads the `<Code>` of an S3 XML error response. */
+function parseErrorCode(xhr: XMLHttpRequest): string | undefined {
+  const contentType = xhr.getResponseHeader('content-type')
+  if (
+    !contentType ||
+    !/^(application|text)\/xml(\s*;|$)/i.test(contentType.trim())
+  ) {
+    return undefined
+  }
+  const { Error: error } = parseXml(xhr.responseText) as XmlMap
+  const code = (error as XmlMap | undefined)?.Code
+  return typeof code === 'string' ? code : undefined
+}
+
+/** Describes an HTTP error response from S3. */
+export function toServiceError(xhr: XMLHttpRequest): S3ServiceError {
+  const code = xhr.getResponseHeader('x-amz-error-code') ?? parseErrorCode(xhr)
+  return new S3ServiceError(
+    `S3 returned ${xhr.status}${code ? ` – ${code}` : ''}`,
+    xhr.status,
+    code,
+    xhr.responseText,
+  )
+}
+
+/**
+ * Whether S3 refused a request because its presigned URL, POST policy or
+ * session token expired. An expired URL has the same `AccessDenied` code as
+ * missing permissions, so only the message tells them apart.
+ */
+export const isExpiredSignatureError = ({ body }: S3ServiceError): boolean =>
+  /<(Code|Message)>[^<]*expired/i.test(body ?? '')
+
 export const isNoSuchUploadError = (err: unknown): boolean =>
   (err as { code?: unknown } | null)?.code === 'NoSuchUpload'

@@ -301,29 +301,31 @@ class S3mini extends S3Client {
    * - Automatic retry with exponential backoff (3 attempts)
    * - Offline detection with automatic resume on reconnect
    * - Stall detection via ProgressTimeout
-   * - One re-sign with fresh credentials on an expired token
+   * - One re-sign, with fresh credentials, on an expired URL or token
    */
   private async signed<T>({
     request,
     signal,
     send,
-    shouldRetryCredentials = true,
+    canSignAgain = true,
   }: {
     request: IT.PresignableRequest
     signal?: AbortSignal
     send: (presigned: IT.PresignedResponse) => Promise<T>
-    shouldRetryCredentials?: boolean
+    canSignAgain?: boolean
   }): Promise<T> {
-    // Wait for online before starting
-    await this.waitForOnline(signal)
-
-    // Check if aborted while waiting for online
-    if (signal?.aborted) {
-      throw new DOMException('Request aborted', 'AbortError')
-    }
-
+    let presigned: IT.PresignedResponse | undefined
     try {
-      return await send(await this.signRequest(request))
+      return await this.resendWhenCutOff(async () => {
+        try {
+          presigned = await this.signRequest(request)
+        } catch (err) {
+          // Right after a reconnect the signer may not be reachable yet. The
+          // previous URL may still work, and sending has its own retries.
+          if (!presigned || this.isOffline()) throw err
+        }
+        return send(presigned)
+      }, signal)
     } catch (err: unknown) {
       // NetworkError or errors with attached XHR (from onAfterResponse throws)
       if (
@@ -340,37 +342,28 @@ class S3mini extends S3Client {
           )
         }
         // HTTP errors (non-2xx responses from NetworkError)
-        const parsedBody = this._parseErrorXml(
-          (name: string) => xhr.getResponseHeader(name),
-          xhr.responseText,
-        )
-        const serviceCode =
-          xhr.getResponseHeader('x-amz-error-code') ?? parsedBody.svcCode
+        const s3Error = U.toServiceError(xhr)
+        const { serviceCode } = s3Error
 
-        // If expired token error and using getCredentials, clear cache and retry once
+        // If the signature or the credentials behind it expired, sign once more
         if (
-          shouldRetryCredentials &&
-          this.getCredentials != null &&
-          serviceCode != null &&
-          ['ExpiredToken', 'InvalidAccessKeyId'].includes(serviceCode)
+          canSignAgain &&
+          (U.isExpiredSignatureError(s3Error) ||
+            (this.getCredentials != null &&
+              serviceCode != null &&
+              ['ExpiredToken', 'InvalidAccessKeyId'].includes(serviceCode)))
         ) {
           this.clearCachedCredentials()
 
-          // Retry with fresh credentials
           return this.signed({
             request,
             signal,
             send,
-            shouldRetryCredentials: false, // prevent infinite recursion
+            canSignAgain: false, // prevent infinite recursion
           })
         }
 
-        throw new U.S3ServiceError(
-          `S3 returned ${xhr.status}${serviceCode ? ` – ${serviceCode}` : ''}`,
-          xhr.status,
-          serviceCode,
-          xhr.responseText,
-        )
+        throw s3Error
       }
 
       throw err
@@ -645,40 +638,6 @@ class S3mini extends S3Client {
   public clearCachedCredentials(): void {
     this.cachedCredentials = undefined
     this.cachedCredentialsPromise = undefined
-  }
-
-  private _parseErrorXml(
-    getHeader: (name: string) => string | null,
-    body: string,
-  ): { svcCode?: string; errorMessage?: string } {
-    const contentType = getHeader('content-type')
-    if (
-      !contentType ||
-      !/^(application|text)\/xml(\s*;|$)/i.test(contentType.trim())
-    ) {
-      return {}
-    }
-    const parsedBody = U.parseXml(body)
-    if (
-      !parsedBody ||
-      typeof parsedBody !== 'object' ||
-      !('Error' in parsedBody) ||
-      !parsedBody.Error ||
-      typeof parsedBody.Error !== 'object'
-    ) {
-      return {}
-    }
-    const error = parsedBody.Error
-    return {
-      svcCode:
-        'Code' in error && typeof error.Code === 'string'
-          ? error.Code
-          : undefined,
-      errorMessage:
-        'Message' in error && typeof error.Message === 'string'
-          ? error.Message
-          : undefined,
-    }
   }
 }
 

@@ -951,6 +951,353 @@ describe('AwsS3', () => {
     })
   })
 
+  describe('dropped connections and expired signatures (#7172)', () => {
+    const companion = 'https://companion.example.com'
+    const bucketUrl = 'https://test-bucket.s3.us-east-1.amazonaws.com'
+    const s3Error = (code: string, message: string) =>
+      new HttpResponse(
+        `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code><Message>${message}</Message></Error>`,
+        { status: 403, headers: { 'Content-Type': 'application/xml' } },
+      )
+    const expired = () => s3Error('AccessDenied', 'Request has expired')
+    const stored = () => new HttpResponse('', { headers: { ETag: '"etag-1"' } })
+
+    /** Fakes the browser's connection state. */
+    function fakeConnection() {
+      const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+      onTestFinished(() => onLine.mockRestore())
+      return {
+        drop: () => onLine.mockReturnValue(false),
+        restore: () => {
+          onLine.mockReturnValue(true)
+          window.dispatchEvent(new Event('online'))
+        },
+      }
+    }
+
+    /**
+     * Companion in front of a bucket. Every signed URL has its own `sig`.
+     * `put` answers part uploads; `attempt` counts from 1 for each part.
+     */
+    function mockCompanion(put: (part: string, attempt: number) => Response) {
+      const signed: string[] = []
+      const sent: { part: string; sig: string }[] = []
+      const complete = vi.fn(() =>
+        HttpResponse.json({ location: `${bucketUrl}/big.dat`, key: 'big.dat' }),
+      )
+      const abort = vi.fn(() => HttpResponse.json({}))
+      network.use(
+        http.post(`${companion}/s3/multipart`, () =>
+          HttpResponse.json({ uploadId: 'up-1', key: 'big.dat' }),
+        ),
+        http.get(`${companion}/s3/multipart/up-1`, () => HttpResponse.json([])),
+        http.get(`${companion}/s3/multipart/up-1/:part`, ({ params }) => {
+          const part = String(params.part)
+          signed.push(part)
+          return HttpResponse.json({
+            url: `${bucketUrl}/big.dat?part=${part}&sig=${signed.length}`,
+          })
+        }),
+        http.post(`${companion}/s3/multipart/up-1/complete`, complete),
+        http.delete(`${companion}/s3/multipart/up-1`, abort),
+        http.put(`${bucketUrl}/big.dat`, ({ request }) => {
+          const { searchParams } = new URL(request.url)
+          const part = searchParams.get('part')!
+          sent.push({ part, sig: searchParams.get('sig')! })
+          return put(part, sent.filter((s) => s.part === part).length)
+        }),
+      )
+      return { signed, sent, complete, abort }
+    }
+
+    /** A 6 MB file: part 1 is 5 MB, part 2 is 1 MB. */
+    function createCore({
+      signing = { companionEndpoint: companion },
+      shouldUseMultipart = true,
+    }: {
+      signing?:
+        | { companionEndpoint: string }
+        | { signRequest: () => Promise<{ url: string }> }
+      shouldUseMultipart?: boolean
+    } = {}) {
+      const core = new Core().use(AwsS3, { ...signing, shouldUseMultipart })
+      const fileId = core.addFile({
+        source: 'test',
+        name: 'big.dat',
+        type: 'application/octet-stream',
+        data: new File([new Uint8Array(6 * MB)], 'big.dat'),
+      })
+      const onError = vi.fn()
+      core.on('upload-error', onError)
+      return { core, fileId, onError }
+    }
+
+    /** Long enough for a wrong resend or error to show up. */
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 300))
+
+    test('sends a part again once the connection is back', async () => {
+      const connection = fakeConnection()
+      const { sent, complete } = mockCompanion((part, attempt) => {
+        if (part !== '1' || attempt > 1) return stored()
+        connection.drop()
+        return HttpResponse.error()
+      })
+      const { core, onError } = createCore()
+      const progress: number[] = []
+      core.on('upload-progress', (_file, { bytesUploaded }) => {
+        progress.push(Number(bytesUploaded))
+      })
+
+      const upload = core.upload()
+      const part1 = () => sent.filter((s) => s.part === '1')
+      await vi.waitFor(() => expect(part1()).toHaveLength(1))
+      await settle()
+      expect(part1()).toHaveLength(1)
+      expect(onError).not.toHaveBeenCalled()
+
+      connection.restore()
+      const result = await upload
+      expect(result?.successful).toHaveLength(1)
+      expect(onError).not.toHaveBeenCalled()
+      expect(part1()).toHaveLength(2)
+      // The first URL may have expired while offline.
+      expect(part1()[0].sig).not.toBe(part1()[1].sig)
+      expect(complete).toHaveBeenCalledTimes(1)
+      expect(Math.max(...progress)).toBe(6 * MB)
+    })
+
+    test('gives up on a request cut off by every reconnect', async () => {
+      const connection = fakeConnection()
+      const { core, onError } = createCore({
+        signing: { signRequest: async () => ({ url: `${bucketUrl}/big.dat` }) },
+        shouldUseMultipart: false,
+      })
+      // Reconnect only once the client waits for it. Core listens too, so this
+      // comes after creating it.
+      const listen = window.addEventListener.bind(window)
+      const spy = vi
+        .spyOn(window, 'addEventListener')
+        .mockImplementation((type: string, listener: any, options?: any) => {
+          listen(type, listener, options)
+          if (type === 'online') setTimeout(connection.restore)
+        })
+      onTestFinished(() => spy.mockRestore())
+      const put = vi.fn(() => {
+        connection.drop()
+        return HttpResponse.error()
+      })
+      network.use(http.put(`${bucketUrl}/big.dat`, put))
+
+      await core.upload()
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(put).toHaveBeenCalledTimes(11)
+    })
+
+    test('cancelling while offline sends nothing more but the abort', async () => {
+      const connection = fakeConnection()
+      const { sent, complete, abort } = mockCompanion(() => {
+        connection.drop()
+        return HttpResponse.error()
+      })
+      const { core, onError } = createCore()
+
+      const upload = core.upload()
+      await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0))
+      await settle()
+      const sentBefore = sent.length
+      core.cancelAll()
+      await upload
+      expect(abort).not.toHaveBeenCalled()
+
+      connection.restore()
+      await vi.waitFor(() => expect(abort).toHaveBeenCalledTimes(1))
+      await settle()
+      expect(sent).toHaveLength(sentBefore)
+      expect(complete).not.toHaveBeenCalled()
+      expect(onError).not.toHaveBeenCalled()
+    })
+
+    test('pausing while offline holds the upload until it is resumed', async () => {
+      const connection = fakeConnection()
+      let cutOff = true
+      const { sent } = mockCompanion(() => {
+        if (!cutOff) return stored()
+        connection.drop()
+        return HttpResponse.error()
+      })
+      const { core, fileId, onError } = createCore()
+
+      const upload = core.upload()
+      await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0))
+      await settle()
+      const sentBefore = sent.length
+      core.pauseResume(fileId)
+      cutOff = false
+      connection.restore()
+      await settle()
+      expect(sent).toHaveLength(sentBefore)
+
+      core.pauseResume(fileId)
+      const result = await upload
+      expect(result?.successful).toHaveLength(1)
+      expect(onError).not.toHaveBeenCalled()
+    })
+
+    test('gets a new URL for a part whose URL expired', async () => {
+      const { signed, sent } = mockCompanion((_part, attempt) =>
+        attempt === 1 ? expired() : stored(),
+      )
+      const { core, onError } = createCore()
+
+      const result = await core.upload()
+      expect(onError).not.toHaveBeenCalled()
+      expect(result?.successful).toHaveLength(1)
+      expect([...signed].sort()).toEqual(['1', '1', '2', '2'])
+      // No URL was used twice.
+      expect(new Set(sent.map((s) => s.sig)).size).toBe(4)
+    })
+
+    test('signs a part only once more when new URLs are expired too', async () => {
+      const { signed, sent } = mockCompanion((part) =>
+        part === '1' ? expired() : stored(),
+      )
+      const { core, onError } = createCore()
+
+      await core.upload()
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(onError.mock.calls[0][1].message).toBe(
+        'S3 returned 403 – AccessDenied',
+      )
+      expect(signed.filter((part) => part === '1')).toHaveLength(2)
+      expect(sent.filter((s) => s.part === '1')).toHaveLength(2)
+    })
+
+    test('fails at once with the S3 error on a permission 403', async () => {
+      const { signed, sent } = mockCompanion((part) =>
+        part === '1' ? s3Error('AccessDenied', 'Access Denied') : stored(),
+      )
+      const { core, onError } = createCore()
+
+      await core.upload()
+      expect(onError).toHaveBeenCalledTimes(1)
+      const error = onError.mock.calls[0][1]
+      expect(error.message).toBe('S3 returned 403 – AccessDenied')
+      expect(error.request.status).toBe(403)
+      expect(signed.filter((part) => part === '1')).toHaveLength(1)
+      expect(sent.filter((s) => s.part === '1')).toHaveLength(1)
+    })
+
+    test('gets a new policy for a single-part Companion upload', async () => {
+      let signatures = 0
+      network.use(
+        http.get(`${companion}/s3/params`, () => {
+          signatures++
+          return HttpResponse.json({
+            url: bucketUrl,
+            fields: { key: `big-${signatures}.dat` },
+          })
+        }),
+        http.post(`${bucketUrl}/`, () =>
+          signatures === 1
+            ? s3Error(
+                'AccessDenied',
+                'Invalid according to Policy: Policy expired.',
+              )
+            : new HttpResponse('', { status: 201 }),
+        ),
+      )
+      const { core } = createCore({ shouldUseMultipart: false })
+
+      const result = await core.upload()
+      expect(signatures).toBe(2)
+      expect(result?.successful?.[0].response?.body?.key).toBe('big-2.dat')
+    })
+
+    test('signRequest: a signer cut off by a drop runs again once back', async () => {
+      const connection = fakeConnection()
+      network.use(http.put(`${bucketUrl}/big.dat`, stored))
+      const signRequest = vi
+        .fn(() => Promise.resolve({ url: `${bucketUrl}/big.dat` }))
+        .mockImplementationOnce(() => {
+          connection.drop()
+          return Promise.reject(new TypeError('Failed to fetch'))
+        })
+      const { core, onError } = createCore({
+        signing: { signRequest },
+        shouldUseMultipart: false,
+      })
+
+      const upload = core.upload()
+      await vi.waitFor(() => expect(signRequest).toHaveBeenCalledTimes(1))
+      await settle()
+      expect(signRequest).toHaveBeenCalledTimes(1)
+      expect(onError).not.toHaveBeenCalled()
+
+      connection.restore()
+      expect((await upload)?.successful).toHaveLength(1)
+      expect(signRequest).toHaveBeenCalledTimes(2)
+    })
+
+    test('signRequest: uses the previous URL if signing fails after a reconnect', async () => {
+      const connection = fakeConnection()
+      const put = vi.fn(() => {
+        if (put.mock.calls.length > 1) return stored()
+        connection.drop()
+        return HttpResponse.error()
+      })
+      network.use(http.put(`${bucketUrl}/big.dat`, put))
+      const signRequest = vi
+        .fn(() => Promise.resolve({ url: `${bucketUrl}/big.dat` }))
+        .mockResolvedValueOnce({ url: `${bucketUrl}/big.dat` })
+        .mockRejectedValue(new TypeError('Failed to fetch'))
+      const { core, onError } = createCore({
+        signing: { signRequest },
+        shouldUseMultipart: false,
+      })
+
+      const upload = core.upload()
+      await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+      await settle()
+      connection.restore()
+      expect((await upload)?.successful).toHaveLength(1)
+      expect(onError).not.toHaveBeenCalled()
+      expect(put).toHaveBeenCalledTimes(2)
+      expect(signRequest).toHaveBeenCalledTimes(2)
+    })
+
+    test('signRequest: survives two drops with an expired URL in between', async () => {
+      const connection = fakeConnection()
+      const cutOff = () => {
+        connection.drop()
+        return HttpResponse.error()
+      }
+      const responses = [cutOff, expired, cutOff, stored]
+      const put = vi.fn(() => responses.shift()!())
+      network.use(http.put(`${bucketUrl}/big.dat`, put))
+      const signRequest = vi.fn(async () => ({ url: `${bucketUrl}/big.dat` }))
+      const { core, onError } = createCore({
+        signing: { signRequest },
+        shouldUseMultipart: false,
+      })
+
+      const upload = core.upload()
+      await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+      await settle()
+      expect(put).toHaveBeenCalledTimes(1)
+      connection.restore()
+      await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(3))
+      await settle()
+      expect(put).toHaveBeenCalledTimes(3)
+      connection.restore()
+
+      const result = await upload
+      expect(onError).not.toHaveBeenCalled()
+      expect(result?.successful).toHaveLength(1)
+      expect(put).toHaveBeenCalledTimes(4)
+      expect(signRequest).toHaveBeenCalledTimes(4)
+    })
+  })
+
   describe('abort', () => {
     test('aborts when file is removed', async () => {
       const signRequest = vi

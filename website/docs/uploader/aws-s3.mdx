@@ -378,7 +378,8 @@ and a `Content-Type` on the `POST` that completes a multipart upload replaces
 the `application/xml` Uppy needs there.
 
 **Errors in `signRequest`:** `@uppy/aws-s3` does not automatically retry
-`signRequest()` itself. If `signRequest()` throws or rejects (for example,
+`signRequest()` itself, except when the browser went offline during the call.
+Otherwise, if `signRequest()` throws or rejects (for example,
 because your signing endpoint returned a non-2xx response), the upload fails
 immediately and emits [`upload-error`](/docs/uppy/#upload-error) with that
 error. Implement retries inside `signRequest()` for transient signer failures,
@@ -474,11 +475,16 @@ with built-in defaults (there is no `retryDelays` option in Uppy 6):
 - **Offline handling:** before starting a request, if
   `navigator.onLine === false`, the client waits for the browser’s `online`
   event. If connectivity drops while a request is already in flight and it fails
-  while offline, it is not retried automatically: the upload fails with
-  [`upload-error`](/docs/uppy/#upload-error), and retrying once back online
-  resumes multipart uploads from already-uploaded parts.
+  while offline, the client waits for `online` again, then signs and sends the
+  request again, up to 10 times per request.
+- **Expired URLs:** when S3 refuses a request because its presigned URL or POST
+  policy has expired, the client signs the request again (through Companion,
+  [`signRequest()`](#signrequestrequest), or
+  [`getCredentials()`](#getcredentials)) and retries it once. A `403` for
+  missing permissions fails immediately.
 - **Signing calls:** errors thrown or rejected by
-  [`signRequest()`](#signrequestrequest) are **not** automatically retried.
+  [`signRequest()`](#signrequestrequest) are **not** automatically retried,
+  except when the browser is offline at that moment.
   In [`getCredentials()`](#getcredentials) mode, an `ExpiredToken` or
   `InvalidAccessKeyId` response from S3 clears the credential cache, calls
   `getCredentials()` again, and retries the request once.

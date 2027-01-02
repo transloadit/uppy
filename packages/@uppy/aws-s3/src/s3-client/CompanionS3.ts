@@ -21,8 +21,8 @@ class S3Companion extends S3Client {
   }
 
   /**
-   * Sends a JSON request to Companion through `_request`, so it gets the same
-   * retries, abort and offline handling as the S3 requests themselves.
+   * Sends a JSON request to Companion, with the same retries, abort and offline
+   * handling as the S3 requests themselves.
    */
   private async _fetchJson<T>(
     path: string,
@@ -34,13 +34,17 @@ class S3Companion extends S3Client {
   ): Promise<T> {
     const data = body === undefined ? undefined : JSON.stringify(body)
     try {
-      const xhr = await this._request({
-        url: `${this.companionEndpoint}/s3${path}`,
-        method,
-        data,
-        contentType: data ? 'application/json' : undefined,
+      const xhr = await this.resendWhenCutOff(
+        () =>
+          this.xhr({
+            url: `${this.companionEndpoint}/s3${path}`,
+            method,
+            data,
+            contentType: data ? 'application/json' : undefined,
+            signal,
+          }),
         signal,
-      })
+      )
       return xhr.responseText ? JSON.parse(xhr.responseText) : (null as T)
     } catch (err) {
       // Only status 0 is a real network error; anything else is an HTTP
@@ -60,28 +64,32 @@ class S3Companion extends S3Client {
     }
   }
 
-  private async _request({
-    url,
-    method,
-    data,
-    onProgress,
-    signal,
-    contentType,
-  }: {
-    url: string
-    method: IT.HttpMethod
-    data?: XMLHttpRequestBodyInit
-    onProgress?: IT.OnProgressFn
-    signal?: AbortSignal
-    contentType?: string
-  }): Promise<XMLHttpRequest> {
-    // Wait for online before starting
-    await this.waitForOnline(signal)
-
-    return this.xhr({ url, method, data, onProgress, signal, contentType })
+  /**
+   * Has Companion sign a request and hands the result to `send`. Signs once
+   * more if S3 says the signature expired, e.g. while the device was asleep.
+   */
+  private async _sendSigned<Signed, T>(
+    sign: () => Promise<Signed>,
+    send: (signed: Signed) => Promise<T>,
+    signal?: AbortSignal,
+    canSignAgain = true,
+  ): Promise<T> {
+    try {
+      return await this.resendWhenCutOff(async () => send(await sign()), signal)
+    } catch (err) {
+      // Only HTTP error responses from S3: `_fetchJson` has already turned
+      // Companion's into plain errors, and status 0 is a real network error.
+      if (!(err instanceof NetworkError) || !err.request?.status) throw err
+      const { request } = err
+      const s3Error = U.toServiceError(request)
+      if (canSignAgain && U.isExpiredSignatureError(s3Error)) {
+        return this._sendSigned(sign, send, signal, false)
+      }
+      throw Object.assign(s3Error, { request })
+    }
   }
 
-  public override async putObject({
+  public override putObject({
     key: requestedKey,
     data,
     fileType = C.DEFAULT_STREAM_CONTENT_TYPE,
@@ -96,13 +104,16 @@ class S3Companion extends S3Client {
         Object.entries(metadata).map(([k, v]) => [`metadata[${k}]`, String(v)]),
       ),
     })
-    const { url, fields } = await this._fetchJson<{
-      url: string
-      fields: Record<string, string>
-    }>(`/params?${searchParams}`, { signal })
-
-    await this.waitForOnline(signal)
-    return this.postObject({ url, fields, data, onProgress, signal })
+    return this._sendSigned(
+      () =>
+        this._fetchJson<{ url: string; fields: Record<string, string> }>(
+          `/params?${searchParams}`,
+          { signal },
+        ),
+      ({ url, fields }) =>
+        this.postObject({ url, fields, data, onProgress, signal }),
+      signal,
+    )
   }
 
   public override async createMultipartUpload({
@@ -138,18 +149,15 @@ class S3Companion extends S3Client {
     onProgress,
     signal,
   }: IT.UploadPartParams) {
-    const { url } = await this._fetchJson<{ url: string }>(
-      `/multipart/${encodeURIComponent(uploadId)}/${encodeURIComponent(partNumber)}?${new URLSearchParams({ key })}`,
-      { signal },
-    )
-
-    const xhr = await this._request({
-      url,
-      method: 'PUT',
-      data,
-      onProgress,
+    const xhr = await this._sendSigned(
+      () =>
+        this._fetchJson<{ url: string }>(
+          `/multipart/${encodeURIComponent(uploadId)}/${encodeURIComponent(partNumber)}?${new URLSearchParams({ key })}`,
+          { signal },
+        ),
+      ({ url }) => this.xhr({ url, method: 'PUT', data, onProgress, signal }),
       signal,
-    })
+    )
 
     const etag = U.sanitizeETag(xhr.getResponseHeader('etag'))
     if (etag == null) {

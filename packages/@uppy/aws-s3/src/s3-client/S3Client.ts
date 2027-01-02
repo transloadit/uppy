@@ -2,7 +2,12 @@ import type * as IT from './types.js'
 
 import { fetcher } from '@uppy/core/utils'
 
+import * as C from './consts.js'
 import * as U from './utils.js'
+
+/** Client errors won't go away by sending the same request again, except 429 (rate limit). */
+const isRetryable = ({ status }: XMLHttpRequest): boolean =>
+  status < 400 || status >= 500 || status === 429
 
 abstract class S3Client {
   readonly requestAbortTimeout?: number
@@ -67,6 +72,45 @@ abstract class S3Client {
     })
   }
 
+  /**
+   * Runs `send` once the browser is online. When the browser goes offline
+   * during it, waits for the connection and runs it again. `send` includes the
+   * signing, since the URL may have expired in the meantime.
+   *
+   * This covers every request, as `fetcher`'s own retries do, also when S3 may
+   * have handled it and only the response was lost. A part is then overwritten
+   * with the same bytes; so is an object, unless the signer picks a new key and
+   * the first copy stays behind, as after a manual retry. A second create
+   * leaves an empty multipart upload behind. A second complete never stores
+   * anything twice, but may fail with `NoSuchUpload` for a file that is already
+   * stored; without it, that file would fail too.
+   */
+  protected async resendWhenCutOff<T>(
+    send: () => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    for (let resends = 0; ; resends++) {
+      await this.waitForOnline(signal)
+      if (signal?.aborted) {
+        throw new DOMException('Request aborted', 'AbortError')
+      }
+      try {
+        return await send()
+      } catch (err) {
+        // Without a `request` it is an app's signer that failed, e.g. its fetch.
+        const { name, request } = (err ?? {}) as Error & {
+          request?: XMLHttpRequest | null
+        }
+        const cutOff =
+          this.isOffline() &&
+          name !== 'AbortError' &&
+          (request == null || isRetryable(request))
+        if (!cutOff || resends >= C.MAX_OFFLINE_RESENDS) throw err
+      }
+    }
+  }
+
+  /** Sends one request. Call it through `resendWhenCutOff`. */
   protected xhr({
     url,
     method,
@@ -84,11 +128,6 @@ abstract class S3Client {
     contentType?: string
     headers?: Record<string, string>
   }) {
-    // Check if aborted while waiting for online
-    if (signal?.aborted) {
-      throw new DOMException('Request aborted', 'AbortError')
-    }
-
     return fetcher(url, {
       method,
       // XHR natively supports ArrayBuffer, Uint8Array, Blob, and string
@@ -103,20 +142,8 @@ abstract class S3Client {
       signal,
       timeout: this.requestAbortTimeout,
       retries: 3,
-      /**
-       * Retry logic:
-       * - Retries: 5xx server errors, 429 rate limiting
-       * - Skips: 4xx client errors (except 429), offline (handled separately)
-       */
-      shouldRetry: (xhr) => {
-        // If offline, don't retry via fetcher - our handler will resume
-        if (this.isOffline()) return false
-        // Don't retry client errors (except 429 rate limit)
-        if (xhr.status >= 400 && xhr.status < 500 && xhr.status !== 429) {
-          return false
-        }
-        return true
-      },
+      // Offline, `resendWhenCutOff` takes over from fetcher's timed retries.
+      shouldRetry: (xhr) => !this.isOffline() && isRetryable(xhr),
       onUploadProgress: (event) => {
         if (event.lengthComputable && onProgress) {
           onProgress(event.loaded, event.total)
