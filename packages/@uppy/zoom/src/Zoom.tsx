@@ -24,7 +24,7 @@ import packageJson from '../package.json' with { type: 'json' }
 import locale from './locale.js'
 
 export type ZoomOptions = CompanionPluginOptions & {
-  locale?: LocaleStrings<typeof locale>
+  locale?: LocaleStrings<typeof locale> | undefined
 }
 
 export default class Zoom<M extends Meta, B extends Body>
@@ -83,8 +83,8 @@ export default class Zoom<M extends Meta, B extends Body>
 
     this.defaultLocale = locale
 
+    this.titleLocaleKey = 'pluginNameZoom'
     this.i18nInit()
-    this.title = this.i18n('pluginNameZoom')
 
     this.render = this.render.bind(this)
   }

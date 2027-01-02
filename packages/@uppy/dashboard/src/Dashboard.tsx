@@ -1131,6 +1131,7 @@ export default class Dashboard<M extends Meta, B extends Body> extends UIPlugin<
     const plugin = this.uppy.getPlugin(target.id) as any
     return {
       ...target,
+      name: plugin.title || target.name,
       icon: plugin.icon || this.opts.defaultPickerIcon,
       render: plugin.render,
     }

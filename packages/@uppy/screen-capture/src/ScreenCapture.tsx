@@ -53,7 +53,7 @@ export interface ScreenCaptureOptions extends UIPluginOptions {
   userMediaConstraints?: MediaStreamConstraints
   preferredVideoMimeType?: string
   preferredImageMimeType?: SupportedImageType
-  locale?: LocaleStrings<typeof locale>
+  locale?: LocaleStrings<typeof locale> | undefined
   enableScreenshots?: boolean
 }
 
@@ -146,8 +146,8 @@ export default class ScreenCapture<
 
     this.defaultLocale = locale
 
+    this.titleLocaleKey = 'pluginNameScreenCapture'
     this.i18nInit()
-    this.title = this.i18n('pluginNameScreenCapture')
 
     // uppy plugin class related
     this.install = this.install.bind(this)

@@ -3,9 +3,12 @@ import '@uppy/dashboard/css/style.css'
 
 import type { Meta, UIPluginOptions } from '@uppy/core'
 
+import Audio from '@uppy/audio'
 import Uppy, { UIPlugin } from '@uppy/core'
 import Dashboard from '@uppy/dashboard'
+import ScreenCapture from '@uppy/screen-capture'
 import Url from '@uppy/url'
+import Webcam from '@uppy/webcam'
 import { expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
@@ -18,6 +21,55 @@ function render(html: string) {
   document.body.appendChild(root)
   return root
 }
+
+test('refreshes the source tab and open picker heading without remounting', async () => {
+  using uppy = new Uppy()
+    .use(Dashboard, { inline: true, target: render('') })
+    .use(Url, { companionUrl: 'https://example.test' })
+  const url = uppy.getPlugin('Url')!
+  const dashboard = uppy.getPlugin('Dashboard')!
+
+  await expect.element(page.getByRole('tab', { name: 'Link' })).toBeVisible()
+  uppy.setOptions({ locale: { strings: { pluginNameUrl: 'Web link' } } })
+  await page.getByRole('tab', { name: 'Web link' }).click()
+  const heading = page.getByRole('tabpanel').getByRole('heading')
+  await expect.element(heading).toHaveTextContent('Import from Web link')
+  url.setOptions({ locale: { strings: { pluginNameUrl: 'Address' } } })
+  expect(url.title).toBe('Address')
+  await expect.element(heading).toHaveTextContent('Import from Address')
+  url.setOptions({ locale: { strings: {} } })
+  await expect.element(heading).toHaveTextContent('Import from Web link')
+  uppy.setOptions({ locale: undefined })
+  await expect.element(heading).toHaveTextContent('Import from Link')
+  expect(uppy.getPlugin('Url')).toBe(url)
+  dashboard.hideAllPanels()
+  await expect.element(page.getByRole('tab', { name: 'Link' })).toBeVisible()
+})
+
+test('refreshes capture source titles using their own translation keys', () => {
+  using uppy = new Uppy()
+    .use(Dashboard, { inline: true, target: render('') })
+    .use(Audio)
+    .use(ScreenCapture)
+    .use(Webcam)
+  const titles = () => [
+    uppy.getPlugin('Audio')!.title,
+    uppy.getPlugin('ScreenCapture')!.title,
+    uppy.getPlugin('Webcam')!.title,
+  ]
+  uppy.setOptions({
+    locale: {
+      strings: {
+        pluginNameAudio: 'Microphone',
+        pluginNameScreenCapture: 'Screen',
+        pluginNameCamera: 'Video',
+      },
+    },
+  })
+  expect(titles()).toEqual(['Microphone', 'Screen', 'Video'])
+  uppy.setOptions({ locale: { strings: {} } })
+  expect(titles()).toEqual(['Audio', 'Screencast', 'Camera'])
+})
 
 test('Basic Dashboard functionality works in the browser', async () => {
   render('<div id="uppy"></div>')

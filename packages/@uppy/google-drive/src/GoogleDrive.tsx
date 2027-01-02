@@ -31,7 +31,7 @@ declare module '@uppy/core' {
 }
 
 export type GoogleDriveOptions = CompanionPluginOptions & {
-  locale?: LocaleStrings<typeof locale>
+  locale?: LocaleStrings<typeof locale> | undefined
 }
 
 export default class GoogleDrive<M extends Meta, B extends Body>
@@ -111,8 +111,8 @@ export default class GoogleDrive<M extends Meta, B extends Body>
 
     this.defaultLocale = locale
 
+    this.titleLocaleKey = 'pluginNameGoogleDrive'
     this.i18nInit()
-    this.title = this.i18n('pluginNameGoogleDrive')
 
     this.render = this.render.bind(this)
   }

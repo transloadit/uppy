@@ -86,11 +86,15 @@ export default class BasePlugin<
 
   setOptions(newOpts: Partial<Opts>): void {
     this.opts = { ...this.opts, ...newOpts }
-    this.setPluginState(undefined) // so that UI re-renders with new options
     this.i18nInit()
   }
 
   i18nInit(): void {
+    this.initTranslator()
+    this.setPluginState(undefined) // so that UI re-renders and we see the updated locale
+  }
+
+  protected initTranslator(): void {
     // Uppy's layers, not the merged uppy.locale, so each string keeps the
     // plural rule of the locale it came from.
     const translator = new Translator([
@@ -101,7 +105,6 @@ export default class BasePlugin<
     ])
     this.i18n = translator.translate.bind(translator)
     this.i18nArray = translator.translateArray.bind(translator)
-    this.setPluginState(undefined) // so that UI re-renders and we see the updated locale
   }
 
   /**

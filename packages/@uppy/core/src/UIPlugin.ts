@@ -5,6 +5,9 @@ import type { Body, Meta } from './utils/index.js'
 import { render } from 'preact'
 
 import BasePlugin from './BasePlugin.js'
+
+const translatedTitleSymbol = Symbol('translatedTitle')
+
 import { findDOMElement, getTextDirection } from './utils/index.js'
 
 /**
@@ -52,6 +55,21 @@ class UIPlugin<
   parent: unknown
 
   title!: string
+
+  protected titleLocaleKey?: string
+
+  protected override initTranslator(): void {
+    super.initTranslator()
+    // Keep an application-assigned title when refreshing translations.
+    // Compare against the last generated value (via a proxy-safe symbol)
+    // rather than turning `title` into an accessor, which would break TS
+    // subclasses declaring `title` as a class field.
+    const self = this as { [translatedTitleSymbol]?: string }
+    if (this.titleLocaleKey && this.title === self[translatedTitleSymbol]) {
+      this.title = this.i18n(this.titleLocaleKey)
+      self[translatedTitleSymbol] = this.title
+    }
+  }
 
   getTargetPlugin<Me extends Meta, Bo extends Body>(
     target: PluginTarget<Me, Bo>,

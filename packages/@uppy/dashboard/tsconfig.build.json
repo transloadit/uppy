@@ -5,6 +5,9 @@
       "path": "../../../private/msw-setup/tsconfig.build.json"
     },
     {
+      "path": "../audio/tsconfig.build.json"
+    },
+    {
       "path": "../core/tsconfig.build.json"
     },
     {
@@ -12,6 +15,9 @@
     },
     {
       "path": "../google-drive/tsconfig.build.json"
+    },
+    {
+      "path": "../screen-capture/tsconfig.build.json"
     },
     {
       "path": "../thumbnail-generator/tsconfig.build.json"

@@ -708,8 +708,13 @@ export class Uppy<
     if (newOpts.locale) {
       this.iteratePlugins((plugin) => {
         // Refresh translations and cached labels without replacing plugin options.
+        // Intentionally keeps RemoteSources reinstall behavior from #7135 so
+        // cached restriction messages refresh too.
         plugin.setOptions({})
       })
+    } else if ('locale' in newOpts) {
+      // Clearing the locale should not reinstall presets and lose their selections.
+      this.iteratePlugins((plugin) => plugin.i18nInit())
     }
 
     // Note: this is not the preact `setState`, it's an internal function that has the same name.
