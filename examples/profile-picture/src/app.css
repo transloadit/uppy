@@ -1,0 +1,17 @@
+@import 'tailwindcss';
+
+body {
+  background: var(--color-slate-50);
+  color: var(--color-slate-900);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-slate-900);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0s !important;
+  }
+}
