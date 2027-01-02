@@ -80,7 +80,8 @@ abstract class S3Client {
    * This covers every request, as `fetcher`'s own retries do, also when S3 may
    * have handled it and only the response was lost. A part is then overwritten
    * with the same bytes; so is an object, unless the signer picks a new key and
-   * the first copy stays behind, as after a manual retry. A second create
+   * the first copy stays behind, as after a manual retry. Companion does that
+   * only when the first signature expired. A second create
    * leaves an empty multipart upload behind. A second complete never stores
    * anything twice, but may fail with `NoSuchUpload` for a file that is already
    * stored; without it, that file would fail too.

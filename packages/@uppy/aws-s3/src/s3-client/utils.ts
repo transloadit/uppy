@@ -250,8 +250,19 @@ export function toServiceError(xhr: XMLHttpRequest): S3ServiceError {
  * session token expired. An expired URL has the same `AccessDenied` code as
  * missing permissions, so only the message tells them apart.
  */
-export const isExpiredSignatureError = ({ body }: S3ServiceError): boolean =>
-  /<(Code|Message)>[^<]*expired/i.test(body ?? '')
+export const isExpiredSignatureError = ({
+  serviceCode,
+  body,
+}: S3ServiceError): boolean =>
+  serviceCode === 'ExpiredToken' ||
+  /<Code>ExpiredToken<|<Message>[^<]*\b(request|policy|token|signature|url) (has |is )?expired/i.test(
+    body ?? '',
+  )
+
+/** Whether an app's signer failed because of the network: what `fetch` throws, or an XHR without a response. */
+export const isNetworkFailure = (err: unknown): boolean =>
+  err instanceof TypeError ||
+  (err as { request?: { status?: unknown } } | null)?.request?.status === 0
 
 export const isNoSuchUploadError = (err: unknown): boolean =>
   (err as { code?: unknown } | null)?.code === 'NoSuchUpload'

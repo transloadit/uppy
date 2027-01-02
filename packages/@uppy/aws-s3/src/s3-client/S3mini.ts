@@ -321,8 +321,11 @@ class S3mini extends S3Client {
           presigned = await this.signRequest(request)
         } catch (err) {
           // Right after a reconnect the signer may not be reachable yet. The
-          // previous URL may still work, and sending has its own retries.
-          if (!presigned || this.isOffline()) throw err
+          // previous URL may still work, and sending has its own retries. Only
+          // for network errors: a signer that refuses or aborts has the say.
+          if (!presigned || this.isOffline() || !U.isNetworkFailure(err)) {
+            throw err
+          }
         }
         return send(presigned)
       }, signal)
@@ -350,8 +353,7 @@ class S3mini extends S3Client {
           canSignAgain &&
           (U.isExpiredSignatureError(s3Error) ||
             (this.getCredentials != null &&
-              serviceCode != null &&
-              ['ExpiredToken', 'InvalidAccessKeyId'].includes(serviceCode)))
+              serviceCode === 'InvalidAccessKeyId'))
         ) {
           this.clearCachedCredentials()
 

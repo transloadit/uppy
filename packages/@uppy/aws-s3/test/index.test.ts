@@ -972,6 +972,22 @@ describe('AwsS3', () => {
           onLine.mockReturnValue(true)
           window.dispatchEvent(new Event('online'))
         },
+        /**
+         * Reconnects as soon as the client waits for it. Core listens too, so
+         * call this after creating it.
+         */
+        restoreOnWait() {
+          const listen = window.addEventListener.bind(window)
+          const spy = vi
+            .spyOn(window, 'addEventListener')
+            .mockImplementation(
+              (type: string, listener: any, options?: any) => {
+                listen(type, listener, options)
+                if (type === 'online') setTimeout(this.restore)
+              },
+            )
+          onTestFinished(() => spy.mockRestore())
+        },
       }
     }
 
@@ -1072,16 +1088,7 @@ describe('AwsS3', () => {
         signing: { signRequest: async () => ({ url: `${bucketUrl}/big.dat` }) },
         shouldUseMultipart: false,
       })
-      // Reconnect only once the client waits for it. Core listens too, so this
-      // comes after creating it.
-      const listen = window.addEventListener.bind(window)
-      const spy = vi
-        .spyOn(window, 'addEventListener')
-        .mockImplementation((type: string, listener: any, options?: any) => {
-          listen(type, listener, options)
-          if (type === 'online') setTimeout(connection.restore)
-        })
-      onTestFinished(() => spy.mockRestore())
+      connection.restoreOnWait()
       const put = vi.fn(() => {
         connection.drop()
         return HttpResponse.error()
@@ -1091,6 +1098,21 @@ describe('AwsS3', () => {
       await core.upload()
       expect(onError).toHaveBeenCalledTimes(1)
       expect(put).toHaveBeenCalledTimes(11)
+    })
+
+    test('gives up on a Companion signer cut off by every reconnect', async () => {
+      const connection = fakeConnection()
+      const { core, onError } = createCore({ shouldUseMultipart: false })
+      connection.restoreOnWait()
+      const params = vi.fn(() => {
+        connection.drop()
+        return HttpResponse.error()
+      })
+      network.use(http.get(`${companion}/s3/params`, params))
+
+      await core.upload()
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(params).toHaveBeenCalledTimes(11)
     })
 
     test('cancelling while offline sends nothing more but the abort', async () => {
@@ -1211,6 +1233,89 @@ describe('AwsS3', () => {
       const result = await core.upload()
       expect(signatures).toBe(2)
       expect(result?.successful?.[0].response?.body?.key).toBe('big-2.dat')
+    })
+
+    test('sends a single-part Companion upload to the same key after a drop', async () => {
+      const connection = fakeConnection()
+      let signatures = 0
+      const post = vi.fn(() => {
+        if (post.mock.calls.length > 1) {
+          return new HttpResponse('', { status: 201 })
+        }
+        connection.drop()
+        return HttpResponse.error()
+      })
+      network.use(
+        http.get(`${companion}/s3/params`, () => {
+          signatures++
+          return HttpResponse.json({
+            url: bucketUrl,
+            fields: { key: `big-${signatures}.dat` },
+          })
+        }),
+        http.post(`${bucketUrl}/`, post),
+      )
+      const { core } = createCore({ shouldUseMultipart: false })
+      connection.restoreOnWait()
+
+      const result = await core.upload()
+      expect(post).toHaveBeenCalledTimes(2)
+      // S3 may have stored the first one, so a new key could leave a copy.
+      expect(result?.successful?.[0].response?.body?.key).toBe('big-1.dat')
+      expect(signatures).toBe(1)
+    })
+
+    test('gets a new URL when only the header says the token expired', async () => {
+      const { signed } = mockCompanion((_part, attempt) =>
+        attempt === 1
+          ? new HttpResponse('', {
+              status: 400,
+              headers: { 'x-amz-error-code': 'ExpiredToken' },
+            })
+          : stored(),
+      )
+      const { core, onError } = createCore()
+
+      await core.upload()
+      expect(onError).not.toHaveBeenCalled()
+      expect([...signed].sort()).toEqual(['1', '1', '2', '2'])
+    })
+
+    test('does not sign again when something else expired', async () => {
+      const { signed } = mockCompanion((part) =>
+        part === '1'
+          ? s3Error('AccessDenied', 'The account subscription expired')
+          : stored(),
+      )
+      const { core, onError } = createCore()
+
+      await core.upload()
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(signed.filter((part) => part === '1')).toHaveLength(1)
+    })
+
+    test('signRequest: a refusal after a reconnect fails the upload', async () => {
+      const connection = fakeConnection()
+      const put = vi.fn(() => {
+        if (put.mock.calls.length > 1) return stored()
+        connection.drop()
+        return HttpResponse.error()
+      })
+      network.use(http.put(`${bucketUrl}/big.dat`, put))
+      const signRequest = vi
+        .fn(() => Promise.resolve({ url: `${bucketUrl}/big.dat` }))
+        .mockResolvedValueOnce({ url: `${bucketUrl}/big.dat` })
+        .mockRejectedValue(new Error('Not allowed'))
+      const { core, onError } = createCore({
+        signing: { signRequest },
+        shouldUseMultipart: false,
+      })
+      connection.restoreOnWait()
+
+      await core.upload()
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(onError.mock.calls[0][1].message).toBe('Not allowed')
+      expect(put).toHaveBeenCalledTimes(1)
     })
 
     test('signRequest: a signer cut off by a drop runs again once back', async () => {
