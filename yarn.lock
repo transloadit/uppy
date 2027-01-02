@@ -13494,6 +13494,30 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"example-profile-picture@workspace:examples/profile-picture":
+  version: 0.0.0-use.local
+  resolution: "example-profile-picture@workspace:examples/profile-picture"
+  dependencies:
+    "@tailwindcss/vite": "npm:^4.3.3"
+    "@types/node": "npm:^22.20.1"
+    "@types/react": "npm:^19.3.4"
+    "@types/react-dom": "npm:^19.3.0"
+    "@uppy/core": "npm:*"
+    "@uppy/react": "npm:*"
+    "@uppy/xhr-upload": "npm:*"
+    "@vitejs/plugin-react": "npm:^6.1.2"
+    "@vitest/browser-playwright": "npm:^5.1.2"
+    playwright: "npm:1.66.0"
+    react: "npm:^19.3.1"
+    react-dom: "npm:^19.3.1"
+    tailwindcss: "npm:^4.3.3"
+    typescript: "npm:^7.0.2"
+    vite: "npm:^8.3.5"
+    vitest: "npm:^5.1.2"
+    vitest-browser-react: "npm:^2.3.0"
+  languageName: unknown
+  linkType: soft
+
 "example-react@workspace:examples/react":
   version: 0.0.0-use.local
   resolution: "example-react@workspace:examples/react"

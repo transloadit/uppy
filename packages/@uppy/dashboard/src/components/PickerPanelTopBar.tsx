@@ -103,11 +103,9 @@ function UploadStatus<M extends Meta, B extends Body>({
 
 interface PanelTopBarProps<M extends Meta, B extends Body>
   extends UploadStatusProps<M, B> {
-  allowNewUpload: boolean
+  canAddFiles: boolean
   i18n: I18n
   hideCancelButton: boolean
-  maxNumberOfFiles: number | null
-  totalFileCount: number
   toggleAddFilesPanel: (enabled: boolean) => void
   uppy: Uppy<M, B>
 }
@@ -119,16 +117,10 @@ function PanelTopBar<M extends Meta, B extends Body>(
     i18n,
     isAllComplete,
     hideCancelButton,
-    maxNumberOfFiles,
+    canAddFiles,
     toggleAddFilesPanel,
-    totalFileCount,
     uppy,
   } = props
-  let { allowNewUpload } = props
-  // TODO maybe this should be done in ../Dashboard.js, then just pass that down as `allowNewUpload`
-  if (allowNewUpload && maxNumberOfFiles) {
-    allowNewUpload = totalFileCount < maxNumberOfFiles
-  }
 
   return (
     <div className="uppy-DashboardContent-bar">
@@ -149,7 +141,7 @@ function PanelTopBar<M extends Meta, B extends Body>(
         <UploadStatus {...props} />
       </div>
 
-      {allowNewUpload ? (
+      {canAddFiles ? (
         <button
           className="uppy-DashboardContent-addMore"
           type="button"

@@ -114,3 +114,21 @@ it('says how many selected files already exist', () => {
   addFiles(files, drive, drive.provider)
   expect(messages()).toContain('Not adding 3 files because they already exist')
 })
+
+it('replaces a failed file that is selected again, with whenFull: replace', () => {
+  using uppy = new Core({
+    restrictions: { maxNumberOfFiles: 1, whenFull: 'replace' },
+  })
+  const drive = new FakeProvider(uppy, 'drive')
+  const file = item('a.txt', 'a.txt', false)
+  addFiles([file], drive, drive.provider)
+  const [{ id }] = uppy.getFiles()
+  uppy.setFileState(id, { error: 'failed' })
+
+  expect(addFiles([file], drive, drive.provider)).toBe(true)
+
+  expect(uppy.getFiles()).toHaveLength(1)
+  expect(uppy.getFile(id).error).toBeUndefined()
+  const messages = uppy.getState().info.map((info) => info.message)
+  expect(messages).not.toContain('Not adding 1 file because it already exists')
+})
