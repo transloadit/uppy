@@ -42,8 +42,9 @@ describe('uploader/ThumbnailGeneratorPlugin', () => {
       plugin.addToQueue = vi.fn()
       plugin.install()
 
-      expect(core.on).toHaveBeenCalledTimes(5)
+      expect(core.on).toHaveBeenCalledTimes(6)
       expect(core.on).toHaveBeenCalledWith('file-added', plugin.onFileAdded)
+      expect(core.on).toHaveBeenCalledWith('state-update', plugin.onStateUpdate)
     })
   })
 
@@ -57,12 +58,16 @@ describe('uploader/ThumbnailGeneratorPlugin', () => {
       plugin.addToQueue = vi.fn()
       plugin.install()
 
-      expect(core.on).toHaveBeenCalledTimes(5)
+      expect(core.on).toHaveBeenCalledTimes(6)
 
       plugin.uninstall()
 
-      expect(core.off).toHaveBeenCalledTimes(5)
+      expect(core.off).toHaveBeenCalledTimes(6)
       expect(core.off).toHaveBeenCalledWith('file-added', plugin.onFileAdded)
+      expect(core.off).toHaveBeenCalledWith(
+        'state-update',
+        plugin.onStateUpdate,
+      )
     })
   })
 
@@ -227,6 +232,91 @@ describe('uploader/ThumbnailGeneratorPlugin', () => {
       expect(generated).not.toHaveBeenCalled()
       expect(failed).not.toHaveBeenCalled()
       expect(plugin.queueProcessing).toBe(false)
+    })
+
+    it('releases a stale thumbnail when the source data changes before it is ready', async () => {
+      using core = new Uppy().use(ThumbnailGeneratorPlugin, { lazy: true })
+      const plugin = core.getPlugin('ThumbnailGenerator')!
+      const id = core.addFile(
+        new File(['old'], 'photo.jpg', { type: 'image/jpeg' }),
+      )
+      const preview = URL.createObjectURL(new Blob())
+      const revoke = vi.spyOn(URL, 'revokeObjectURL')
+      vi.spyOn(plugin, 'createThumbnail').mockResolvedValue(preview)
+      const pending = plugin.requestThumbnail(core.getFile(id))
+      core.setFileState(id, { data: new Blob(['cropped']) })
+      await pending
+      expect(core.getFile(id).preview).toBeUndefined()
+      expect(revoke).toHaveBeenCalledWith(preview)
+      revoke.mockRestore()
+    })
+
+    it('releases a stale thumbnail when the identical File object is removed and re-added', async () => {
+      using core = new Uppy().use(ThumbnailGeneratorPlugin, { lazy: true })
+      const plugin = core.getPlugin('ThumbnailGenerator')!
+      const file = new File(['same'], 'photo.jpg', { type: 'image/jpeg' })
+      const id = core.addFile(file)
+      let finish!: (url: string) => void
+      vi.spyOn(plugin, 'createThumbnail').mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+      )
+      const revoke = vi.spyOn(URL, 'revokeObjectURL')
+      const pending = plugin.requestThumbnail(core.getFile(id))
+      core.removeFile(id)
+      core.addFile(file)
+      finish('blob:stale-thumbnail')
+      await pending
+      expect(core.getFile(id).preview).toBeUndefined()
+      expect(revoke).toHaveBeenCalledWith('blob:stale-thumbnail')
+      revoke.mockRestore()
+    })
+
+    it('releases a stale thumbnail when uppy.clear() drops and re-adds the identical File object', async () => {
+      using core = new Uppy().use(ThumbnailGeneratorPlugin, { lazy: true })
+      const plugin = core.getPlugin('ThumbnailGenerator')!
+      const file = new File(['same'], 'photo.jpg', { type: 'image/jpeg' })
+      const id = core.addFile(file)
+      let finish!: (url: string) => void
+      vi.spyOn(plugin, 'createThumbnail').mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+      )
+      const revoke = vi.spyOn(URL, 'revokeObjectURL')
+      const pending = plugin.requestThumbnail(core.getFile(id))
+      core.clear()
+      core.addFile(file)
+      finish('blob:stale-after-clear')
+      await pending
+      expect(core.getFile(id).preview).toBeUndefined()
+      expect(revoke).toHaveBeenCalledWith('blob:stale-after-clear')
+      revoke.mockRestore()
+    })
+
+    it('releases a stale thumbnail when a newer concurrent request supersedes it', async () => {
+      using core = new Uppy().use(ThumbnailGeneratorPlugin, { lazy: true })
+      const plugin = core.getPlugin('ThumbnailGenerator')!
+      const file = new File(['same'], 'photo.jpg', { type: 'image/jpeg' })
+      const id = core.addFile(file)
+      const resolvers: Array<(url: string) => void> = []
+      vi.spyOn(plugin, 'createThumbnail').mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolvers.push(resolve)
+          }),
+      )
+      const revoke = vi.spyOn(URL, 'revokeObjectURL')
+      const first = plugin.requestThumbnail(core.getFile(id))
+      const second = plugin.requestThumbnail(core.getFile(id))
+      resolvers[1]!('blob:newer-thumbnail')
+      await second
+      resolvers[0]!('blob:older-thumbnail')
+      await first
+      expect(core.getFile(id).preview).toBe('blob:newer-thumbnail')
+      expect(revoke).toHaveBeenCalledWith('blob:older-thumbnail')
+      revoke.mockRestore()
     })
 
     it('emits no thumbnail:error for a file removed while its thumbnail failed', async () => {

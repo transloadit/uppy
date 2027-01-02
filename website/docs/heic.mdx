@@ -1,0 +1,199 @@
+---
+sidebar_position: 13
+description: Convert local HEIC and HEIF still photos to JPEG in the browser on selection with @uppy/heic so users can preview and crop iPhone photos before upload.
+---
+
+import Tabs from '@theme/Tabs'
+import TabItem from '@theme/TabItem'
+
+# HEIC
+
+`@uppy/heic` converts local HEIC and HEIF still photos to JPEG as soon as they
+are added to Uppy. Users can preview iPhone photos in
+[`@uppy/dashboard`](/docs/dashboard), crop them in
+[`@uppy/image-editor`](/docs/image-editor), and upload the resulting JPEG with
+any uploader plugin.
+
+`@uppy/heic` is an optional package and is not included in the main `uppy`
+bundle or CDN distribution.
+
+## Install
+
+`@uppy/heic` tries the browser’s native image decoder first (for example
+Safari 17+). For fallback decoding in browsers without native HEIC support (such
+as Chrome and Firefox), install the optional peer dependency
+[`heic-to`](https://github.com/hoppergee/heic-to) and import `heicToDecoder`
+from `@uppy/heic/heic-to`, or supply your own `decoder` function.
+
+<Tabs>
+  <TabItem value="npm" label="NPM" default>
+
+```shell
+npm install @uppy/heic heic-to
+```
+
+  </TabItem>
+  <TabItem value="yarn" label="Yarn">
+
+```shell
+yarn add @uppy/heic heic-to
+```
+
+  </TabItem>
+  <TabItem value="pnpm" label="pnpm">
+
+```shell
+pnpm add @uppy/heic heic-to
+```
+
+  </TabItem>
+</Tabs>
+
+:::note Licensing
+`@uppy/heic` itself is MIT-licensed and has no runtime dependencies. The
+optional fallback adapter `@uppy/heic/heic-to` imports `heic-to/csp`, which
+bundles `libheif` and `libde265` under the
+[GNU LGPL-3.0-or-later license](https://github.com/hoppergee/heic-to/blob/main/LICENSE).
+If you bundle `heic-to` into a web app, review its LGPL redistribution terms,
+provide your own `decoder`, or convert HEIC on the server instead.
+:::
+
+## Usage
+
+Register `@uppy/heic` before other image preprocessors such as
+[`@uppy/compressor`](/docs/compressor):
+
+```js
+import Uppy from '@uppy/core'
+import Dashboard from '@uppy/dashboard'
+import Heic from '@uppy/heic'
+import { heicToDecoder } from '@uppy/heic/heic-to'
+import ImageEditor from '@uppy/image-editor'
+import XHRUpload from '@uppy/xhr-upload'
+
+import '@uppy/core/css/style.min.css'
+import '@uppy/dashboard/css/style.min.css'
+import '@uppy/image-editor/css/style.min.css'
+
+const uppy = new Uppy({
+  restrictions: {
+    allowedFileTypes: [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      '.heic',
+      '.heif',
+      '.hif',
+    ],
+  },
+})
+  .use(Heic, {
+    decoder: heicToDecoder,
+    quality: 0.85,
+    maxWidth: 4096,
+    maxHeight: 4096,
+  })
+  .use(Dashboard, { inline: true, target: '#dashboard' })
+  .use(ImageEditor)
+  .use(XHRUpload, { endpoint: '/upload' })
+```
+
+### iOS picker behavior and restrictions
+
+- Uppy applies selection `restrictions` (`allowedFileTypes`, `maxFileSize`) to
+  the original file before conversion. Converting HEIC to JPEG often increases
+  byte size unless dimensions are capped, and post-conversion byte size is not
+  re-checked against `maxFileSize`.
+- On iOS Safari, omitting `.heic` / `image/heic` from `allowedFileTypes` often
+  causes the OS picker to transcode photos to JPEG automatically. Including
+  `.heic` / `.heif` allows photos selected from AirDrop, macOS, Files, or
+  desktop browsers, and may cause iOS to hand over the original HEIC for
+  `@uppy/heic` to convert.
+
+## Options
+
+### `quality`
+
+JPEG output quality from `0` to `1`. Defaults to `0.85`.
+
+### `maxWidth`
+
+Maximum output width in pixels. Defaults to `4096`. Pass `Infinity` to disable
+width capping.
+
+### `maxHeight`
+
+Maximum output height in pixels. Defaults to `4096`. Pass `Infinity` to disable
+height capping.
+
+### `maxPixels`
+
+Maximum output canvas pixel area (`width * height`) used to stay within mobile
+canvas limits on 24 MP and 48 MP photos. Defaults to `16_000_000` (16 MP). Pass
+`Infinity` to disable. Note that decoding still requires memory for the source
+image before drawing to the bounded canvas.
+
+### `timeout`
+
+Maximum time in milliseconds to wait for a fallback decoder before aborting it
+and releasing the conversion queue. Defaults to `30_000`.
+
+### `decoder`
+
+Fallback decoder `(source, context) => Promise<Blob | ImageBitmap>` invoked
+when native browser decoding fails. Import `heicToDecoder` from
+`@uppy/heic/heic-to` or provide your own decoder:
+
+```ts
+uppy.use(Heic, {
+  async decoder(source, { quality, signal }) {
+    // Decode HEIC via your own worker or endpoint and return a Blob or ImageBitmap.
+  },
+})
+```
+
+### `locale`
+
+Override UI strings used during conversion:
+
+```ts
+uppy.use(Heic, {
+  locale: {
+    strings: {
+      convertingHeic: 'Converting photo to JPEG...',
+      heicConversionFailed: 'Could not convert %{file} to JPEG.',
+      heicSequenceUnsupported:
+        'HEIF image sequences are not supported (%{file}).',
+    },
+  },
+})
+```
+
+## Behavior and limitations
+
+- **Atomic file update:** Conversion runs one photo at a time on selection and
+  replaces `file.data`, filename (`.jpg`), MIME type (`image/jpeg`), size, and
+  metadata together while keeping the same Uppy file ID. All outputs (native
+  and fallback) are re-encoded onto a bounded `<canvas>`, baking EXIF
+  orientation into pixel data and stripping source EXIF/GPS metadata.
+- **Upload barrier and partial failure:** Starting an upload waits for pending
+  conversions. If a HEIC photo fails to convert (or is an unsupported
+  `image/heic-sequence`), `@uppy/heic` emits `upload-error` for that file,
+  excludes it from uploaders so raw HEIC bytes are never sent, and still
+  reports it in `result.failed` on `complete` and `await uppy.upload()`. Valid
+  files in a mixed batch still upload, and the failed photo can be retried or
+  removed.
+- **Scope:** Targets local HEIC/HEIF/HIF still images only. Remote Companion
+  files, HDR, depth maps, Live Photo motion, and HEIF image sequences are not
+  converted.
+- **Content Security Policy:** Native decoding requires `img-src blob:`. Using
+  `heicToDecoder` (`heic-to/csp`) also requires `worker-src blob:` and allowing
+  the lazy-loaded decoder chunk in `script-src`. Because `heic-to` retains a
+  failed singleton worker, recover from a blocked worker by fixing CSP and
+  reloading the page (or supply a custom `decoder`).
+- **Tus resuming:** Because `@uppy/tus` fingerprints by Uppy file ID, re-adding
+  the same HEIC across reloads can share a fingerprint with a converted or
+  cropped JPEG.
+- **Server-side alternative:** If you do not need pre-upload browser previews or
+  cropping for HEIC photos, consider converting HEIC on the server or with
+  Transloadit instead.
