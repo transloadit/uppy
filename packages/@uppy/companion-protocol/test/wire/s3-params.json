@@ -1,0 +1,213 @@
+{
+  "description": "GET /s3/params, for a presigned POST upload. Never change a recorded response: old Uppy versions depend on it. Add cases instead.",
+  "env": {
+    "COMPANION_AWS_KEY": "test_key",
+    "COMPANION_AWS_SECRET": "test_secret",
+    "COMPANION_AWS_BUCKET": "test-bucket",
+    "COMPANION_AWS_REGION": "us-east-1"
+  },
+  "now": "2026-01-01T00:00:00.000Z",
+  "cases": [
+    {
+      "name": "success",
+      "request": {
+        "method": "GET",
+        "path": "/s3/params?filename=photo.jpg&type=image%2Fjpeg&metadata%5Bname%5D=photo.jpg&metadata%5Btype%5D=image%2Fjpeg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "method": "POST",
+          "url": "https://test-bucket.s3.us-east-1.amazonaws.com/",
+          "fields": {
+            "success_action_status": "201",
+            "content-type": "image/jpeg",
+            "x-amz-meta-name": "photo.jpg",
+            "x-amz-meta-type": "image/jpeg",
+            "bucket": "test-bucket",
+            "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+            "X-Amz-Credential": "test_key/20260101/us-east-1/s3/aws4_request",
+            "X-Amz-Date": "20260101T000000Z",
+            "key": "00000000-0000-4000-8000-000000000000-photo.jpg",
+            "Policy": "eyJleHBpcmF0aW9uIjoiMjAyNi0wMS0wMVQwMDoxMzoyMFoiLCJjb25kaXRpb25zIjpbeyJzdWNjZXNzX2FjdGlvbl9zdGF0dXMiOiIyMDEifSx7ImNvbnRlbnQtdHlwZSI6ImltYWdlL2pwZWcifSx7IngtYW16LW1ldGEtbmFtZSI6InBob3RvLmpwZyJ9LHsieC1hbXotbWV0YS10eXBlIjoiaW1hZ2UvanBlZyJ9LHsiYnVja2V0IjoidGVzdC1idWNrZXQifSx7IlgtQW16LUFsZ29yaXRobSI6IkFXUzQtSE1BQy1TSEEyNTYifSx7IlgtQW16LUNyZWRlbnRpYWwiOiJ0ZXN0X2tleS8yMDI2MDEwMS91cy1lYXN0LTEvczMvYXdzNF9yZXF1ZXN0In0seyJYLUFtei1EYXRlIjoiMjAyNjAxMDFUMDAwMDAwWiJ9LHsia2V5IjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAwLXBob3RvLmpwZyJ9XX0=",
+            "X-Amz-Signature": "727a036ed2a5769d67df0ab2ac022bce6add3b4f28092a0afe718d87c287a8f1"
+          },
+          "expires": 800
+        }
+      }
+    },
+    {
+      "name": "success without type or metadata",
+      "request": {
+        "method": "GET",
+        "path": "/s3/params?filename=photo.jpg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "method": "POST",
+          "url": "https://test-bucket.s3.us-east-1.amazonaws.com/",
+          "fields": {
+            "success_action_status": "201",
+            "bucket": "test-bucket",
+            "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+            "X-Amz-Credential": "test_key/20260101/us-east-1/s3/aws4_request",
+            "X-Amz-Date": "20260101T000000Z",
+            "key": "00000000-0000-4000-8000-000000000000-photo.jpg",
+            "Policy": "eyJleHBpcmF0aW9uIjoiMjAyNi0wMS0wMVQwMDoxMzoyMFoiLCJjb25kaXRpb25zIjpbeyJzdWNjZXNzX2FjdGlvbl9zdGF0dXMiOiIyMDEifSx7ImJ1Y2tldCI6InRlc3QtYnVja2V0In0seyJYLUFtei1BbGdvcml0aG0iOiJBV1M0LUhNQUMtU0hBMjU2In0seyJYLUFtei1DcmVkZW50aWFsIjoidGVzdF9rZXkvMjAyNjAxMDEvdXMtZWFzdC0xL3MzL2F3czRfcmVxdWVzdCJ9LHsiWC1BbXotRGF0ZSI6IjIwMjYwMTAxVDAwMDAwMFoifSx7ImtleSI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMC1waG90by5qcGcifV19",
+            "X-Amz-Signature": "3140e7b82e87147cd9929e59e404836f1294dffa7d163468556b06a6689a174c"
+          },
+          "expires": 800
+        }
+      }
+    },
+    {
+      "name": "metadata that isn't a string is left out",
+      "request": {
+        "method": "GET",
+        "path": "/s3/params?filename=photo.jpg&metadata%5Bnested%5D%5Ba%5D=1&metadata%5Bname%5D=photo.jpg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "method": "POST",
+          "url": "https://test-bucket.s3.us-east-1.amazonaws.com/",
+          "fields": {
+            "success_action_status": "201",
+            "x-amz-meta-name": "photo.jpg",
+            "bucket": "test-bucket",
+            "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+            "X-Amz-Credential": "test_key/20260101/us-east-1/s3/aws4_request",
+            "X-Amz-Date": "20260101T000000Z",
+            "key": "00000000-0000-4000-8000-000000000000-photo.jpg",
+            "Policy": "eyJleHBpcmF0aW9uIjoiMjAyNi0wMS0wMVQwMDoxMzoyMFoiLCJjb25kaXRpb25zIjpbeyJzdWNjZXNzX2FjdGlvbl9zdGF0dXMiOiIyMDEifSx7IngtYW16LW1ldGEtbmFtZSI6InBob3RvLmpwZyJ9LHsiYnVja2V0IjoidGVzdC1idWNrZXQifSx7IlgtQW16LUFsZ29yaXRobSI6IkFXUzQtSE1BQy1TSEEyNTYifSx7IlgtQW16LUNyZWRlbnRpYWwiOiJ0ZXN0X2tleS8yMDI2MDEwMS91cy1lYXN0LTEvczMvYXdzNF9yZXF1ZXN0In0seyJYLUFtei1EYXRlIjoiMjAyNjAxMDFUMDAwMDAwWiJ9LHsia2V5IjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAwLXBob3RvLmpwZyJ9XX0=",
+            "X-Amz-Signature": "a25ce5ca10cbe9a12c18c35e1ef6120b3bd92b070ddb572ff9255209c148966c"
+          },
+          "expires": 800
+        }
+      }
+    },
+    {
+      "name": "ACL and server-side encryption",
+      "env": {
+        "COMPANION_AWS_ACL": "public-read",
+        "COMPANION_AWS_SSE": "aws:kms",
+        "COMPANION_AWS_SSE_KMS_KEY_ID": "kms-key-1"
+      },
+      "request": {
+        "method": "GET",
+        "path": "/s3/params?filename=photo.jpg&type=image%2Fjpeg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "method": "POST",
+          "url": "https://test-bucket.s3.us-east-1.amazonaws.com/",
+          "fields": {
+            "success_action_status": "201",
+            "content-type": "image/jpeg",
+            "acl": "public-read",
+            "x-amz-server-side-encryption": "aws:kms",
+            "x-amz-server-side-encryption-aws-kms-key-id": "kms-key-1",
+            "bucket": "test-bucket",
+            "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+            "X-Amz-Credential": "test_key/20260101/us-east-1/s3/aws4_request",
+            "X-Amz-Date": "20260101T000000Z",
+            "key": "00000000-0000-4000-8000-000000000000-photo.jpg",
+            "Policy": "eyJleHBpcmF0aW9uIjoiMjAyNi0wMS0wMVQwMDoxMzoyMFoiLCJjb25kaXRpb25zIjpbeyJzdWNjZXNzX2FjdGlvbl9zdGF0dXMiOiIyMDEifSx7ImNvbnRlbnQtdHlwZSI6ImltYWdlL2pwZWcifSx7ImFjbCI6InB1YmxpYy1yZWFkIn0seyJ4LWFtei1zZXJ2ZXItc2lkZS1lbmNyeXB0aW9uIjoiYXdzOmttcyJ9LHsieC1hbXotc2VydmVyLXNpZGUtZW5jcnlwdGlvbi1hd3Mta21zLWtleS1pZCI6Imttcy1rZXktMSJ9LHsiYnVja2V0IjoidGVzdC1idWNrZXQifSx7IlgtQW16LUFsZ29yaXRobSI6IkFXUzQtSE1BQy1TSEEyNTYifSx7IlgtQW16LUNyZWRlbnRpYWwiOiJ0ZXN0X2tleS8yMDI2MDEwMS91cy1lYXN0LTEvczMvYXdzNF9yZXF1ZXN0In0seyJYLUFtei1EYXRlIjoiMjAyNjAxMDFUMDAwMDAwWiJ9LHsia2V5IjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAwLXBob3RvLmpwZyJ9XX0=",
+            "X-Amz-Signature": "ad0a3c7b55af25d188303230b5d7cdc2b9df80d2120e732d1ade7a76b2b92db9"
+          },
+          "expires": 800
+        }
+      }
+    },
+    {
+      "name": "conditions",
+      "options": {
+        "s3": {
+          "conditions": [
+            ["content-length-range", 0, 1048576],
+            ["starts-with", "$Content-Type", "image/"]
+          ]
+        }
+      },
+      "request": {
+        "method": "GET",
+        "path": "/s3/params?filename=photo.jpg&type=image%2Fjpeg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "method": "POST",
+          "url": "https://test-bucket.s3.us-east-1.amazonaws.com/",
+          "fields": {
+            "success_action_status": "201",
+            "content-type": "image/jpeg",
+            "bucket": "test-bucket",
+            "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+            "X-Amz-Credential": "test_key/20260101/us-east-1/s3/aws4_request",
+            "X-Amz-Date": "20260101T000000Z",
+            "key": "00000000-0000-4000-8000-000000000000-photo.jpg",
+            "Policy": "eyJleHBpcmF0aW9uIjoiMjAyNi0wMS0wMVQwMDoxMzoyMFoiLCJjb25kaXRpb25zIjpbWyJjb250ZW50LWxlbmd0aC1yYW5nZSIsMCwxMDQ4NTc2XSxbInN0YXJ0cy13aXRoIiwiJENvbnRlbnQtVHlwZSIsImltYWdlLyJdLHsic3VjY2Vzc19hY3Rpb25fc3RhdHVzIjoiMjAxIn0seyJjb250ZW50LXR5cGUiOiJpbWFnZS9qcGVnIn0seyJidWNrZXQiOiJ0ZXN0LWJ1Y2tldCJ9LHsiWC1BbXotQWxnb3JpdGhtIjoiQVdTNC1ITUFDLVNIQTI1NiJ9LHsiWC1BbXotQ3JlZGVudGlhbCI6InRlc3Rfa2V5LzIwMjYwMTAxL3VzLWVhc3QtMS9zMy9hd3M0X3JlcXVlc3QifSx7IlgtQW16LURhdGUiOiIyMDI2MDEwMVQwMDAwMDBaIn0seyJrZXkiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDAtcGhvdG8uanBnIn1dfQ==",
+            "X-Amz-Signature": "6624c851f0ddd97d8ce4cb6d0e3939b1eb69e9d694fcdf42377108ba7d4d820d"
+          },
+          "expires": 800
+        }
+      }
+    },
+    {
+      "name": "missing filename",
+      "request": {
+        "method": "GET",
+        "path": "/s3/params?type=image%2Fjpeg"
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "error": "s3: the \"filename\" query parameter is required and must be a non-empty string"
+        }
+      }
+    },
+    {
+      "name": "getKey returns a non-string",
+      "options": {
+        "s3": {
+          "getKey": {
+            "$fn": 42
+          }
+        }
+      },
+      "request": {
+        "method": "GET",
+        "path": "/s3/params?filename=photo.jpg"
+      },
+      "response": {
+        "status": 500,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "error": "S3 uploads are misconfigured: filename returned from `getKey` must be a string"
+        }
+      }
+    }
+  ]
+}

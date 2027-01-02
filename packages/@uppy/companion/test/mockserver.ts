@@ -74,7 +74,10 @@ const defaultEnv = {
   COMPANION_AWS_SSE_KMS_KEY_ID: undefined,
 } satisfies Record<string, string | number | undefined>
 
-function updateEnv(env: Record<string, string | number | undefined>): void {
+/** Sets `env`; a null or undefined value unsets the variable. */
+function updateEnv(
+  env: Record<string, string | number | null | undefined>,
+): void {
   for (const key of Object.keys(env)) {
     const value = env[key]
     if (value == null) delete process.env[key]
@@ -88,8 +91,14 @@ export const grantToken = 'fake token'
 
 type MockSession = Session & { mockCallbackSeeded?: boolean }
 
+type StandaloneOptions = Parameters<
+  typeof import('../dist/standalone/index.js')['default']
+>[0]
+
 export const getServerWithEmitter = async (
-  extraEnv: Record<string, string | number | undefined> = {},
+  extraEnv: Record<string, string | number | null | undefined> = {},
+  /** Merged over the options Companion reads from the environment. */
+  options?: StandaloneOptions,
 ) => {
   const { default: standalone } = await import('../dist/standalone/index.js')
 
@@ -140,14 +149,15 @@ export const getServerWithEmitter = async (
     },
   )
 
-  const { app, emitter } = standalone()
+  const { app, emitter } = standalone(options)
   authServer.use(app)
   return { server: authServer, emitter }
 }
 
 export const getServer = async (
-  extraEnv?: Record<string, string | number | undefined> | undefined,
+  extraEnv?: Record<string, string | number | null | undefined> | undefined,
+  options?: StandaloneOptions,
 ) => {
-  const { server } = await getServerWithEmitter(extraEnv)
+  const { server } = await getServerWithEmitter(extraEnv, options)
   return server
 }

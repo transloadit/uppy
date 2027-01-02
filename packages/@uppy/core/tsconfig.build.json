@@ -1,5 +1,6 @@
 {
   "extends": "@uppy-dev/tsconfig/build",
+  "references": [{ "path": "../companion-protocol/tsconfig.build.json" }],
   "compilerOptions": {
     "exactOptionalPropertyTypes": false,
     "jsx": "react-jsx",

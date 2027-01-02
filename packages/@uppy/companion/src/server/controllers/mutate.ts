@@ -1,3 +1,9 @@
+import type {
+  CreateFolderRequest,
+  DeleteItemRequest,
+  MoveItemRequest,
+  MutatedItem,
+} from '@uppy/companion-protocol'
 import type { NextFunction, Response } from 'express'
 import type { Promisable } from 'type-fest'
 
@@ -50,21 +56,30 @@ function mutation<S extends z.ZodType>(
   })
 }
 
+// Each schema parses into its request type, and each result is its response
+// type: both are the wire's, from the protocol package.
 const operations = {
   delete: mutation(
-    z.object({ id: requiredString }),
-    (provider, context, { id }) => provider.deleteItem({ ...context, id }),
+    z.object({ id: requiredString }) satisfies z.ZodType<DeleteItemRequest>,
+    (provider, context, { id }): Promisable<void> =>
+      provider.deleteItem({ ...context, id }),
   ),
   move: mutation(
-    z.object({ id: requiredString, destination: requiredString }),
-    (provider, context, { id, destination }) =>
+    z.object({
+      id: requiredString,
+      destination: requiredString,
+    }) satisfies z.ZodType<MoveItemRequest>,
+    (provider, context, { id, destination }): Promisable<MutatedItem> =>
       provider.moveItem({ ...context, id, destination }),
   ),
   'create-folder': mutation(
     // folder names, not paths. Only a bound on the work done per request: the
     // storage enforces its own limit (S3: keys of at most 1024 bytes).
-    z.object({ name: requiredString.max(1024), parentId: parentIdField }),
-    (provider, context, { name, parentId }) =>
+    z.object({
+      name: requiredString.max(1024),
+      parentId: parentIdField,
+    }) satisfies z.ZodType<CreateFolderRequest>,
+    (provider, context, { name, parentId }): Promisable<MutatedItem> =>
       provider.createFolder({ ...context, parentId, name }),
   ),
 }

@@ -1,0 +1,94 @@
+{
+  "description": "GET /s3/sts, temporary credentials for uploading to the bucket. Never change a recorded response: old Uppy versions depend on it. Add cases instead.",
+  "env": {
+    "COMPANION_AWS_KEY": "test_key",
+    "COMPANION_AWS_SECRET": "test_secret",
+    "COMPANION_AWS_BUCKET": "test-bucket",
+    "COMPANION_AWS_REGION": "us-east-1"
+  },
+  "now": "2026-01-01T00:00:00.000Z",
+  "cases": [
+    {
+      "name": "success",
+      "note": "`credentials` is STS's `Credentials` as it is. The Cache-Control header lets clients reuse it until 5 minutes before it expires.",
+      "request": {
+        "method": "GET",
+        "path": "/s3/sts"
+      },
+      "aws": {
+        "GetFederationTokenCommand": {
+          "Credentials": {
+            "AccessKeyId": "ASIAEXAMPLE",
+            "SecretAccessKey": "secret-example",
+            "SessionToken": "session-token-example",
+            "Expiration": {
+              "$date": "2026-01-01T00:13:20.000Z"
+            }
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "public,max-age=500"
+        },
+        "body": {
+          "credentials": {
+            "AccessKeyId": "ASIAEXAMPLE",
+            "SecretAccessKey": "secret-example",
+            "SessionToken": "session-token-example",
+            "Expiration": "2026-01-01T00:13:20.000Z"
+          },
+          "bucket": "test-bucket",
+          "region": "us-east-1"
+        }
+      }
+    },
+    {
+      "name": "STS fails",
+      "request": {
+        "method": "GET",
+        "path": "/s3/sts"
+      },
+      "aws": {
+        "GetFederationTokenCommand": {
+          "$error": {
+            "name": "AccessDenied",
+            "message": "Access Denied",
+            "httpStatusCode": 403
+          }
+        }
+      },
+      "response": {
+        "status": 500,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "message": "Something went wrong"
+        }
+      }
+    },
+    {
+      "name": "no AWS credentials",
+      "env": {
+        "COMPANION_AWS_KEY": null,
+        "COMPANION_AWS_SECRET": null
+      },
+      "request": {
+        "method": "GET",
+        "path": "/s3/sts"
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "error": "This Companion server does not support STS credentials"
+        }
+      }
+    }
+  ]
+}

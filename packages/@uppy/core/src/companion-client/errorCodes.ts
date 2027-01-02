@@ -1,14 +1,13 @@
+import type { ProviderErrorCode } from '@uppy/companion-protocol'
+
 import type locale from '../locale.js'
 
 type LocaleKey = keyof (typeof locale)['strings']
 
 /**
- * The error codes Companion reports (`{ code }` in a 4xx body), each mapped to
- * the locale string that describes it to the user.
- *
- * TODO: derive the codes from `@uppy/companion` (`ProviderErrorCode`) instead of
- * mirroring them, once the monorepo's tsconfig lets client packages import
- * its types.
+ * Each error code Companion reports (`{ code }` in a 4xx body), mapped to the
+ * locale string that describes it to the user. `satisfies` makes the compiler
+ * check that the codes are exactly Companion's.
  */
 const companionErrorLocaleKeys = {
   S3_ALREADY_EXISTS: 's3AlreadyExists',
@@ -29,8 +28,13 @@ const companionErrorLocaleKeys = {
   WEBDAV_CANNOT_CONNECT: 'webdavCannotConnect',
   WEBDAV_INVALID_URL: 'webdavInvalidUrl',
   WEBDAV_LOGIN_FAILED: 'webdavLoginFailed',
-} as const satisfies Record<string, LocaleKey>
+} as const satisfies Record<ProviderErrorCode, LocaleKey>
 
+/**
+ * The error codes this version of Uppy knows; see `UserFacingApiError`. Not
+ * `ProviderErrorCode` itself: a newer `@uppy/companion-protocol` may add codes
+ * this version has no translation for.
+ */
 export type CompanionErrorCode = keyof typeof companionErrorLocaleKeys
 
 /**

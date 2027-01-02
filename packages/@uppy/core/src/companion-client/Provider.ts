@@ -1,3 +1,9 @@
+import type {
+  CreateFolderRequest,
+  DeleteItemRequest,
+  MoveItemRequest,
+  MutatedItem,
+} from '@uppy/companion-protocol'
 import type { Promisable } from 'type-fest'
 
 import type {
@@ -32,9 +38,6 @@ const getName = (id: string) => {
     .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
     .join(' ')
 }
-
-/** Where Companion put an item it moved or created. */
-type MutatedItem = { id: string; requestPath: string }
 
 function getOrigin() {
   return location.origin
@@ -423,7 +426,11 @@ export default class Provider<
    * will change incompatibly, also in minor releases.
    */
   deleteItem(id: string, options?: RequestOptions): Promise<void> {
-    return this.post<void>(`${this.id}/mutate/delete`, { id }, options)
+    return this.post<void>(
+      `${this.id}/mutate/delete`,
+      { id } satisfies DeleteItemRequest,
+      options,
+    )
   }
 
   /**
@@ -437,7 +444,7 @@ export default class Provider<
   ): Promise<MutatedItem> {
     return this.post<MutatedItem>(
       `${this.id}/mutate/move`,
-      { id, destination },
+      { id, destination } satisfies MoveItemRequest,
       options,
     )
   }
@@ -453,7 +460,7 @@ export default class Provider<
   ): Promise<MutatedItem> {
     return this.post<MutatedItem>(
       `${this.id}/mutate/create-folder`,
-      { parentId, name },
+      { parentId, name } satisfies CreateFolderRequest,
       options,
     )
   }

@@ -1,0 +1,721 @@
+{
+  "description": "POST /:provider/mutate/:operation for the S3 provider (Transloadit Storage uses the same controller). The provider API is experimental, but released clients use it. Never change a recorded response: old Uppy versions depend on it. Add cases instead.",
+  "env": {
+    "COMPANION_S3_PROVIDER_BUCKET": "files",
+    "COMPANION_S3_PROVIDER_REGION": "us-east-1",
+    "COMPANION_S3_PROVIDER_KEY": "test_key",
+    "COMPANION_S3_PROVIDER_SECRET": "test_secret"
+  },
+  "now": "2026-01-01T00:00:00.000Z",
+  "cases": [
+    {
+      "name": "delete: a file",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/delete",
+        "body": {
+          "id": "photos/cat.jpg"
+        }
+      },
+      "aws": {
+        "DeleteObjectCommand": {}
+      },
+      "response": {
+        "status": 204,
+        "headers": {}
+      }
+    },
+    {
+      "name": "delete: an empty folder",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/delete",
+        "body": {
+          "id": "photos/"
+        }
+      },
+      "aws": {
+        "ListObjectsV2Command": {
+          "Contents": [
+            {
+              "Key": "photos/"
+            }
+          ]
+        },
+        "DeleteObjectCommand": {}
+      },
+      "response": {
+        "status": 204,
+        "headers": {}
+      }
+    },
+    {
+      "name": "delete: a folder that isn't empty",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/delete",
+        "body": {
+          "id": "photos/"
+        }
+      },
+      "aws": {
+        "ListObjectsV2Command": {
+          "Contents": [
+            {
+              "Key": "photos/"
+            },
+            {
+              "Key": "photos/cat.jpg"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "code": "S3_FOLDER_NOT_EMPTY"
+        }
+      }
+    },
+    {
+      "name": "delete: read-only session",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": false
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/delete",
+        "body": {
+          "id": "photos/cat.jpg"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "code": "S3_READ_ONLY_SESSION"
+        }
+      }
+    },
+    {
+      "name": "delete: a session from another configuration",
+      "note": "The session's prefix isn't the configured one, so the session is stale: a 401 with `message`, which makes the client reconnect.",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "user-1/",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/delete",
+        "body": {
+          "id": "user-2/cat.jpg"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "message": "HTTP 401: invalid access token detected by Provider"
+        }
+      }
+    },
+    {
+      "name": "delete: outside the session's folder",
+      "env": {
+        "COMPANION_S3_PROVIDER_PREFIX": "user-1/"
+      },
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "user-1/",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/delete",
+        "body": {
+          "id": "user-2/cat.jpg"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "code": "S3_OUTSIDE_ALLOWED_FOLDER"
+        }
+      }
+    },
+    {
+      "name": "delete: S3 fails",
+      "note": "S3's own errors are reported generically, by code.",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/delete",
+        "body": {
+          "id": "photos/cat.jpg"
+        }
+      },
+      "aws": {
+        "DeleteObjectCommand": {
+          "$error": {
+            "name": "AccessDenied",
+            "message": "Access Denied",
+            "httpStatusCode": 403
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "code": "S3_REQUEST_FAILED"
+        }
+      }
+    },
+    {
+      "name": "delete: missing id",
+      "note": "An invalid body is a bare 400, from `res.sendStatus`.",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/delete",
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Bad Request"
+      }
+    },
+    {
+      "name": "move: a file",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/move",
+        "body": {
+          "id": "photos/cat.jpg",
+          "destination": "archive/cat 1.jpg"
+        }
+      },
+      "aws": {
+        "HeadObjectCommand": [
+          {
+            "ContentLength": 1024,
+            "ETag": "\"0123456789abcdef0123456789abcdef\""
+          },
+          {
+            "$error": {
+              "name": "NotFound",
+              "message": "Not Found",
+              "httpStatusCode": 404
+            }
+          }
+        ],
+        "CopyObjectCommand": {},
+        "DeleteObjectCommand": {}
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "id": "archive/cat 1.jpg",
+          "requestPath": "archive%2Fcat%201.jpg"
+        }
+      }
+    },
+    {
+      "name": "move: onto itself",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/move",
+        "body": {
+          "id": "photos/cat.jpg",
+          "destination": "photos/cat.jpg"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "id": "photos/cat.jpg",
+          "requestPath": "photos%2Fcat.jpg"
+        }
+      }
+    },
+    {
+      "name": "move: the destination exists",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/move",
+        "body": {
+          "id": "photos/cat.jpg",
+          "destination": "archive/cat.jpg"
+        }
+      },
+      "aws": {
+        "HeadObjectCommand": [
+          {
+            "ContentLength": 1024,
+            "ETag": "\"0123456789abcdef0123456789abcdef\""
+          },
+          {
+            "ContentLength": 1,
+            "ETag": "\"ffffffffffffffffffffffffffffffff\""
+          }
+        ]
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "code": "S3_ALREADY_EXISTS"
+        }
+      }
+    },
+    {
+      "name": "move: the source doesn't exist",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/move",
+        "body": {
+          "id": "photos/cat.jpg",
+          "destination": "archive/cat.jpg"
+        }
+      },
+      "aws": {
+        "HeadObjectCommand": [
+          {
+            "$error": {
+              "name": "NotFound",
+              "message": "Not Found",
+              "httpStatusCode": 404
+            }
+          },
+          {
+            "$error": {
+              "name": "NotFound",
+              "message": "Not Found",
+              "httpStatusCode": 404
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "code": "S3_NOT_FOUND"
+        }
+      }
+    },
+    {
+      "name": "move: a folder",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/move",
+        "body": {
+          "id": "photos/",
+          "destination": "archive/"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "code": "S3_FOLDER_MOVE_NOT_SUPPORTED"
+        }
+      }
+    },
+    {
+      "name": "move: a file onto a folder name",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/move",
+        "body": {
+          "id": "photos/cat.jpg",
+          "destination": "archive/"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "code": "S3_DESTINATION_MUST_BE_FILE"
+        }
+      }
+    },
+    {
+      "name": "move: missing destination",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/move",
+        "body": {
+          "id": "photos/cat.jpg"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Bad Request"
+      }
+    },
+    {
+      "name": "create-folder: at the root",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/create-folder",
+        "body": {
+          "parentId": null,
+          "name": "New folder"
+        }
+      },
+      "aws": {
+        "ListObjectsV2Command": {},
+        "PutObjectCommand": {}
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "id": "New folder/",
+          "requestPath": "New%20folder%2F"
+        }
+      }
+    },
+    {
+      "name": "create-folder: in a folder",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/create-folder",
+        "body": {
+          "parentId": "photos/",
+          "name": "2026"
+        }
+      },
+      "aws": {
+        "ListObjectsV2Command": {},
+        "PutObjectCommand": {}
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "id": "photos/2026/",
+          "requestPath": "photos%2F2026%2F"
+        }
+      }
+    },
+    {
+      "name": "create-folder: without parentId",
+      "note": "Missing, null or empty `parentId` all mean the root.",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/create-folder",
+        "body": {
+          "name": "New folder"
+        }
+      },
+      "aws": {
+        "ListObjectsV2Command": {},
+        "PutObjectCommand": {}
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "id": "New folder/",
+          "requestPath": "New%20folder%2F"
+        }
+      }
+    },
+    {
+      "name": "create-folder: exists",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/create-folder",
+        "body": {
+          "parentId": null,
+          "name": "photos"
+        }
+      },
+      "aws": {
+        "ListObjectsV2Command": {
+          "Contents": [
+            {
+              "Key": "photos/"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "code": "S3_ALREADY_EXISTS"
+        }
+      }
+    },
+    {
+      "name": "create-folder: invalid name",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/create-folder",
+        "body": {
+          "parentId": null,
+          "name": "a/b"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "code": "S3_INVALID_NAME"
+        }
+      }
+    },
+    {
+      "name": "unknown operation",
+      "authToken": {
+        "s3": {
+          "bucket": "files",
+          "prefix": "",
+          "write": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/frobnicate",
+        "body": {
+          "id": "photos/cat.jpg"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Not Found"
+      }
+    },
+    {
+      "name": "no auth token",
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/delete",
+        "body": {
+          "id": "photos/cat.jpg"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Unauthorized"
+      }
+    },
+    {
+      "name": "invalid auth token",
+      "note": "The harness sends an auth token for another provider.",
+      "authToken": {
+        "dropbox": {
+          "accessToken": "x"
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "/s3/mutate/delete",
+        "body": {
+          "id": "photos/cat.jpg"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Unauthorized"
+      }
+    },
+    {
+      "name": "a provider without mutations",
+      "request": {
+        "method": "POST",
+        "path": "/webdav/mutate/delete",
+        "body": {
+          "id": "photos/cat.jpg"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Bad Request"
+      }
+    }
+  ]
+}
