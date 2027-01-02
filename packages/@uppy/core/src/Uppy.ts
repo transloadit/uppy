@@ -574,6 +574,20 @@ export class Uppy<
 
     this.#storeUnsubscribe = this.store.subscribe(
       (prevState, nextState, patch) => {
+        const errorChanged = prevState.error !== nextState.error
+        const errorPatched = Boolean(patch && 'error' in patch)
+        if (errorChanged || errorPatched) {
+          if (this.#settingAttributedError) {
+            this.#settingAttributedError = false
+          } else {
+            if (errorChanged) {
+              this.#errorFileID = undefined
+            }
+            if (nextState.error == null) {
+              this.#fileIDByError = new WeakMap()
+            }
+          }
+        }
         this.emit('state-update', prevState, nextState, patch)
         this.updateAll(nextState)
       },
@@ -1384,11 +1398,11 @@ export class Uppy<
   }
 
   removeFiles(fileIDs: string[]): void {
-    const { files, currentUploads } = this.getState()
+    const { files, currentUploads, error } = this.getState()
     const updatedFiles = { ...files }
     const updatedUploads = { ...currentUploads }
 
-    const removedFiles = Object.create(null)
+    const removedFiles: UppyFilesMap<M, B> = Object.create(null)
     for (const fileID of fileIDs) {
       if (files[fileID]) {
         removedFiles[fileID] = files[fileID]
@@ -1434,13 +1448,30 @@ export class Uppy<
 
     // If all files were removed - allow new uploads,
     // and clear recoveredState
+    let attributedErrorFileID: string | undefined
+    let hasAttributedError = false
+    const removingErrorFile = Boolean(
+      error && this.#errorFileID && removedFiles[this.#errorFileID],
+    )
     if (Object.keys(updatedFiles).length === 0) {
       stateUpdate.allowNewUpload = true
       stateUpdate.error = null
       stateUpdate.recoveredState = null
+      // Preserve #fileIDByError when removing the error's file during an
+      // upload-error listener so a follow-up re-emitted error doesn't resurrect it.
+      hasAttributedError = removingErrorFile
+    } else if (removingErrorFile) {
+      const restored = this.#restoreUploadError(updatedFiles)
+      stateUpdate.error = restored.error
+      attributedErrorFileID = restored.fileID
+      hasAttributedError = true
     }
 
-    this.setState(stateUpdate)
+    if (hasAttributedError) {
+      this.#setAttributedErrorState(stateUpdate, attributedErrorFileID)
+    } else {
+      this.setState(stateUpdate)
+    }
     this.#updateTotalProgressThrottled()
 
     const removedFileIDs = Object.keys(removedFiles)
@@ -1520,8 +1551,56 @@ export class Uppy<
     this.emit('resume-all')
   }
 
-  #getFilesToRetry() {
-    const { files } = this.getState()
+  // Identify the file behind state.error without comparing translated messages.
+  #errorFileID?: string
+
+  #settingAttributedError = false
+
+  // Both the user-facing wrapper and the original error (e.g. from a
+  // Transloadit assembly or bundled XHR NetworkError) can be emitted again
+  // without the file. Scoped to the active error cycle and reset when
+  // state.error is cleared outside attributed updates (e.g. next upload/clear).
+  #fileIDByError = new WeakMap<object, string>()
+
+  #formatError(error: {
+    message: string
+    details?: string
+    isNetworkError?: boolean
+  }): string {
+    let errorMsg = this.#userFacingMessage(error) || 'Unknown error'
+    if (error.details) {
+      errorMsg += ` ${error.details}`
+    }
+    return errorMsg
+  }
+
+  #setAttributedErrorState(
+    patch: Partial<State<M, B>>,
+    fileID: string | undefined,
+  ): void {
+    this.#errorFileID = fileID
+    this.#settingAttributedError = true
+    try {
+      this.setState(patch)
+    } finally {
+      this.#settingAttributedError = false
+    }
+  }
+
+  #restoreUploadError(files: UppyFilesMap<M, B>): {
+    error: string | null
+    fileID: string | undefined
+  } {
+    const [fileID] = this.#getFilesToRetry(files)
+    if (!fileID) return { error: null, fileID: undefined }
+    const file = files[fileID]
+    return {
+      error: `${this.i18n('failedToUpload', { file: file.name ?? '' })} ${file.error}`,
+      fileID,
+    }
+  }
+
+  #getFilesToRetry(files = this.getState().files) {
     return Object.keys(files).filter((fileId) => {
       const file = files[fileId]
       // Only retry files that have errors AND don't have missing required metadata
@@ -1800,12 +1879,49 @@ export class Uppy<
       file,
       response,
     ) => {
-      let errorMsg = this.#userFacingMessage(error) || 'Unknown error'
-      if (error.details) {
-        errorMsg += ` ${error.details}`
+      const errorMsg = this.#formatError(error)
+
+      const isErrorObject = error != null && typeof error === 'object'
+      const fileExists = file != null && file.id in this.getState().files
+      if (fileExists && isErrorObject) {
+        this.#fileIDByError.set(error, file.id)
+        if (
+          'cause' in error &&
+          error.cause != null &&
+          typeof error.cause === 'object'
+        ) {
+          this.#fileIDByError.set(error.cause, file.id)
+        }
       }
 
-      this.setState({ error: errorMsg })
+      const mappedFileID =
+        file == null && isErrorObject
+          ? this.#fileIDByError.get(error)
+          : undefined
+      if (mappedFileID != null) {
+        const mappedFile = this.getState().files[mappedFileID]
+        if (!mappedFile?.error) {
+          // The file behind this re-emitted error was already removed or
+          // cleared; restore any remaining failure if idle without reinstating
+          // the obsolete error.
+          const { currentUploads, error: currentError, files } = this.getState()
+          if (!currentError && Object.keys(currentUploads).length === 0) {
+            const restored = this.#restoreUploadError(files)
+            if (restored.error) {
+              this.#setAttributedErrorState(
+                { error: restored.error },
+                restored.fileID,
+              )
+            }
+          }
+          return
+        }
+      }
+
+      this.#setAttributedErrorState(
+        { error: errorMsg },
+        fileExists ? file.id : mappedFileID,
+      )
 
       if (file != null && file.id in this.getState().files) {
         this.setFileState(file.id, {
@@ -1818,6 +1934,7 @@ export class Uppy<
     this.on('error', errorHandler)
 
     this.on('upload-error', (file, error, response) => {
+      const fileExists = file != null && file.id in this.getState().files
       errorHandler(error, file, response)
 
       if (typeof error === 'object' && error.message) {
@@ -1829,6 +1946,9 @@ export class Uppy<
         newError.details = this.#userFacingMessage(error)
         if (error.details) {
           newError.details += ` ${error.details}`
+        }
+        if (fileExists) {
+          this.#fileIDByError.set(newError, file.id)
         }
         this.#informAndEmit([newError])
       } else {
@@ -2433,12 +2553,22 @@ export class Uppy<
       const failed = getCurrentUpload()
       if (failed && onFail) {
         const error = toError(err)
+        const errorMessage = this.#formatError(error)
         const files = { ...this.getState().files }
+        let firstFailedID: string | undefined
         for (const id of failed.fileIDs) {
-          if (files[id]) files[id] = { ...files[id], error: error.message }
+          if (files[id]) {
+            firstFailedID ??= id
+            files[id] = { ...files[id], error: errorMessage }
+          }
         }
         // In one update: listeners may remove, replace or retry these files.
         this.#removeUpload(uploadID, { files })
+        const survivingFailedID = failed.fileIDs.find(
+          (id) => this.getState().files[id]?.error,
+        )
+        const attributedID = survivingFailedID ?? firstFailedID
+        if (attributedID) this.#fileIDByError.set(error, attributedID)
         onFail(error)
       } else {
         this.#removeUpload(uploadID)
@@ -2487,13 +2617,15 @@ export class Uppy<
     // only retried some files, others may still have failed: report them again
     // once no other upload is running. Files missing required metadata are
     // validation errors, not failed uploads, so they don't count.
-    const { currentUploads, error } = this.getState()
-    const [stillFailedID] = this.#getFilesToRetry()
-    if (stillFailedID && !error && Object.keys(currentUploads).length === 0) {
-      const stillFailed = this.getFile(stillFailedID)
-      this.setState({
-        error: `${this.i18n('failedToUpload', { file: stillFailed.name ?? '' })} ${stillFailed.error}`,
-      })
+    const { currentUploads, error, files } = this.getState()
+    if (!error && Object.keys(currentUploads).length === 0) {
+      const restored = this.#restoreUploadError(files)
+      if (restored.error) {
+        this.#setAttributedErrorState(
+          { error: restored.error },
+          restored.fileID,
+        )
+      }
     }
     if (result == null) {
       this.log(

@@ -3,7 +3,7 @@ import '@uppy/dashboard/css/style.css'
 
 import Uppy from '@uppy/core'
 import Dashboard from '@uppy/dashboard'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { page } from 'vitest/browser'
 
 let uppy: Uppy | undefined
@@ -94,6 +94,48 @@ test('Remove works after a single upload fails on mobile', async ({
 test('heading shows "Error" when all uploads fail', async () => {
   setup({ outcomes: { 'a.txt': 'fail', 'b.txt': 'fail' } }).upload()
   await expect.poll(title).toBe('Error')
+})
+
+test('Done clears the completed upload after removing the last failed file', async () => {
+  const instance = setup({ outcomes: { 'a.txt': 'succeed', 'b.txt': 'fail' } })
+  await page.getByRole('button', { name: 'Upload 2 files' }).click()
+  await expect.element(retryButtons()).toBeVisible()
+
+  await page.getByRole('button', { name: 'Remove file b.txt' }).click()
+
+  await expect.poll(title).toBe('Upload complete')
+  await expect
+    .element(page.getByTitle('Complete', { exact: true }))
+    .toBeVisible()
+  const done = page.getByRole('button', { name: 'Done', exact: true })
+  await expect.element(done).toBeVisible()
+  await done.click()
+  expect(instance.getFiles()).toHaveLength(0)
+})
+
+test('error details and Retry refer to the remaining failed file', async () => {
+  using alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+  const instance = setup({ outcomes: { 'a.txt': 'fail', 'b.txt': 'fail' } })
+  await instance.upload()
+  await page.getByRole('button', { name: 'Remove file b.txt' }).click()
+
+  await page.getByRole('button', { name: 'Show error details' }).click()
+  expect(alert).toHaveBeenCalledWith(
+    expect.stringContaining('Failed to upload a.txt Synthetic failure'),
+  )
+  await page.getByText('Retry', { exact: true }).click()
+  await expect.poll(title).toBe('Upload complete')
+})
+
+test('Upload is available for a queued file after removing the failed file', async () => {
+  const instance = setup({ outcomes: { 'a.txt': 'fail' } })
+  await instance.upload()
+  instance.addFile(new File(['new'], 'new.txt'))
+
+  await page.getByRole('button', { name: 'Remove file a.txt' }).click()
+
+  await page.getByRole('button', { name: 'Upload 1 file' }).click()
+  await expect.poll(title).toBe('Upload complete')
 })
 
 test('heading keeps the uploading state while other files still upload', async () => {
