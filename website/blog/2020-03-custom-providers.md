@@ -1,11 +1,16 @@
 ---
 title: 'Adding Custom Providers: Step by Step Tutorial to add Custom Providers'
+description:
+  'A step by step tutorial on how to develop and add custom providers to Uppy and Companion.'
 date: 2020-06-08
 authors:
   - ife
 published: false
 slug: '2020/03/custom-providers'
 ---
+
+This post is from 2020. The Uppy version it mentions is no longer supported.
+Please use the [current version](/docs/quick-start/).
 
 In this post we will be going through a step by step tutorial on how to develop,
 and add custom providers to Uppy and Companion. For the purpose of this tutorial
