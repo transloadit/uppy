@@ -1,5 +1,18 @@
 # uppy
 
+## 6.0.11
+
+### Patch Changes
+
+- Updated dependencies [04cd762]
+- Updated dependencies [a1bf507]
+- Updated dependencies [45f3cd2]
+- Updated dependencies [45f3cd2]
+- Updated dependencies [abe7921]
+  - @uppy/core@6.5.1
+  - @uppy/locales@5.3.5
+  - @uppy/transloadit@6.2.1
+
 ## 6.0.10
 
 ### Patch Changes

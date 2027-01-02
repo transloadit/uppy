@@ -1,5 +1,13 @@
 # @uppy/transloadit
 
+## 6.2.1
+
+### Patch Changes
+
+- 45f3cd2: API calls to Transloadit’s own hosts no longer follow redirects. Calls to a custom `service` on another host keep following them.
+- 45f3cd2: Support Templates with a `redirect_url`: creating an Assembly now asks for the Assembly status instead of a redirect.
+- abe7921: Fix a retry after a failed Assembly never ending. The new Assembly got no files, because files that had finished uploading to the failed one were skipped. They are now uploaded to the new Assembly. With `importFromUploadURLs`, they are imported from their existing upload URL instead of being uploaded again.
+
 ## 6.2.0
 
 ### Minor Changes

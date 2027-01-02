@@ -1,5 +1,13 @@
 # @uppy/locales
 
+## 5.3.5
+
+### Patch Changes
+
+- a1bf507: @uppy/locales: update Turkish (tr_TR)
+- Updated dependencies [04cd762]
+  - @uppy/core@6.5.1
+
 ## 5.3.4
 
 ### Patch Changes
