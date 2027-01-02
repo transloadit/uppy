@@ -10,10 +10,10 @@
   },
   "private": true,
   "dependencies": {
-    "@angular/common": "^22.3.3",
-    "@angular/compiler": "^22.3.3",
-    "@angular/core": "^22.3.3",
-    "@angular/platform-browser": "^22.3.3",
+    "@angular/common": "^22.3.4",
+    "@angular/compiler": "^22.3.4",
+    "@angular/core": "^22.3.4",
+    "@angular/platform-browser": "^22.3.4",
     "@uppy/angular": "*",
     "@uppy/core": "*",
     "@uppy/dashboard": "*",
@@ -27,7 +27,7 @@
   "devDependencies": {
     "@angular/build": "^22.3.2",
     "@angular/cli": "^22.3.2",
-    "@angular/compiler-cli": "^22.3.3",
+    "@angular/compiler-cli": "^22.3.4",
     "typescript": "^6.0.3"
   }
 }
