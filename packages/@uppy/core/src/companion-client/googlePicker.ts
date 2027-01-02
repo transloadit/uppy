@@ -1,4 +1,4 @@
-import type { Uppy, UppyEventMap } from '../index.js'
+import type { AsyncStore, Uppy, UppyEventMap } from '../index.js'
 import type { Meta } from '../utils/index.js'
 import type { CompanionPluginOptions, RequestClientOptions } from './index.js'
 
@@ -103,8 +103,13 @@ const getAuthHeader = (token: string) => ({
   authorization: `Bearer ${token}`,
 })
 
+const GOOGLE_IDENTITY_SERVICES_URL = 'https://accounts.google.com/gsi/client'
 const injectedScripts = new Set<string>()
 let driveApiLoaded = false
+
+// Remounting a picker creates a new controller, but its storage can still have
+// a token write in flight from the previous controller.
+const tokenWrites = new WeakMap<AsyncStore, Map<string, Promise<void>>>()
 
 // https://stackoverflow.com/a/39008859/6519037
 async function injectScript(src: string) {
@@ -122,7 +127,7 @@ async function injectScript(src: string) {
 
 async function ensureScriptsInjected(pickerType: PickerType): Promise<void> {
   await Promise.all([
-    injectScript('https://accounts.google.com/gsi/client'), // Google Identity Services
+    injectScript(GOOGLE_IDENTITY_SERVICES_URL),
     (async () => {
       await injectScript('https://apis.google.com/js/api.js')
 
@@ -147,22 +152,23 @@ async function isTokenValid(
     `https://www.googleapis.com/oauth2/v1/tokeninfo?access_token=${encodeURIComponent(accessToken)}`,
     { signal },
   )
-  if (response.ok) {
-    return true
+  if (response.ok) return true
+  if (response.status === 401) return false
+  if (response.status === 400) {
+    const body = await response.json().catch(() => null)
+    if (body?.error === 'invalid_token') return false
   }
-  // console.warn('Token is invalid or expired:', response.status, await response.text());
-  // Token is invalid or expired
-  return false
+  throw new Error(`Failed to validate Google Drive token: ${response.status}`)
 }
 
 async function authorize({
   pickerType,
   clientId,
-  accessToken,
+  prompt = '',
 }: {
   pickerType: PickerType
   clientId: string
-  accessToken?: string | null | undefined
+  prompt?: '' | 'consent' | 'select_account'
 }): Promise<string> {
   const response = await new Promise<google.accounts.oauth2.TokenResponse>(
     (resolve, reject) => {
@@ -180,24 +186,21 @@ async function authorize({
         error_callback: reject,
       })
 
-      if (accessToken === null) {
-        // Prompt the user to select a Google Account and ask for consent to share their data
-        // when establishing a new session.
-        tokenClient.requestAccessToken({ prompt: 'consent' })
-      } else {
-        // Skip display of account chooser and consent dialog for an existing session.
-        tokenClient.requestAccessToken({ prompt: '' })
-      }
+      tokenClient.requestAccessToken({ prompt })
     },
   )
 
   if (response.error) {
     throw new Error(`OAuth2 error: ${response.error}`)
   }
+  if (!response.access_token) throw new Error('Missing Google access token')
   return response.access_token
 }
 
 async function doLogout(accessToken: string): Promise<void> {
+  if (typeof google === 'undefined' || !google.accounts?.oauth2) {
+    await injectScript(GOOGLE_IDENTITY_SERVICES_URL)
+  }
   await new Promise<void>((resolve) =>
     google.accounts.oauth2.revoke(accessToken, resolve),
   )
@@ -303,7 +306,7 @@ async function showDrivePicker({
   appId,
   onFilesPicked,
   signal,
-  onLoadingChange,
+  beginLoading,
   onError,
   onPickerFailed,
 }: {
@@ -312,7 +315,7 @@ async function showDrivePicker({
   appId: string
   onFilesPicked: (files: PickedItem[], accessToken: string) => void
   signal: AbortSignal | undefined
-  onLoadingChange: (loading: boolean) => void
+  beginLoading: () => () => void
   onError: (err: unknown) => void
   onPickerFailed: () => void
 }): Promise<void> {
@@ -322,23 +325,26 @@ async function showDrivePicker({
     throw new InvalidTokenError()
   }
 
+  signal?.throwIfAborted()
+
   const onPicked = async (picked: google.picker.ResponseObject) => {
     if (picked.action !== google.picker.Action.PICKED) return
 
+    const endPickLoading = beginLoading()
+    signal?.addEventListener('abort', endPickLoading, { once: true })
     try {
-      onLoadingChange(true)
-
       const results: PickedDriveItem[] = []
       for (const doc of picked.docs ?? []) {
         results.push(
           ...(await handleDocObjectRecursively({ doc, token, signal })),
         )
       }
-      onFilesPicked(results, token)
+      if (!signal?.aborted) onFilesPicked(results, token)
     } catch (err) {
-      onError(err)
+      if (!signal?.aborted) onError(err)
     } finally {
-      onLoadingChange(false)
+      signal?.removeEventListener('abort', endPickLoading)
+      endPickLoading()
     }
   }
 
@@ -360,6 +366,7 @@ async function showDrivePicker({
     // I think it's the old Picasa photos
     // .addView(google.picker.ViewId.PHOTOS)
     .setCallback((res) => {
+      if (signal?.aborted) return
       clearTimeout(loadTimeout)
       if (res.action === google.picker.Action.ERROR) {
         failPicker()
@@ -382,44 +389,22 @@ async function showDrivePicker({
   })
 }
 
-async function showPhotosPicker({
-  token,
-  pickingSession,
-  onPickingSessionChange,
-  signal,
-}: {
-  token: string
-  pickingSession: PickingSession | undefined
-  onPickingSessionChange: (ps: PickingSession) => void
-  signal: AbortSignal | undefined
-}): Promise<void> {
-  // https://developers.google.com/photos/picker/guides/get-started-picker
-  const headers = getAuthHeader(token)
-
-  let newPickingSession = pickingSession
-  if (newPickingSession == null) {
-    const createSessionResponse = await fetch(
-      'https://photospicker.googleapis.com/v1/sessions',
-      { method: 'post', headers, signal },
-    )
-
-    if (createSessionResponse.status === 401) {
-      const resp = await createSessionResponse.json()
-      if (resp.error?.status === 'UNAUTHENTICATED') {
-        throw new InvalidTokenError()
-      }
+async function createPhotosSession(
+  token: string,
+  signal: AbortSignal,
+): Promise<PickingSession> {
+  const response = await fetch(
+    'https://photospicker.googleapis.com/v1/sessions',
+    { method: 'post', headers: getAuthHeader(token), signal },
+  )
+  if (response.status === 401) {
+    const resp = await response.json()
+    if (resp.error?.status === 'UNAUTHENTICATED') {
+      throw new InvalidTokenError()
     }
-
-    if (!createSessionResponse.ok) {
-      throw new Error('Failed to create a session')
-    }
-    newPickingSession = (await createSessionResponse.json()) as PickingSession
-
-    onPickingSessionChange(newPickingSession)
   }
-
-  const w = window.open(newPickingSession.pickerUri)
-  signal?.addEventListener('abort', () => w?.close())
+  if (!response.ok) throw new Error('Failed to create a session')
+  return response.json()
 }
 
 async function resolvePickedPhotos({
@@ -516,16 +501,16 @@ async function resolvePickedPhotos({
   })
 }
 
+type ActivePickingSession = { token: string; session: PickingSession }
+
 async function pollPickingSession({
   getPickingSession,
-  getAccessToken,
   onPickingSessionClear,
   signal,
   onFilesPicked,
   onError,
 }: {
-  getPickingSession: () => PickingSession | undefined
-  getAccessToken: () => string | null | undefined
+  getPickingSession: () => ActivePickingSession | undefined
   onPickingSessionClear: () => void
   signal: AbortSignal
   onFilesPicked: (files: PickedItem[], accessToken: string) => void
@@ -535,16 +520,12 @@ async function pollPickingSession({
   // Note that the user can also just close the page, but we get no indication of that from Google when polling,
   // so we just have to continue polling in the background, so we can react to it
   // in case the user opens the photo selector again. Hence the infinite for loop
-  for (let interval = 1; ; ) {
+  for (;;) {
     try {
       signal.throwIfAborted()
-
-      let pickingSession = getPickingSession()
-      if (pickingSession != null) {
-        interval = parseFloat(pickingSession.pollingConfig.pollInterval)
-      } else {
-        interval = 1
-      }
+      const interval = parseFloat(
+        getPickingSession()?.session.pollingConfig.pollInterval ?? '1',
+      )
 
       await new Promise<void>((resolve, reject) => {
         setTimeout(() => {
@@ -554,10 +535,9 @@ async function pollPickingSession({
         signal.addEventListener('abort', reject, { once: true })
       })
 
-      const accessToken = getAccessToken()
-      pickingSession = getPickingSession()
-
-      if (pickingSession != null && accessToken != null) {
+      const active = getPickingSession()
+      if (active) {
+        const { session: pickingSession, token: accessToken } = active
         const headers = getAuthHeader(accessToken)
 
         // https://developers.google.com/photos/picker/reference/rest/v1/sessions
@@ -567,6 +547,8 @@ async function pollPickingSession({
         )
         if (!response.ok) throw new Error('Failed to get session')
         const json: PickingSession = await response.json()
+        signal.throwIfAborted()
+        if (active !== getPickingSession()) continue
         if (json.mediaItemsSet) {
           // console.log('User picked!', json)
           const resolvedPhotos = await resolvePickedPhotos({
@@ -574,6 +556,8 @@ async function pollPickingSession({
             pickingSession,
             signal,
           })
+          signal.throwIfAborted()
+          if (active !== getPickingSession()) continue
           onPickingSessionClear()
           onFilesPicked(resolvedPhotos, accessToken)
         }
@@ -582,7 +566,10 @@ async function pollPickingSession({
         }
       }
     } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
+      if (
+        signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
         return
       }
       // just report the error and continue polling
@@ -684,6 +671,30 @@ export interface GooglePickerOptions
   store: GooglePickerStore
 }
 
+// Hooks for the same plugin share credentials and loading state, even though
+// each hook owns its own picker, callbacks and lifetime.
+type SharedPickerState = {
+  epoch: number
+  activeControllers: Set<() => void>
+  loadingCount: number
+}
+
+const pickerStates = new WeakMap<Uppy, Map<string, SharedPickerState>>()
+
+function getPickerState(uppy: Uppy, key: string): SharedPickerState {
+  let states = pickerStates.get(uppy)
+  if (!states) {
+    states = new Map()
+    pickerStates.set(uppy, states)
+  }
+  let shared = states.get(key)
+  if (!shared) {
+    shared = { epoch: 0, activeControllers: new Set(), loadingCount: 0 }
+    states.set(key, shared)
+  }
+  return shared
+}
+
 export function createGooglePickerController({
   uppy,
   store,
@@ -700,11 +711,17 @@ export function createGooglePickerController({
   uppy: Uppy
 } & GooglePickerOptions) {
   const storageKey = `uppy:google-${pickerType}-picker:accessToken`
+  // Scope coordination to this plugin instance so separate plugins on the same
+  // Uppy instance do not close or lock each other.
+  const sharedKey = `${storageKey}:${requestClientId}`
 
   let abortController = new AbortController()
   let initPromise: Promise<void> | undefined
-  let pickingSession: PickingSession | undefined
+  let pendingRead: Promise<string | null> | undefined
+  let pickingSession: ActivePickingSession | undefined
+  let unopenedSession: ActivePickingSession | undefined
   let pendingShow: Promise<void> | undefined
+  const loadingOwners = new Set<() => void>()
 
   const handleFilesPicked = (files: PickedItem[], accessToken: string) => {
     uppy.addFiles(
@@ -714,79 +731,185 @@ export function createGooglePickerController({
     )
   }
 
-  function setAccessToken(newAccessToken: string | null) {
-    store.setState((s) => ({ ...s, accessToken: newAccessToken }))
-    if (newAccessToken == null) {
-      return persistentStore.removeItem(storageKey)
-    }
-    return persistentStore.setItem(storageKey, newAccessToken)
+  function queueTokenWrite(write: () => Promise<void>) {
+    const writes =
+      tokenWrites.get(persistentStore) ?? new Map<string, Promise<void>>()
+    tokenWrites.set(persistentStore, writes)
+    const tail = (writes.get(storageKey) ?? Promise.resolve())
+      .then(write)
+      .catch((err) => uppy.log(err))
+      .finally(() => {
+        if (writes.get(storageKey) !== tail) return
+        writes.delete(storageKey)
+        if (writes.size === 0) tokenWrites.delete(persistentStore)
+      })
+    writes.set(storageKey, tail)
+    return tail
   }
 
-  function setLoading(v: boolean) {
-    store.setState((s) => ({ ...s, loading: v }))
+  async function readToken() {
+    const write = tokenWrites.get(persistentStore)?.get(storageKey)
+    if (write) await write
+    return persistentStore.getItem(storageKey)
+  }
+
+  function setAccessToken(accessToken: string | null) {
+    const write = queueTokenWrite(async () => {
+      if (accessToken != null) {
+        try {
+          await persistentStore.setItem(storageKey, accessToken)
+          return
+        } catch (err) {
+          // Don't restore the previous account on remount if saving failed.
+          uppy.log(err)
+        }
+      }
+      await persistentStore.removeItem(storageKey)
+    })
+    store.setState((s) => ({ ...s, accessToken }))
+    return write
+  }
+
+  // Opening the picker and listing a picked Drive folder can overlap.
+  // Each operation releases only its own share, including on early unmount.
+  function beginLoading() {
+    const shared = getPickerState(uppy, sharedKey)
+    function endLoading() {
+      if (!loadingOwners.delete(endLoading)) return
+      shared.loadingCount -= 1
+      if (shared.loadingCount === 0) {
+        store.setState((s) => ({ ...s, loading: false }))
+      }
+    }
+    loadingOwners.add(endLoading)
+    shared.loadingCount += 1
+    if (shared.loadingCount === 1) {
+      store.setState((s) => ({ ...s, loading: true }))
+    }
+    return endLoading
+  }
+
+  function invalidateSiblings(shared: SharedPickerState) {
+    shared.epoch += 1
+    for (const abortFlow of shared.activeControllers) {
+      if (abortFlow !== stop) abortFlow()
+    }
+  }
+
+  // Other hooks can switch the plugin's account while this picker is open.
+  function getPickingSession() {
+    if (pickingSession?.token !== store.getSnapshot().accessToken) {
+      pickingSession = undefined
+    }
+    return pickingSession
+  }
+
+  function startPolling(signal: AbortSignal) {
+    if (pickerType !== 'photos') return
+    pollPickingSession({
+      getPickingSession,
+      onPickingSessionClear: () => {
+        pickingSession = undefined
+      },
+      signal,
+      onFilesPicked: handleFilesPicked,
+      onError: (err) => uppy.log(err),
+    })
+  }
+
+  function openPhotosPicker(active: ActivePickingSession) {
+    const picker = window.open(active.session.pickerUri)
+    if (!picker) {
+      if (pickingSession !== active) {
+        pickingSession = undefined
+        unopenedSession = active
+      }
+      uppy.log(
+        'Google Photos Picker popup was blocked by the browser',
+        'warning',
+      )
+      return
+    }
+    unopenedSession = undefined
+    pickingSession = active
+    abortController.signal.addEventListener('abort', () => picker.close(), {
+      once: true,
+    })
   }
 
   async function init() {
     if (initPromise == null) {
+      getPickerState(uppy, sharedKey).activeControllers.add(stop)
       // Each init gets its own controller, so reset() stops this flow even
       // after a newer init has replaced `abortController`.
       abortController = new AbortController()
       const { signal } = abortController
-      const promise = (async () => {
-        const storedToken = await persistentStore.getItem(storageKey)
-        // Reset while reading: the next init owns the state now. Resolve, since
-        // the hooks call init() without handling a rejection.
+      if (store.getSnapshot().accessToken !== undefined) {
+        initPromise = Promise.resolve()
+        startPolling(signal)
+        return
+      }
+      pendingRead = readToken()
+      const promise = pendingRead.then((storedToken) => {
         if (signal.aborted) return
-        setAccessToken(storedToken)
-
-        // For google photos we need to continuously poll the current picking session
-        if (pickerType === 'photos') {
-          pollPickingSession({
-            getPickingSession: () => pickingSession,
-            getAccessToken: () => store.getSnapshot().accessToken,
-            onPickingSessionClear: () => {
-              pickingSession = undefined
-            },
-            signal,
-            onFilesPicked: handleFilesPicked,
-            onError: (err) => uppy.log(err),
-          })
+        pendingRead = undefined
+        // Another controller may have switched accounts during the read.
+        if (store.getSnapshot().accessToken === undefined) {
+          store.setState((s) => ({ ...s, accessToken: storedToken }))
         }
-      })()
+        startPolling(signal)
+      })
       initPromise = promise
       // A failed read must not stick: the next init() reads again.
       promise.catch(() => {
-        if (initPromise === promise) initPromise = undefined
+        if (initPromise === promise) {
+          initPromise = undefined
+          pendingRead = undefined
+        }
       })
     }
     await initPromise
   }
 
-  // Not async, so overlapping calls get the same promise. GooglePickerView
-  // calls show() on mount and its button can call it again before `loading`
-  // renders; without this, each call opens its own picker. The guard ends once
-  // the picker is shown, so it can be opened again after it closes.
-  function showPicker(): Promise<void> {
+  // Opening the picker and switching accounts share one popup. Return the
+  // same promise until the picker is shown, then allow it to be reopened.
+  function showPicker(prompt: '' | 'select_account'): Promise<void> {
     if (pendingShow) return pendingShow
-    const show = runShowPicker().finally(() => {
+    const show = runShowPicker(prompt).finally(() => {
       if (pendingShow === show) pendingShow = undefined
     })
     pendingShow = show
     return show
   }
 
-  async function runShowPicker() {
-    const ready = init()
-    // init() has set this flow's controller synchronously by now.
-    const { signal } = abortController
-    await ready
-    if (signal.aborted) return
+  async function runShowPicker(prompt: '' | 'select_account') {
+    // Retry a blocked Photos window directly in the click handler, before
+    // awaiting anything that could consume the browser's user activation.
+    if (prompt === '' && unopenedSession) {
+      if (unopenedSession.token === store.getSnapshot().accessToken) {
+        openPhotosPicker(unopenedSession)
+        return
+      }
+      unopenedSession = undefined
+    }
 
-    let newAccessToken = store.getSnapshot().accessToken
+    const switching = prompt === 'select_account'
+    const ready = init()
+    const shared = getPickerState(uppy, sharedKey)
+    let flowEpoch = shared.epoch
+    // init() has set this flow's controller synchronously by now.
+    let { signal } = abortController
+    await ready
+    if (signal.aborted || shared.epoch !== flowEpoch) return
+
+    let { accessToken } = store.getSnapshot()
+    const isCurrent = () =>
+      !signal.aborted &&
+      shared.epoch === flowEpoch &&
+      (switching || store.getSnapshot().accessToken === accessToken)
 
     const doShowPicker = async (token: string) => {
-      // reset() may have run while the user authorized.
-      signal.throwIfAborted()
+      if (!isCurrent()) return
       if (pickerType === 'drive') {
         if (apiKey == null || appId == null)
           throw new TypeError(
@@ -798,7 +921,7 @@ export function createGooglePickerController({
           appId,
           onFilesPicked: handleFilesPicked,
           signal,
-          onLoadingChange: (isLoading: boolean) => setLoading(isLoading),
+          beginLoading,
           onError: (err: unknown) => {
             uppy.log(err)
             uppy.info(uppy.i18n('failedToAddFiles'), 'error')
@@ -812,87 +935,127 @@ export function createGooglePickerController({
           },
         })
       } else {
-        // photos
-        const onPickingSessionChange = (newPickingSession: PickingSession) => {
-          pickingSession = newPickingSession
-        }
-        await showPhotosPicker({
+        const active = getPickingSession() ?? {
           token,
-          pickingSession,
-          onPickingSessionChange,
-          signal,
-        })
+          session: await createPhotosSession(token, signal),
+        }
+        if (isCurrent()) openPhotosPicker(active)
       }
     }
 
-    setLoading(true)
+    const authorizeAndShow = async () => {
+      const token = await authorize({ clientId, pickerType, prompt })
+      if (!isCurrent()) return
+      if (switching) {
+        // Stop the previous account's callbacks only after authorization succeeds.
+        invalidateSiblings(shared)
+        flowEpoch = shared.epoch
+        abortController.abort()
+        abortController = new AbortController()
+        signal = abortController.signal
+        pickingSession = undefined
+        unopenedSession = undefined
+        startPolling(signal)
+      }
+      accessToken = token
+      await Promise.all([setAccessToken(token), doShowPicker(token)])
+    }
+
+    const endShowLoading = beginLoading()
     try {
+      await ensureScriptsInjected(pickerType)
+      if (!isCurrent()) return
+
       try {
-        await ensureScriptsInjected(pickerType)
-        // Don't open an auth popup for a flow reset while the scripts loaded.
-        signal.throwIfAborted()
-
-        if (newAccessToken == null) {
-          newAccessToken = await authorize({ clientId, pickerType })
-        }
-        if (newAccessToken == null) throw new Error()
-
-        await doShowPicker(newAccessToken)
-        setAccessToken(newAccessToken)
+        if (switching || accessToken == null) await authorizeAndShow()
+        else await doShowPicker(accessToken)
       } catch (err) {
-        if (err instanceof InvalidTokenError) {
-          uppy.log('Token is invalid or expired, reauthenticating')
-          newAccessToken = await authorize({
-            pickerType,
-            accessToken: newAccessToken,
-            clientId,
-          })
-          // now try again:
-          await doShowPicker(newAccessToken)
-          setAccessToken(newAccessToken)
-        } else {
-          throw err
-        }
+        if (!isCurrent()) return
+        if (switching || !(err instanceof InvalidTokenError)) throw err
+        uppy.log('Token is invalid or expired, reauthenticating')
+        accessToken = null
+        setAccessToken(null)
+        await authorizeAndShow()
       }
     } catch (err) {
-      // This flow was reset; the state now belongs to the next one.
-      if (signal.aborted) return
+      if (!isCurrent()) return
       if (
-        err instanceof Error &&
+        typeof err === 'object' &&
+        err &&
         'type' in err &&
         err.type === 'popup_closed'
       ) {
-        // user closed the auth popup, ignore
-      } else {
-        setAccessToken(null)
-        uppy.log(err)
+        return
       }
+      if (err instanceof InvalidTokenError) {
+        accessToken = null
+        await setAccessToken(null)
+      }
+      uppy.log(err)
     } finally {
-      if (!signal.aborted) setLoading(false)
+      endShowLoading()
     }
   }
 
+  function stop() {
+    abortController.abort()
+    pickingSession = undefined
+    unopenedSession = undefined
+    initPromise = undefined
+    pendingRead = undefined
+    pendingShow = undefined
+    for (const endLoading of loadingOwners) endLoading()
+  }
+
   async function logout() {
-    const { accessToken } = store.getSnapshot()
-    if (accessToken) {
-      await doLogout(accessToken)
-      setAccessToken(null)
-      pickingSession = undefined
+    let { accessToken } = store.getSnapshot()
+    const read = pendingRead
+    const shared = pickerStates.get(uppy)?.get(sharedKey)
+    if (shared) invalidateSiblings(shared)
+    stop()
+    const endLogoutLoading = beginLoading()
+    // Sign out locally right away. Keep loading active until storage removal
+    // and Google revocation finish so reauthentication cannot race revocation.
+    try {
+      const removal = queueTokenWrite(async () => {
+        if (accessToken === undefined) {
+          try {
+            accessToken = await (read ?? persistentStore.getItem(storageKey))
+          } catch (err) {
+            uppy.log(err)
+          }
+        }
+        await persistentStore.removeItem(storageKey)
+      })
+      store.setState((s) => ({ ...s, accessToken: null }))
+      await removal
+      if (accessToken) {
+        try {
+          await doLogout(accessToken)
+        } catch (err) {
+          uppy.log(err)
+        }
+      }
+    } finally {
+      endLogoutLoading()
     }
   }
 
   function reset() {
-    abortController.abort()
-
-    pickingSession = undefined
-    initPromise = undefined
-    pendingShow = undefined
+    const states = pickerStates.get(uppy)
+    const shared = states?.get(sharedKey)
+    if (!states || !shared?.activeControllers.delete(stop)) return
+    stop()
+    if (shared.activeControllers.size > 0) return
+    states.delete(sharedKey)
+    if (states.size === 0) pickerStates.delete(uppy)
     store.setState((s) => ({ ...s, accessToken: undefined, loading: false }))
   }
 
   return {
     init,
-    show: showPicker,
+    show: () => showPicker(''),
+    switchAccount: () => showPicker('select_account'),
     reset,
     logout,
   }

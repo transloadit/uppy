@@ -51,6 +51,7 @@ export default {
     dialogConfirm: 'OK',
     logOut: 'Log out',
     logIn: 'Log in',
+    switchAccount: 'Switch account',
     pickFiles: 'Pick files',
     pickPhotos: 'Pick photos',
     filter: 'Filter',

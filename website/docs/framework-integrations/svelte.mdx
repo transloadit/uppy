@@ -232,6 +232,9 @@ For Google Photos, use `@uppy/google-photos-picker` and
   Import from Google Drive
 </button>
 {#if drive.accessToken}
+  <button type="button" disabled={drive.loading} onclick={() => drive.switchAccount()}>
+    Switch account
+  </button>
   <button type="button" onclick={() => drive.logout()}>Sign out of Google</button>
 {/if}
 ```
