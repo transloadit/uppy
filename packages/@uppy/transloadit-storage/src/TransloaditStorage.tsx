@@ -1,4 +1,12 @@
-import type { Body, Meta, UploadResult, Uppy, UppyFile } from '@uppy/core'
+import type {
+  Body,
+  Meta,
+  PluginOpts,
+  UnknownPlugin,
+  UploadResult,
+  Uppy,
+  UppyFile,
+} from '@uppy/core'
 import type {
   ProviderAction,
   ProviderToolbarAction,
@@ -15,10 +23,11 @@ import S3, { StorageIcon } from '@uppy/s3'
 import packageJson from '../package.json' with { type: 'json' }
 import locale from './locale.js'
 import {
-  createStoreAssemblyOptions,
+  assemblyOptionsForStorage,
   hasStoreAssemblyOptions,
   openFolderKey,
 } from './storeAssemblyOptions.js'
+import waitForEncoding from './waitForEncoding.js'
 
 /**
  * @experimental `@uppy/transloadit-storage` is experimental: its options,
@@ -47,7 +56,7 @@ export type TransloaditStorageOptions<
    * added (see `uploadFolderKey`), through an
    * `@uppy/transloadit` plugin installed on the same Uppy instance. You sign
    * the Assembly params (server-side, ideally); see `createStoreAssemblyOptions`
-   * to wire it yourself instead.
+   * to wire it yourself instead. Configured at installation only.
    */
   storeUploads?: StoreUploadsOptions
   /**
@@ -73,6 +82,11 @@ function getStoreUploader<M extends Meta, B extends Body>(
   if (!uploader) {
     throw new Error(
       `Install @uppy/transloadit with id "${transloaditPluginId}" before using storeUploads`,
+    )
+  }
+  if (uploader.opts.assemblyOptions != null) {
+    throw new Error(
+      'storeUploads cannot replace existing assemblyOptions; compose your upload pipeline with createStoreAssemblyOptions instead',
     )
   }
   return uploader
@@ -117,17 +131,7 @@ export default class TransloaditStorage<
 
   constructor(uppy: Uppy<M, B>, opts: TransloaditStorageOptions<M, B>) {
     // Fail before Uppy registers a half-installed provider with no view to tear down.
-    if (opts.storeUploads) {
-      const uploader = getStoreUploader(uppy, opts.storeUploads)
-      if (
-        'assemblyOptions' in uploader.opts &&
-        uploader.opts.assemblyOptions != null
-      ) {
-        throw new Error(
-          'storeUploads cannot replace existing assemblyOptions; compose your upload pipeline with createStoreAssemblyOptions instead',
-        )
-      }
-    }
+    if (opts.storeUploads) getStoreUploader(uppy, opts.storeUploads)
     // No Workspace or prefix option: which ones the session sees is
     // Companion's call (its configuration, or the grant).
     super(uppy, {
@@ -184,7 +188,7 @@ export default class TransloaditStorage<
 
   get #storesUploads(): boolean {
     return (
-      this.opts.storeUploads != null ||
+      this.#disconnectUploader != null ||
       hasStoreAssemblyOptions(this.uppy, this.id)
     )
   }
@@ -412,9 +416,10 @@ export default class TransloaditStorage<
 
   override builtInToolbarActions(): ProviderToolbarAction<M, B>[] {
     const actions = super.builtInToolbarActions()
-    const { storeUploads, onUploadRequest } = this.opts
+    const { onUploadRequest } = this.opts
     // Uploads land in the open folder: only a session that may write.
-    if ((!storeUploads && !onUploadRequest) || !this.canWrite) return actions
+    if ((!this.#disconnectUploader && !onUploadRequest) || !this.canWrite)
+      return actions
     return [
       {
         id: 'transloadit:uploadFiles',
@@ -456,25 +461,146 @@ export default class TransloaditStorage<
     input.click()
   }
 
-  override install(): void {
-    const { storeUploads, reopenAfterUpload } = this.opts
-    if (storeUploads) {
-      const transloadit = getStoreUploader(this.uppy, storeUploads)
-      transloadit.setOptions({
-        waitForEncoding: true,
-        assemblyOptions: createStoreAssemblyOptions(this.uppy, {
-          ...storeUploads,
-          storagePluginId: this.id,
-        }),
-        locale: {
-          ...transloadit.opts.locale,
-          strings: {
-            encoding: this.i18n('storing'),
-            ...transloadit.opts.locale?.strings,
-          },
-        },
+  #disconnectUploader?: () => void
+
+  #refreshProgress(previous: unknown, message: unknown): void {
+    if (
+      typeof previous !== 'string' ||
+      typeof message !== 'string' ||
+      previous === message
+    )
+      return
+    const updates: Record<string, Partial<UppyFile<M, B>>> = {}
+    for (const file of this.uppy.getFiles()) {
+      const { id, progress } = file
+      const { postprocess } = progress
+      if (postprocess?.message !== previous) continue
+      if (
+        !(file as { transloadit?: { assembly?: string } }).transloadit?.assembly
+      )
+        continue
+      updates[id] = {
+        progress: { ...progress, postprocess: { ...postprocess, message } },
+      }
+    }
+    if (Object.keys(updates).length) {
+      this.uppy.patchFilesState(updates)
+      // Nested setState inside a state-update listener renders before Core's
+      // outer updateAll(nextState); flush once so debounced UI sees the latest.
+      queueMicrotask(() => {
+        if (this.uppy.getPlugin(this.id) === this) {
+          this.uppy.setState(undefined)
+        }
       })
     }
+  }
+
+  #configureUploads(storeUploads: StoreUploadsOptions): void {
+    const storeUploadsSnapshot = { ...storeUploads }
+    const uploader = getStoreUploader(this.uppy, storeUploadsSnapshot)
+    const previousOptions = uploader.opts.assemblyOptions
+    const release = waitForEncoding(uploader)
+    const assemblyOptions = assemblyOptionsForStorage(
+      this.uppy,
+      this.id,
+      storeUploadsSnapshot,
+    )
+    let originalLocale: PluginOpts['locale']
+    let generatedLocale: PluginOpts['locale']
+    let lastEncoding: unknown = uploader.opts.locale?.strings?.encoding
+
+    // Both plugins' setOptions() trigger a state update. Only the exact locale
+    // we installed is ours, even if the app supplies the same text later.
+    const refreshLocale = () => {
+      if (this.#disconnectUploader !== disconnect) return
+      if (uploader.opts.assemblyOptions !== assemblyOptions) {
+        detach()
+        return
+      }
+      const current: PluginOpts['locale'] = uploader.opts.locale
+      if (!generatedLocale || current !== generatedLocale) {
+        generatedLocale = undefined
+        if (current?.strings?.encoding != null) {
+          const nextEncoding = current.strings.encoding
+          this.#refreshProgress(lastEncoding, nextEncoding)
+          lastEncoding = nextEncoding
+          return
+        }
+        originalLocale = current
+        // An explicitly undefined key would mask the uploader's fallback
+        // when we restore its locale.
+        if (current?.strings && 'encoding' in current.strings) {
+          const { encoding: _, ...strings } = current.strings
+          originalLocale = { ...current, strings }
+        }
+      }
+      const storingKey = 'storing' as const
+      const globalStrings = this.uppy.opts.locale?.strings
+      const encoding =
+        this.opts.locale?.strings?.[storingKey] ??
+        globalStrings?.[storingKey] ??
+        globalStrings?.encoding ??
+        locale.strings[storingKey]
+      if (current?.strings?.encoding === encoding) {
+        this.#refreshProgress(lastEncoding, encoding)
+        lastEncoding = encoding
+        return
+      }
+      generatedLocale = {
+        ...originalLocale,
+        strings: { ...originalLocale?.strings, encoding },
+      }
+      uploader.setOptions({ locale: generatedLocale })
+      this.#refreshProgress(lastEncoding, encoding)
+      lastEncoding = encoding
+    }
+
+    const onRemove = (plugin: UnknownPlugin<M, B>) => {
+      if (plugin.id === uploader.id) detach(true)
+    }
+    const detach = (removingUploader = false) => {
+      disconnect(removingUploader)
+      // Storage is still mounted. Rebuild the toolbar without the upload action.
+      if (this.view) super.setOptions({})
+    }
+    const disconnect = (removingUploader = false) => {
+      this.uppy.off('state-update', refreshLocale)
+      this.uppy.off('plugin-remove', onRemove)
+      this.#disconnectUploader = undefined
+      release?.(removingUploader)
+      const restoreAssembly = uploader.opts.assemblyOptions === assemblyOptions
+      const restoreLocale =
+        generatedLocale && uploader.opts.locale === generatedLocale
+      if (restoreAssembly || restoreLocale) {
+        const patch = {
+          ...(restoreAssembly && { assemblyOptions: previousOptions }),
+          ...(restoreLocale && { locale: originalLocale }),
+        }
+        if (removingUploader || this.uppy.getPlugin(uploader.id) !== uploader) {
+          uploader.opts = { ...uploader.opts, ...patch }
+        } else {
+          uploader.setOptions(patch)
+        }
+      }
+    }
+
+    this.#disconnectUploader = disconnect
+    this.uppy.on('state-update', refreshLocale)
+    this.uppy.on('plugin-remove', onRemove)
+    uploader.setOptions({ assemblyOptions })
+  }
+
+  override setOptions(
+    newOpts: Partial<Omit<TransloaditStorageOptions<M, B>, 'storeUploads'>>,
+  ): void {
+    // The uploader registers its processors at install time.
+    const options = { ...newOpts, storeUploads: this.opts.storeUploads }
+    super.setOptions(options)
+  }
+
+  override install(): void {
+    const { storeUploads, reopenAfterUpload } = this.opts
+    if (storeUploads) this.#configureUploads(storeUploads)
     super.install()
     // Done adds the picked files, like the toolbar and drops: in the open folder.
     const { donePicking } = this.view
@@ -488,6 +614,7 @@ export default class TransloaditStorage<
   }
 
   override uninstall(): void {
+    this.#disconnectUploader?.()
     this.uppy.off('complete', this.#reopenAfterUpload)
     this.uppy.off('files-added', this.#onFilesAdded)
     super.uninstall()

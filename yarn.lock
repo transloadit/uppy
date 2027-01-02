@@ -9387,6 +9387,7 @@ __metadata:
     "@uppy/core": "workspace:^"
     "@uppy/dashboard": "workspace:^"
     "@uppy/s3": "workspace:^"
+    "@uppy/transloadit": "workspace:^"
     "@vitest/browser-playwright": "npm:^5.1.2"
     msw: "npm:^3.0.3"
     playwright: "npm:1.66.0"

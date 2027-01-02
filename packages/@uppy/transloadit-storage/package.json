@@ -53,6 +53,7 @@
     "@uppy-dev/tsconfig": "workspace:^",
     "@uppy/core": "workspace:^",
     "@uppy/dashboard": "workspace:^",
+    "@uppy/transloadit": "workspace:^",
     "@vitest/browser-playwright": "^5.1.2",
     "msw": "^3.0.3",
     "playwright": "1.66.0",

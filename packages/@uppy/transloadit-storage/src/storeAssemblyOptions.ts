@@ -134,6 +134,16 @@ export function createStoreAssemblyOptions<M extends Meta, B extends Body>(
     storageUploadTargets.set(uppy, targets)
   }
   targets.add(pluginId)
+  return assemblyOptionsForStorage(uppy, pluginId, options)
+}
+
+// storeUploads already marks its Storage instance as a destination. Only the
+// public helper registers a target that outlives the plugin.
+export function assemblyOptionsForStorage<M extends Meta, B extends Body>(
+  uppy: Uppy<M, B>,
+  pluginId: string,
+  options: StoreUploadsOptions,
+): () => Promise<SignedAssemblyOptions> {
   return async () => {
     const storage = uppy.getPlugin(pluginId) as
       | TransloaditStorage<M, B>
