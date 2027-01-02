@@ -6,6 +6,12 @@ import * as C from './consts.js'
 import S3Client from './S3Client.js'
 import * as U from './utils.js'
 
+type JsonOptions = {
+  method?: IT.HttpMethod
+  body?: unknown
+  signal?: AbortSignal
+}
+
 /**
  * S3Companion is an S3Client that interacts with a Companion server to perform S3 operations.
  */
@@ -21,20 +27,24 @@ class S3Companion extends S3Client {
   }
 
   /**
-   * Sends a JSON request to Companion through `_request`, so it gets the same
-   * retries, abort and offline handling as the S3 requests themselves.
+   * Sends a JSON request to Companion, with the same retries, abort and offline
+   * handling as the S3 requests themselves.
    */
-  private async _fetchJson<T>(
+  private _fetchJson<T>(path: string, options: JsonOptions = {}): Promise<T> {
+    return this.resendWhenCutOff(
+      () => this._fetchJsonOnce<T>(path, options),
+      options.signal,
+    )
+  }
+
+  /** `_fetchJson` for callers that are inside `resendWhenCutOff` already. */
+  private async _fetchJsonOnce<T>(
     path: string,
-    {
-      method = 'GET',
-      body,
-      signal,
-    }: { method?: IT.HttpMethod; body?: unknown; signal?: AbortSignal } = {},
+    { method = 'GET', body, signal }: JsonOptions,
   ): Promise<T> {
     const data = body === undefined ? undefined : JSON.stringify(body)
     try {
-      const xhr = await this._request({
+      const xhr = await this.xhr({
         url: `${this.companionEndpoint}/s3${path}`,
         method,
         data,
@@ -60,28 +70,51 @@ class S3Companion extends S3Client {
     }
   }
 
-  private async _request({
-    url,
-    method,
-    data,
-    onProgress,
+  /**
+   * Has Companion sign a request and hands the result to `send`. Signs once
+   * more if S3 says the signature expired, e.g. while the device was asleep.
+   * With `reuseSignature`, only that makes it sign again, not a dropped
+   * connection.
+   */
+  private async _sendSigned<Signed, T>({
+    sign,
+    send,
     signal,
-    contentType,
+    reuseSignature = false,
+    canSignAgain = true,
   }: {
-    url: string
-    method: IT.HttpMethod
-    data?: XMLHttpRequestBodyInit
-    onProgress?: IT.OnProgressFn
+    sign: () => Promise<Signed>
+    send: (signed: Signed) => Promise<T>
     signal?: AbortSignal
-    contentType?: string
-  }): Promise<XMLHttpRequest> {
-    // Wait for online before starting
-    await this.waitForOnline(signal)
-
-    return this.xhr({ url, method, data, onProgress, signal, contentType })
+    reuseSignature?: boolean
+    canSignAgain?: boolean
+  }): Promise<T> {
+    let signed: Signed | undefined
+    try {
+      return await this.resendWhenCutOff(async () => {
+        if (!reuseSignature || signed === undefined) signed = await sign()
+        return send(signed)
+      }, signal)
+    } catch (err) {
+      // Only HTTP error responses from S3: `_fetchJsonOnce` has turned
+      // Companion's into plain errors, and status 0 is a real network error.
+      if (!(err instanceof NetworkError) || !err.request?.status) throw err
+      const { request } = err
+      const s3Error = U.toServiceError(request)
+      if (canSignAgain && U.isExpiredSignatureError(s3Error)) {
+        return this._sendSigned({
+          sign,
+          send,
+          signal,
+          reuseSignature,
+          canSignAgain: false,
+        })
+      }
+      throw Object.assign(s3Error, { request })
+    }
   }
 
-  public override async putObject({
+  public override putObject({
     key: requestedKey,
     data,
     fileType = C.DEFAULT_STREAM_CONTENT_TYPE,
@@ -96,13 +129,19 @@ class S3Companion extends S3Client {
         Object.entries(metadata).map(([k, v]) => [`metadata[${k}]`, String(v)]),
       ),
     })
-    const { url, fields } = await this._fetchJson<{
-      url: string
-      fields: Record<string, string>
-    }>(`/params?${searchParams}`, { signal })
-
-    await this.waitForOnline(signal)
-    return this.postObject({ url, fields, data, onProgress, signal })
+    return this._sendSigned({
+      sign: () =>
+        this._fetchJsonOnce<{ url: string; fields: Record<string, string> }>(
+          `/params?${searchParams}`,
+          { signal },
+        ),
+      send: ({ url, fields }) =>
+        this.postObject({ url, fields, data, onProgress, signal }),
+      signal,
+      // Companion picks a new key each time. If S3 stored the file and only the
+      // response was lost, signing again would store a second copy.
+      reuseSignature: true,
+    })
   }
 
   public override async createMultipartUpload({
@@ -138,16 +177,14 @@ class S3Companion extends S3Client {
     onProgress,
     signal,
   }: IT.UploadPartParams) {
-    const { url } = await this._fetchJson<{ url: string }>(
-      `/multipart/${encodeURIComponent(uploadId)}/${encodeURIComponent(partNumber)}?${new URLSearchParams({ key })}`,
-      { signal },
-    )
-
-    const xhr = await this._request({
-      url,
-      method: 'PUT',
-      data,
-      onProgress,
+    const xhr = await this._sendSigned({
+      sign: () =>
+        this._fetchJsonOnce<{ url: string }>(
+          `/multipart/${encodeURIComponent(uploadId)}/${encodeURIComponent(partNumber)}?${new URLSearchParams({ key })}`,
+          { signal },
+        ),
+      send: ({ url }) =>
+        this.xhr({ url, method: 'PUT', data, onProgress, signal }),
       signal,
     })
 
