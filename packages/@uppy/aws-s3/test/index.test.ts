@@ -1033,7 +1033,7 @@ describe('AwsS3', () => {
     }: {
       signing?:
         | { companionEndpoint: string }
-        | { signRequest: () => Promise<{ url: string }> }
+        | { signRequest: (request: any) => Promise<{ url: string }> }
       shouldUseMultipart?: boolean
     } = {}) {
       const core = new Core().use(AwsS3, { ...signing, shouldUseMultipart })
@@ -1294,28 +1294,99 @@ describe('AwsS3', () => {
       expect(signed.filter((part) => part === '1')).toHaveLength(1)
     })
 
-    test('signRequest: a refusal after a reconnect fails the upload', async () => {
+    /**
+     * Signs each part once, then fails with `error`. The first request for
+     * part 1 is cut off.
+     */
+    function mockSignerThatFailsLater(error: Error) {
       const connection = fakeConnection()
-      const put = vi.fn(() => {
-        if (put.mock.calls.length > 1) return stored()
-        connection.drop()
-        return HttpResponse.error()
-      })
-      network.use(http.put(`${bucketUrl}/big.dat`, put))
-      const signRequest = vi
-        .fn(() => Promise.resolve({ url: `${bucketUrl}/big.dat` }))
-        .mockResolvedValueOnce({ url: `${bucketUrl}/big.dat` })
-        .mockRejectedValue(new Error('Not allowed'))
-      const { core, onError } = createCore({
-        signing: { signRequest },
-        shouldUseMultipart: false,
-      })
+      const xml = (body: string) =>
+        new HttpResponse(body, { headers: { 'Content-Type': 'text/xml' } })
+      const sent: string[] = []
+      network.use(
+        http.post(`${bucketUrl}/big.dat`, ({ request }) =>
+          new URL(request.url).searchParams.has('complete')
+            ? xml(
+                `<CompleteMultipartUploadResult><Location>${bucketUrl}/big.dat</Location><Key>big.dat</Key><ETag>"etag"</ETag></CompleteMultipartUploadResult>`,
+              )
+            : xml(
+                '<InitiateMultipartUploadResult><UploadId>up-1</UploadId></InitiateMultipartUploadResult>',
+              ),
+        ),
+        http.delete(`${bucketUrl}/big.dat`, () => new HttpResponse('')),
+        http.put(`${bucketUrl}/big.dat`, ({ request }) => {
+          const part = new URL(request.url).searchParams.get('part')!
+          sent.push(part)
+          if (part !== '1' || sent.filter((p) => p === '1').length > 1) {
+            return stored()
+          }
+          connection.drop()
+          return HttpResponse.error()
+        }),
+      )
+      const signedParts = new Set<number>()
+      const signRequest = (request: any) => {
+        const { method, partNumber, uploadId } = request
+        if (partNumber == null) {
+          const query = method === 'POST' && uploadId ? '?complete' : ''
+          return Promise.resolve({ url: `${bucketUrl}/big.dat${query}` })
+        }
+        if (signedParts.has(partNumber)) return Promise.reject(error)
+        signedParts.add(partNumber)
+        return Promise.resolve({
+          url: `${bucketUrl}/big.dat?part=${partNumber}`,
+        })
+      }
+      const { core, onError } = createCore({ signing: { signRequest } })
       connection.restoreOnWait()
+      return { core, onError, sent }
+    }
+
+    test('signRequest: a refusal after a reconnect fails the upload', async () => {
+      const { core, onError, sent } = mockSignerThatFailsLater(
+        new Error('Not allowed'),
+      )
 
       await core.upload()
       expect(onError).toHaveBeenCalledTimes(1)
       expect(onError.mock.calls[0][1].message).toBe('Not allowed')
-      expect(put).toHaveBeenCalledTimes(1)
+      expect(sent.filter((part) => part === '1')).toHaveLength(1)
+    })
+
+    test('signRequest: uses the previous URL if signing fails after a reconnect', async () => {
+      const { core, onError, sent } = mockSignerThatFailsLater(
+        new TypeError('Failed to fetch'),
+      )
+
+      expect((await core.upload())?.successful).toHaveLength(1)
+      expect(onError).not.toHaveBeenCalled()
+      expect(sent.filter((part) => part === '1')).toHaveLength(2)
+    })
+
+    test('signRequest: sends a single request to the same key after a drop', async () => {
+      const connection = fakeConnection()
+      const keys: string[] = []
+      network.use(
+        http.put(`${bucketUrl}/:key`, ({ params }) => {
+          keys.push(String(params.key))
+          if (keys.length > 1) return stored()
+          connection.drop()
+          return HttpResponse.error()
+        }),
+      )
+      let signatures = 0
+      const { core } = createCore({
+        signing: {
+          signRequest: async () => ({
+            url: `${bucketUrl}/big-${++signatures}.dat`,
+          }),
+        },
+        shouldUseMultipart: false,
+      })
+      connection.restoreOnWait()
+
+      expect((await core.upload())?.successful).toHaveLength(1)
+      expect(keys).toEqual(['big-1.dat', 'big-1.dat'])
     })
 
     test('signRequest: a signer cut off by a drop runs again once back', async () => {
@@ -1340,33 +1411,6 @@ describe('AwsS3', () => {
 
       connection.restore()
       expect((await upload)?.successful).toHaveLength(1)
-      expect(signRequest).toHaveBeenCalledTimes(2)
-    })
-
-    test('signRequest: uses the previous URL if signing fails after a reconnect', async () => {
-      const connection = fakeConnection()
-      const put = vi.fn(() => {
-        if (put.mock.calls.length > 1) return stored()
-        connection.drop()
-        return HttpResponse.error()
-      })
-      network.use(http.put(`${bucketUrl}/big.dat`, put))
-      const signRequest = vi
-        .fn(() => Promise.resolve({ url: `${bucketUrl}/big.dat` }))
-        .mockResolvedValueOnce({ url: `${bucketUrl}/big.dat` })
-        .mockRejectedValue(new TypeError('Failed to fetch'))
-      const { core, onError } = createCore({
-        signing: { signRequest },
-        shouldUseMultipart: false,
-      })
-
-      const upload = core.upload()
-      await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(1))
-      await settle()
-      connection.restore()
-      expect((await upload)?.successful).toHaveLength(1)
-      expect(onError).not.toHaveBeenCalled()
-      expect(put).toHaveBeenCalledTimes(2)
       expect(signRequest).toHaveBeenCalledTimes(2)
     })
 
@@ -1399,7 +1443,8 @@ describe('AwsS3', () => {
       expect(onError).not.toHaveBeenCalled()
       expect(result?.successful).toHaveLength(1)
       expect(put).toHaveBeenCalledTimes(4)
-      expect(signRequest).toHaveBeenCalledTimes(4)
+      // Only the expired URL is replaced.
+      expect(signRequest).toHaveBeenCalledTimes(2)
     })
   })
 

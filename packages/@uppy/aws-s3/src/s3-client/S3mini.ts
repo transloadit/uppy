@@ -192,6 +192,9 @@ class S3mini extends S3Client {
     return this.signed({
       request,
       signal,
+      // The signer may pick a new key each time. If S3 stored the file and only
+      // the response was lost, signing again would store a second copy.
+      reuseSignature: true,
       send: async (presigned) => {
         const { url, fields, headers } = presigned
         if (fields) {
@@ -302,21 +305,27 @@ class S3mini extends S3Client {
    * - Offline detection with automatic resume on reconnect
    * - Stall detection via ProgressTimeout
    * - One re-sign, with fresh credentials, on an expired URL or token
+   *
+   * With `reuseSignature`, only that makes it sign again, not a dropped
+   * connection.
    */
   private async signed<T>({
     request,
     signal,
     send,
+    reuseSignature = false,
     canSignAgain = true,
   }: {
     request: IT.PresignableRequest
     signal?: AbortSignal
     send: (presigned: IT.PresignedResponse) => Promise<T>
+    reuseSignature?: boolean
     canSignAgain?: boolean
   }): Promise<T> {
     let presigned: IT.PresignedResponse | undefined
     try {
       return await this.resendWhenCutOff(async () => {
+        if (reuseSignature && presigned) return send(presigned)
         try {
           presigned = await this.signRequest(request)
         } catch (err) {
@@ -361,6 +370,7 @@ class S3mini extends S3Client {
             request,
             signal,
             send,
+            reuseSignature,
             canSignAgain: false, // prevent infinite recursion
           })
         }

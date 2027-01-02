@@ -74,17 +74,16 @@ abstract class S3Client {
 
   /**
    * Runs `send` once the browser is online. When the browser goes offline
-   * during it, waits for the connection and runs it again. `send` includes the
-   * signing, since the URL may have expired in the meantime.
+   * during it, waits for the connection and runs it again. For parts, `send`
+   * includes the signing, since the URL may have expired in the meantime.
    *
    * This covers every request, as `fetcher`'s own retries do, also when S3 may
    * have handled it and only the response was lost. A part is then overwritten
-   * with the same bytes; so is an object, unless the signer picks a new key and
-   * the first copy stays behind, as after a manual retry. Companion does that
-   * only when the first signature expired. A second create
-   * leaves an empty multipart upload behind. A second complete never stores
-   * anything twice, but may fail with `NoSuchUpload` for a file that is already
-   * stored; without it, that file would fail too.
+   * with the same bytes. So is an object, unless its signature expired and the
+   * signer picks a new key: then the first copy stays behind, as after a manual
+   * retry. A second create leaves an empty multipart upload behind. A second
+   * complete never stores anything twice, but may fail with `NoSuchUpload` for a
+   * file that is already stored; without it, that file would fail too.
    */
   protected async resendWhenCutOff<T>(
     send: () => Promise<T>,
