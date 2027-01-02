@@ -2,10 +2,14 @@
 
 ## Reporting a Vulnerability
 
-General security issues and concerns are we welcome in the public Github issue
-tracker: <https://github.com/transloadit/uppy/issues>.
+Please don’t report security issues in public GitHub issues, discussions or pull
+requests. Use one of these instead:
 
-In case of a high risk of the shared vulnerability being exploited, please
-report it to <support@transloadit.com> instead, and visit
-<https://transloadit.com/security/> to read about Transloadit’s security policy,
-and how we generally handle these cases.
+- [Report it privately on GitHub](https://github.com/transloadit/uppy/security/advisories/new)
+- Email <support@transloadit.com>
+
+Please include the affected package and version, the steps to reproduce the
+issue, and what someone could do with it.
+
+See <https://transloadit.com/security/> for Transloadit’s security policy and
+how we generally handle these reports.
