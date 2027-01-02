@@ -74,8 +74,9 @@ abstract class S3Client {
 
   /**
    * Runs `send` once the browser is online. When the browser goes offline
-   * during it, waits for the connection and runs it again. For parts, `send`
-   * includes the signing, since the URL may have expired in the meantime.
+   * during it, waits for the connection and runs it again. Except for
+   * single-request uploads, `send` includes the signing, since the URL may have
+   * expired in the meantime.
    *
    * This covers every request, as `fetcher`'s own retries do, also when S3 may
    * have handled it and only the response was lost. A part is then overwritten

@@ -380,10 +380,10 @@ the `application/xml` Uppy needs there.
 **Errors in `signRequest`:** `@uppy/aws-s3` does not automatically retry
 `signRequest()` itself, except when the browser went offline during the call.
 If it fails with a network error while signing a request again after a
-reconnect, the previous URL is tried first. Otherwise, if `signRequest()` throws or rejects (for example,
-because your signing endpoint returned a non-2xx response), the upload fails
-immediately and emits [`upload-error`](/docs/uppy/#upload-error) with that
-error. Implement retries inside `signRequest()` for transient signer failures,
+reconnect, the previous URL is used instead. Otherwise, if `signRequest()`
+throws or rejects (for example, because your signing endpoint returned a non-2xx
+response), the upload fails immediately and emits
+[`upload-error`](/docs/uppy/#upload-error) with that error. Implement retries inside `signRequest()` for transient signer failures,
 or let users retry the file via `uppy.retryUpload(file.id)` / `uppy.retryAll()`.
 If you apply your own `AbortController` timeout to a signing `fetch()`, convert
 the resulting `AbortError` into a regular `Error` so Uppy reports it as a failed
