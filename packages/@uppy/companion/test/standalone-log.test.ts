@@ -27,13 +27,17 @@ describe('accessLogUrl', () => {
     ).toBe('/x?uppyAuthToken=********')
   })
 
-  test('censors the OAuth code and the auth-callback token', () => {
+  test.each([
+    'authCallbackToken',
+    'code',
+    'oauth_token',
+    'oauth_verifier',
+    'state',
+    'uppyPreAuthToken',
+  ])('censors the login value %s', (name) => {
     expect(
-      accessLogUrl({ originalUrl: '/dropbox/redirect?code=abc&state=s' }),
-    ).toBe('/dropbox/redirect?code=********&state=s')
-    expect(
-      accessLogUrl({ originalUrl: '/dropbox/connect?authCallbackToken=t' }),
-    ).toBe('/dropbox/connect?authCallbackToken=********')
+      accessLogUrl({ originalUrl: `/dropbox/redirect?${name}=secret&b=1` }),
+    ).toBe(`/dropbox/redirect?${name}=********&b=1`)
   })
 
   test('leaves other query strings as they were sent', () => {
