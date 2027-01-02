@@ -3,7 +3,7 @@ import type locale from '../locale.js'
 type LocaleKey = keyof (typeof locale)['strings']
 
 /**
- * The error codes Companion reports (`{ code }` in a 4xx body), each mapped to
+ * The error codes Companion reports (`{ code }` in an error body), each mapped to
  * the locale string that describes it to the user.
  *
  * TODO: derive the codes from `@uppy/companion` (`ProviderErrorCode`) instead of
@@ -26,6 +26,7 @@ const companionErrorLocaleKeys = {
   S3_READ_ONLY_SESSION: 's3ReadOnlySession',
   S3_REQUEST_FAILED: 's3RequestFailed',
   S3_SELECTED_IN_OTHER_SESSION: 's3SelectedInOtherSession',
+  URL_CANNOT_CONNECT: 'urlCannotConnect',
   WEBDAV_CANNOT_CONNECT: 'webdavCannotConnect',
   WEBDAV_INVALID_URL: 'webdavInvalidUrl',
   WEBDAV_LOGIN_FAILED: 'webdavLoginFailed',

@@ -92,18 +92,23 @@ async function handleJSONResponse<ResJson>(res: Response): Promise<ResJson> {
     throw new Error(errMsg, { cause })
   }
 
-  if (res.status >= 400 && res.status <= 499) {
-    const { message, code } = errData
-    if (typeof code === 'string') {
-      throw new UserFacingHttpError(
-        res.status,
-        typeof message === 'string' ? message : code,
-        code,
-      )
-    }
-    if (typeof message === 'string' && message) {
-      throw new UserFacingHttpError(res.status, message)
-    }
+  // A code is for the user whatever the status (an unreachable file server is
+  // a 502 `URL_CANNOT_CONNECT`); a message alone only with a 4xx.
+  const { message, code } = errData
+  if (typeof code === 'string') {
+    throw new UserFacingHttpError(
+      res.status,
+      typeof message === 'string' ? message : code,
+      code,
+    )
+  }
+  if (
+    res.status >= 400 &&
+    res.status <= 499 &&
+    typeof message === 'string' &&
+    message
+  ) {
+    throw new UserFacingHttpError(res.status, message)
   }
 
   throw new HttpError({ statusCode: res.status, message: errMsg })
