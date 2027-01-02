@@ -42,8 +42,12 @@ tr_TR.strings = {
   browse: 'gözatın',
   browseFiles: 'dosyalara gözatın',
   browseFolders: 'klasörlere gözatın',
+  bucketChanged:
+    'Depolama oturumu artık başka bir bucket gösteriyor, bu nedenle klasör yenilendi ve seçim temizlendi. Dosyaları yeniden seçin.',
   cancel: 'İptal',
+  cancelAllUploads: 'Tüm yüklemeleri iptal et',
   cancelUpload: 'Yüklemeyi iptal et',
+  cancelUploadWithFilename: '%{file} yüklemesini iptal et',
   closeModal: 'Pencereyi kapat',
   companionError: 'Companion ile bağlantı kurulamadı',
   companionUnauthorizeHint:
@@ -114,6 +118,10 @@ tr_TR.strings = {
   failedToFetch:
     'Companion bu URL’yi alamadı, lütfen doğru olduğundan emin olun',
   failedToUpload: '%{file} yüklenemedi',
+  filesAlreadyExist: {
+    '0': '%{smart_count} dosya zaten mevcut olduğu için eklenmedi',
+    '1': '%{smart_count} dosya zaten mevcut olduğu için eklenmedi',
+  },
   filesUploadedOfTotal: {
     '0': '%{complete} / %{smart_count} dosya yüklendi',
     '1': '%{complete} / %{smart_count} dosya yüklendi',
@@ -180,6 +188,8 @@ tr_TR.strings = {
     '%{item} / %{items} öğe taşınıyor: %{done} / %{total} dosya…',
   movingItems: '%{done} / %{total} öğe taşınıyor…',
   myDevice: 'Cihazım',
+  networkError:
+    'Bu bir ağ hatası gibi görünüyor, uç nokta bir internet sağlayıcısı veya güvenlik duvarı tarafından engellenmiş olabilir.',
   newFolder: 'Yeni klasör…',
   newFolderPrompt: 'Yeni klasörün adı:',
   newFolderTitle: 'Yeni klasör',
@@ -196,8 +206,10 @@ tr_TR.strings = {
   noSearchResults: 'Maalesef bu aramayla ilgili sonuç bulunamadı',
   openFolderNamed: '%{name} klasörünü aç',
   pause: 'Duraklat',
+  pauseAllUploads: 'Tüm yüklemeleri duraklat',
   paused: 'Duraklatıldı',
   pauseUpload: 'Yüklemeyi duraklat',
+  pauseUploadWithFilename: '%{file} yüklemesini duraklat',
   pickFiles: 'Dosya seç',
   pickPhotos: 'Fotoğraf seç',
   pleaseWait: 'Lütfen bekleyin',
@@ -236,6 +248,7 @@ tr_TR.strings = {
     '1': '%{smart_count} dosyayı tam olarak kurtaramadık. Lütfen bu dosyaları yeniden seçip yüklemeye devam edin.',
   },
   removeFile: 'Dosyayı kaldır',
+  removeFileWithFilename: '%{file} dosyasını kaldır',
   renameOrMove: 'Yeniden adlandır veya taşı…',
   renameOrMovePrompt: 'Yeni ad veya kök klasöre göre bir yol:',
   renameOrMoveTitle: '"%{name}" öğesini yeniden adlandır veya taşı',
@@ -243,7 +256,9 @@ tr_TR.strings = {
   resetFilter: 'Filtreyi sıfırla',
   resetSearch: 'Aramayı sıfırla',
   resume: 'Devam et',
+  resumeAllUploads: 'Tüm yüklemelere devam et',
   resumeUpload: 'Yüklemeye devam et',
+  resumeUploadWithFilename: '%{file} yüklemesine devam et',
   retry: 'Yeniden dene',
   retryUpload: 'Yüklemeyi yeniden dene',
   revert: 'Sıfırla',
@@ -274,6 +289,7 @@ tr_TR.strings = {
     '1': '%{smart_count} öğe seç',
   },
   sessionRestored: 'Oturum geri yüklendi',
+  sharedWithMe: 'Benimle paylaşılanlar',
   showErrorDetails: 'Hata ayrıntılarını göster',
   signInWithGoogle: 'Google ile oturum açın',
   smartCdnUrlPrompt: 'Smart CDN URL’si:',
@@ -297,12 +313,15 @@ tr_TR.strings = {
   uploadComplete: 'Yükleme tamamlandı',
   uploadFailed: 'Yükleme başarısız oldu',
   uploadFiles: 'Dosyaları yükle',
+  uploadFolderLoading: 'Klasörün açılmasını bekleyin, sonra tekrar deneyin',
   uploading: 'Yükleniyor',
   uploadingXFiles: {
     '0': '%{smart_count} dosya yükleniyor',
     '1': '%{smart_count} dosya yükleniyor',
   },
   uploadPaused: 'Yükleme duraklatıldı',
+  uploadQueuedElsewhere:
+    'Önce kuyruktaki dosyaları yükleyin veya kaldırın: bu dosyalar başka bir klasöre gidecek',
   uploadStalled:
     'Yükleme %{seconds} saniyedir ilerlemiyor. Yeniden denemek isteyebilirsiniz.',
   uploadXFiles: {
@@ -314,6 +333,9 @@ tr_TR.strings = {
     '1': '+%{smart_count} dosyayı yükle',
   },
   webdavCannotConnect: 'Sunucuya bağlanılamıyor',
+  webdavInvalidUrl: 'Geçerli bir WebDAV URL’si girin',
+  webdavLoginFailed:
+    'WebDAV sunucusu girişi reddetti. URL’yi ve parolayı kontrol edin',
   xFilesSelected: {
     '0': '%{smart_count} dosya seçildi',
     '1': '%{smart_count} dosya seçildi',
