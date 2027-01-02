@@ -1,5 +1,11 @@
 # @uppy/companion
 
+## 7.4.1
+
+### Patch Changes
+
+- f19f90a: @uppy/companion: hide more query values in the access log
+
 ## 7.4.0
 
 ### Minor Changes
